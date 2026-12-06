@@ -229,6 +229,8 @@ jobs:
       # of memory is the likely cause, not a confirmed one. Exported only where it is wanted:
       # Julia reads an empty value as 1.
       - name: Stage payload
+        env:
+          SCIBMAD_BUILD_NUMBER: ${{ needs.matrix.outputs.build }}
         run: |
           if [ "${{ matrix.os }}-${{ matrix.arch }}" = "linux-x86_64" ]; then
             export JULIA_NUM_PRECOMPILE_TASKS=2

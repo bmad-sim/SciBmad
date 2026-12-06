@@ -69,17 +69,22 @@ catch err
 end
 
 # --- The user's project ------------------------------------------------------
-# One project per Distribution version, `USER_DATA/environments/<SciBmad version>`.
-# The user's project comes first on the load path, so packages its manifest pins (from
-# an older Distribution) would replace the bundled ones: the bundled caches would then
-# not match, SciBmad would be compiled again, and with an older Julia's manifest the
-# compilation fails (0.9.0 with a project from 0.8: LLVM.jl 9.13.2 instead of 10.7.0).
-# The version is the bundled SciBmad's, from the payload's `index`; pyscibmad reads
-# the active project from here (its probe), so the two stay in step.
+# One project per Distribution version and build,
+# `USER_DATA/environments/<SciBmad version>-<build>`. The user's project comes first on
+# the load path, so packages its manifest pins (from an older Distribution) would replace
+# the bundled ones: the bundled caches would then not match, SciBmad would be compiled
+# again, and with an older Julia's manifest the compilation fails (0.9.0 with a project
+# from 0.8: LLVM.jl 9.13.2 instead of 10.7.0). A rebuild changes the bundled packages too
+# (0.9.1 build 1: KernelAbstractions 0.9.48 -> 0.10.9). The version is the bundled
+# SciBmad's, from the payload's `index`, the build the conda build number (`build_number`
+# next to this file, written by stage.jl); pyscibmad reads the active project from here
+# (its probe), so the two stay in step.
 user_project = try
     index = joinpath(dirname(Sys.BINDIR), "index")
     line = findfirst(l -> split(l, '\t')[2] == "SciBmad", readlines(index))
-    joinpath(AppEnv.USER_DATA, "environments", split(readlines(index)[line], '\t')[3])
+    build = strip(read(joinpath(@__DIR__, "build_number"), String))
+    joinpath(AppEnv.USER_DATA, "environments",
+             split(readlines(index)[line], '\t')[3] * "-" * build)
 catch err
     @warn "Could not read the SciBmad version of this Distribution." err
     joinpath(AppEnv.USER_DATA, "environments", "v$(VERSION.major).$(VERSION.minor)")

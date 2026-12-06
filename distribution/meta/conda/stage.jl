@@ -532,6 +532,12 @@ function main(args)
             parameters, force = true)
     cp(joinpath(dirname(product.startup_file), "pkg_bundled.jl"),
        joinpath(payload, "etc/julia/pkg_bundled.jl"); force = true)
+    # The conda build number, which only the package's metadata has otherwise: startup.jl
+    # names the user's project after the version and the build (a rebuild changes the
+    # bundled packages as a new version does).
+    build = get(ENV, "SCIBMAD_BUILD_NUMBER", "0")
+    occursin(r"^[0-9]+$", build) || error("SCIBMAD_BUILD_NUMBER is not a number: $build")
+    write(joinpath(payload, "etc/julia/build_number"), build * "\n")
 
     removed_dirs, kept_dirs = prune_unused!(payload)
     @info "Removed unused directories" removed_dirs

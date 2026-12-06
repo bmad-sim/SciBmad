@@ -703,7 +703,7 @@ def _prepare_distribution(julia, project, info):
     env["JULIA_DEPOT_PATH"] = sep.join(p["depot"])
     env["JULIA_LOAD_PATH"] = sep.join(p["load_path"])
     # The user's project of this distribution, as its startup.jl sets it
-    # (USER_DATA/environments/<SciBmad version>)
+    # (USER_DATA/environments/<SciBmad version>-<build>)
     default = str(Path(p["project"]).parent) if p.get("project") else user_data
     project = str(Path(project).expanduser().resolve()) if project else default
     if not Path(project, "Project.toml").exists() and project == default:
