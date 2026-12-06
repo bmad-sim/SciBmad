@@ -89,3 +89,29 @@ jobs:
           path = os.path.abspath("distribution/meta/test_gpu_packages.jl")
           sb.julia.seval(f"Base.include(Main, {json.dumps(path)})")
           PY
+
+  # A failure of the weekly run opens an issue (or comments on the open one), so nobody has to
+  # watch the Actions tab. With pkg_bundled.jl, adding a GPU package falls back to its newest
+  # version that works with the bundle, so this fails only when none does (a new distribution
+  # build is needed) or a GPU package's release is broken.
+  report:
+    name: Report a failure
+    needs: [versions, test]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Weekly check: GPU packages cannot be added to a published distribution"
+          n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" \
+            --json number -q '.[0].number')
+          body="$RUN failed: see which pyscibmad version and platform, and the resolver's note on the bundled package that blocks it. The fix is a rebuild of the distribution (docs/src/developers.md, \"Making a Release\")."
+          if [ -n "$n" ]; then
+            gh issue comment "$n" -R "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
