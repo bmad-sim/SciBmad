@@ -131,9 +131,11 @@ The bundled packages keep their versions: `add` installs the newest version of a
 whose compat allows them, or fails with a note naming the bundled packages involved
 (`meta/startup.jl`, `_pin_bundled`; Pkg itself ignores compat on stdlibs it cannot
 upgrade). A bundled package must therefore not hold back what users add: Turing is left
-out until DynamicPPL allows KernelAbstractions 0.10, which Metal ≥ 1.12.1 and CUDA need.
-Checked for 0.9.2: Metal 1.13.0, CUDA 6.5.1, AMDGPU 2.13.1, oneAPI 2.10.0 and OpenCL 1.0.0
-resolve against the bundled versions; Reactant does not (GPUCompiler).
+out until DynamicPPL allows KernelAbstractions 0.10, which Metal ≥ 1.12.1 and CUDA need
+(ChangesOfVariables, DensityInterface and Extents, which came with it, stay: without them
+precompiling the bundle fails with a KeyError in `Base.Precompilation` on Julia 1.13.4).
+Checked for 0.9.1 build 1: Metal 1.13.0, CUDA 6.5.1, AMDGPU 2.13.1, oneAPI 2.10.0 and OpenCL
+1.0.0 resolve against the bundled versions; Reactant does not (GPUCompiler).
 
 ### Which versions am I running?
 

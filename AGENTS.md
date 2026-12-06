@@ -34,11 +34,14 @@ The conda channel is the organization `scibmad-forge` on anaconda.org (`CHANNEL`
 since Dec 3 2026: the login of the old `bmad-sim` organization there is lost, and it keeps 0.6.0).
 conda-forge's `scibmad` 0.1.0 is an unrelated old Python wrapper (conda-forge/scibmad-feedstock).
 The Distribution's bundled packages are stdlibs, and Pkg ignores registry compat on stdlibs it
-cannot upgrade: until 0.9.2 `add Metal` installed Metal 1.12.1 (needs KernelAbstractions 0.10)
-next to the bundled 0.9.48, which failed to load. `_pin_bundled` (`distribution/meta/startup.jl`)
+cannot upgrade: until 0.9.1 build 1 `add Metal` installed Metal 1.12.1 (needs
+KernelAbstractions 0.10) next to the bundled 0.9.48, which failed to load. `_pin_bundled` (`distribution/meta/startup.jl`)
 makes Pkg enforce that compat and adds a note to resolver errors naming the bundled packages.
-Turing is not bundled since 0.9.2: DynamicPPL ≥ 0.35 allows only KernelAbstractions 0.9 (weak
-compat), which held the bundle at 0.9. Before bundling a package, check that Metal and CUDA still
+Turing is not bundled since 0.9.1 build 1: DynamicPPL ≥ 0.35 allows only KernelAbstractions
+0.9 (weak compat), which held the bundle at 0.9. ChangesOfVariables, DensityInterface and Extents
+(weak-dependency triggers that came with Turing) stay bundled: without them precompiling the
+bundle fails (`KeyError` for ChangesOfVariables in `Base.Precompilation`, Julia 1.13.4; cause not
+found). Before bundling a package, check that Metal and CUDA still
 resolve against the bundle (`Pkg.add(...; preserve=Pkg.PRESERVE_ALL)` on a copy of its project).
 
 Versions are coupled: SciBmad 0.9.0 (as 0.8.1) needs BeamTracking 0.10.4, Beamlines 0.14.1,
