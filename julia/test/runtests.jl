@@ -2079,6 +2079,40 @@ using Test
     end
   end
 
+  @testset "CPU loops instead of KernelAbstractions kernels" begin
+    # On the CPU find_closed_orbit and track_spin! copy the coordinates in loops over the
+    # particles, SIMD vectors of 64 bytes and a remainder one by one: bitwise equal to the
+    # KernelAbstractions kernels (use_KA=true), coasting and 6D, Float64 (8 per vector) and
+    # Float32 (16), batches of 19 and 37 particles
+    @elements begin
+      kqf = Quadrupole(Kn1=0.36, L=0.5)
+      kd = Drift(L=1.2)
+      kqd = Quadrupole(Kn1=-0.36, L=0.5)
+      kb = SBend(L=1.0, angle=pi/20)
+      kk = HKicker(Kn0L=1e-5)
+      kcav = RFCavity(L=0.3, voltage=1e6, harmon=4, zero_phase=PhaseRef.AboveTransition)
+    end
+    kring = Beamline([repeat([kqf, kd, kb, kd, kqd, kd, kb, kd], 4); kk; kcav];
+                     species_ref=Species("electron"), E_ref=1e9)
+    for T in (Float64, Float32), n in (1, 19, 37), rf_on in (true, false)
+      v0 = T[k == 6 ? 1e-4*(j - n/2) : 0 for j in 1:n, k in 1:6]
+      a = find_closed_orbit(kring; rf_on, v0=copy(v0))
+      b = find_closed_orbit(kring; rf_on, v0=copy(v0), use_KA=true)
+      @test a.v0 == b.v0 && a.sol.jac == b.sol.jac && a.coasting_beam == !rf_on
+      @test maximum(abs, a.v0[:, 1]) > 1e-7 # (the kick makes an orbit)
+    end
+    res = track(kring; v0=1e-4 .* sin.(reshape(1:114, 19, 6)), n_turns=2, spin=true, at=[kqd])
+    q = res.data.q
+    for (qT, s0) in ((q, [0.0, 1.0, 0.0]), (q, cos.(reshape(1:57, 19, 3))),
+                     (Float32.(q), Float32[0.6, 0.8, 0.0]))
+      s = track_spin(qT, s0)
+      sk = similar(s)
+      SciBmad._rotate_spins!(SciBmad.KA.CPU())(reshape(sk, 19, 3, :), reshape(qT, 19, 4, :), s0;
+                                               ndrange=19)
+      @test s == sk && !any(isnan, s)
+    end
+  end
+
   @testset "Closed orbit with batched lengths and energies" begin
     # Each entry of a batched length or reference energy gives the closed orbit of the lattice with
     # that value (the kick is unnormalized, so its angle depends on the energy), coasting and 6D

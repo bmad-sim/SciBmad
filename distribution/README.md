@@ -387,7 +387,7 @@ Some things about this are not obvious from the files:
 ## Patches
 
 Files under `meta/patches/<Package>/…` are copied over the corresponding files of the bundled
-packages during the build. Six patches are currently applied:
+packages during the build. Seven patches are currently applied:
 
 - `meta/patches/GLMakie/src/precompiles.jl` — GLMakie's `@setup_workload` block opens an
   OpenGL screen, which is not available while packages are precompiled into the bundle. The
@@ -503,6 +503,20 @@ packages during the build. Six patches are currently applied:
   `Conda.SCRIPTDIR` as a fallback after `Sys.which("jupyter")` has already failed — so this is
   latent rather than a fault. Making it correct would mean converting roughly ten `const`s in
   `Conda.jl` into run-time globals, which is a fork of the file rather than a patch to it.
+
+- `meta/patches/KernelAbstractions/src/pocl/nanoOpenCL.jl` — KernelAbstractions 0.10 runs
+  kernels on the CPU with PoCL, and upstream stores the library's path in a `const`
+  (`const libopencl = pocl_standalone_jll.libpocl`). That path is the one on the machine that
+  precompiled the package, so in an installed distribution every CPU kernel failed with
+  `could not load library ".../distribution/build/conda/payload/share/julia/artifacts/..."`
+  (distribution 0.9.1 build 1, where `twiss` failed this way; SciBmad now uses loops on the
+  CPU instead, but users' own kernels still need PoCL). The patched copy makes `libopencl` a
+  global that the module's `__init__` sets from `pocl_standalone_jll.libpocl`, which the JLL
+  itself sets when it is loaded. It was generated from KernelAbstractions v0.10.9 and must be
+  regenerated when KernelAbstractions is upgraded: copy `src/pocl/nanoOpenCL.jl` from the new
+  version and replace that `const` line again (unless upstream has fixed it, in which case
+  remove the patch). The Release test of the built package moves the build's payload away
+  first, so a path like this fails there.
 
 ## Notes
 

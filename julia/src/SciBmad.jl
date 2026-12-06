@@ -13,6 +13,7 @@ using Reexport
   using DifferentiationInterface: DifferentiationInterface as DI
   using Statistics: Statistics, mean
   using Random: Random, AbstractRNG
+  using SIMD: SIMD
   using LinearAlgebra,
         DataFrames,
         OrderedCollections,

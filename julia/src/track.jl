@@ -834,9 +834,10 @@ function track_spin!(s::AbstractArray, q::AbstractArray,  s0::AbstractVecOrMat)
     @assert length(s0) == 3 "Length of spin input vector not equal to 3"
   end
   device = KA.get_backend(s)
+  # (on the CPU a loop over the particles, as in find_closed_orbit)
+  kernel! = device isa KA.CPU ? _CPUKernel(_rotate_spin!) : _rotate_spins!(device)
   # The locations and saved turns are one dimension for the kernel
-  _rotate_spins!(device)(reshape(s, size(s, 1), 3, :), reshape(q, size(q, 1), 4, :), s0;
-                         ndrange=size(s, 1))
+  kernel!(reshape(s, size(s, 1), 3, :), reshape(q, size(q, 1), 4, :), s0; ndrange=size(s, 1))
   KA.synchronize(device)
   return s
 end
@@ -844,18 +845,6 @@ end
 @kernel function _rotate_spins!(s, @Const(q), @Const(s0))
   i = @index(Global)
   _rotate_spin!(i, s, q, s0)
-end
-
-# On Windows with Julia < 1.11 and KernelAbstractions 0.10, CPU arrays use a loop instead of the
-# kernel (see closed_orbit.jl: a CPU kernel compiled in a precompile workload breaks the image)
-@static if Sys.iswindows() && VERSION < v"1.11" && pkgversion(KA) >= v"0.10"
-  function _rotate_spins_cpu!(s, q, s0; ndrange)
-    for i in 1:ndrange
-      _rotate_spin!(i, s, q, s0)
-    end
-    return nothing
-  end
-  _rotate_spins!(::KA.CPU) = _rotate_spins_cpu!
 end
 
 @inline function _rotate_spin!(i, s, q, s0)

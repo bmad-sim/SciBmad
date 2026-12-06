@@ -304,6 +304,11 @@ jobs:
       # on C:, which has only ~26G free on these runners: after a build that could not reuse the
       # cached depot (~14G on C:) the unpacked payload no longer fits ("not enough space on the
       # disk (os error 112)").
+      #
+      # The payload the package was built from is moved away during the test: a path of the build
+      # machine kept in the package then fails here, as on a user's machine. Distribution 0.9.1
+      # build 1 passed this test while its CPU kernels loaded PoCL from the payload's path
+      # (meta/patches/KernelAbstractions).
       - name: Test the built package
         if: '!(matrix.os == ''macos'' && matrix.arch == ''x86_64'')'
         run: |
@@ -313,6 +318,8 @@ jobs:
           fi
           pkg=$(ls build/conda/pkg/${{ matrix.subdir }}/*.conda | head -1)
           echo "Testing $pkg"
+          mv build/conda/payload build/conda/payload-moved
+          trap 'mv build/conda/payload-moved build/conda/payload' EXIT
           rattler-build test --package-file "$pkg"
 
       # The GPU packages resolve against the bundled packages, and the one of the platform loads

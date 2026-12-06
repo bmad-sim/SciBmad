@@ -42,6 +42,11 @@ from Python (juliacall, embedded) does not run `startup.jl`, so before pyscibmad
 neither this nor the emptied list of upgradable stdlibs (#189) applied from Python.
 `meta/test_gpu_packages.jl` checks it on every build (Release.yml) and every week on the
 published releases (GPU.yml, from Python).
+In 0.9.1 build 1 every CPU kernel (so `twiss`) failed outside the build runner: KA 0.10.9 keeps
+PoCL's path in a `const`, precompiled on the runner (`distribution/README.md`, "Patches", has the
+patch). The Release test passed because the payload was still in place; it now moves the payload
+away and runs `meta/conda/recipe/test_package.jl` (twiss and a CPU kernel). Any `const` holding
+a JLL path or a depot path breaks the same way: look for them when bundling a package.
 Turing is not bundled since 0.9.1 build 1: DynamicPPL ≥ 0.35 allows only KernelAbstractions
 0.9 (weak compat), which held the bundle at 0.9. ChangesOfVariables, DensityInterface and Extents
 (weak-dependency triggers that came with Turing) stay bundled: without them precompiling the
@@ -227,15 +232,29 @@ plainly what was not verified and what could be wrong. Never present unverified 
 
 - `src/SciBmad.jl`: module, re-exports, includes, the precompile workload.
 - `src/closed_orbit.jl`: `find_closed_orbit` (BatchSolve Newton over `track!` with `scalar_params=true`, 
-  KernelAbstractions kernels to set/subtract coordinates), `coast_check` (Jacobian row 6).
-  On Windows with Julia < 1.11 and KernelAbstractions ≥ 0.10, CPU arrays use broadcasts instead 
-  of these kernels (`@static`, methods `set_v!(::KA.CPU)` etc.): KA 0.10 compiles CPU kernels with 
-  POCL/GPUCompiler, and on Julia 1.10 a kernel compiled in the precompile workload leaves device 
-  symbols (`julia.gpu.state_getter`, `__spirv_BuiltInGlobalInvocationId`) in SciBmad's package 
-  image, which Windows can't link (macOS/Linux resolve them lazily; check with `nm -u` on the 
-  image). Bitwise equal to the kernels (coasting and not, batches, BatchParams, Float32, twiss, 
-  dynamic_aperture); broadcasts are faster than the POCL kernels on the CPU (0.7 vs 1.6 µs, 1000 
-  particles). Upstream reproducer and reply: `~/scibmad-release/windows-lts-issue.md`.
+  kernels to set/subtract coordinates), `coast_check` (Jacobian row 6). Each kernel's body is an
+  `@inline` function of the particle index (`_set_v!`, ...): GPU arrays (`use_KA=true`, the
+  default there) launch it as a KernelAbstractions kernel, CPU arrays run it in a loop
+  (`_CPUKernel`, `_cpu_launch!`; Dec 6 2026, as BeamTracking's `launch!`): 64-byte SIMD vectors
+  of particles when all arrays are contiguous with one SIMD.jl scalar type (`_simd_arrays`), the
+  remainder and Duals one by one. `track_spin!` does the same with `_rotate_spin!`. Why: KA 0.10
+  compiles CPU kernels with POCL/GPUCompiler. On Julia 1.10 a CPU kernel in the precompile
+  workload left device symbols in SciBmad's image, which Windows can't link (fixed in 0.7.1 by
+  broadcasts on Windows only; upstream reproducer `~/scibmad-release/windows-lts-issue.md`), and
+  in the distribution 0.9.1 build 1 every CPU kernel (`twiss`) failed to load PoCL from the build
+  machine's path (KA's `const libopencl`; patched in `distribution/meta/patches`). Bitwise equal
+  to the kernels (30 cases: coasting and 6D, radiation, batches of 1-37 particles, BatchParams,
+  Float32, twiss with `chrom=2` and spin, DAs, `track_spin`, Metal; skipping the SIMD vectors
+  breaks the 6 cases that have full ones). Copies alone (M4, 1000 particles): 1.35 vs 1.57 µs
+  (KA), 0.003 vs 0.05 µs for one particle; the SIMD vectors buy 1.6x (Float64) and 3.3x
+  (Float32) over a plain loop. `find_closed_orbit` unchanged within noise (tracking dominates),
+  `track_spin` of 1000 particles 21.7 -> 12.3 µs, first call without the workload 6.2 -> 5.7 s.
+  With the workload (Julia 1.10, fresh processes, ESR): first `find_closed_orbit` 0.55 -> 0.01 s,
+  `twiss` 0.82 -> 0.30 s, `track_spin` 0.50 -> 0.00 s (the POCL compilation is gone); workload
+  build 135 s and image 647 MB both, peak 13.2-14.6 GB (the spread between runs either way).
+  Trap: a function that only passes `args...` or a function argument on to another call is not
+  specialized on them (`_cpu_launch!` needs `f!::F`, `Vararg{Any,N}`): without it the loop
+  allocated 6 KB per call and was 4-8x slower than the kernels.
 - `src/track.jl`: `track`, `TrackConfig`, `TrackResult`, `track_spin`. `track` and 
   `dynamic_aperture` build the kernel chains once per call (`BTBL.prepare`) and run them every 
   turn with `track!(bunch, chains; <launch keywords>)` (bitwise equal to `track!` per turn); 
@@ -1145,9 +1164,10 @@ Open items:
   BeamTracking 0.9.2) in the same way: `find_closed_orbit` 0.83, `twiss` 1.14, `track` 0.08,
   `dynamic_aperture` 1.92. Without the workload `twiss` was 16.7-17.1 s (14.7-14.9 s before
   `twiss` tracked with `track`; the extra host-side compile was not found).
-  - KernelAbstractions 0.10 (also on `main`): the closed-orbit kernels are compiled through
-    POCL/SPIR-V on the first call instead of coming from the image: `find_closed_orbit` 0.73 s,
-    with KA 0.9.48 0.02 s (`twiss` 0.99 -> 0.25 s).
+  - KernelAbstractions 0.10: the closed-orbit kernels were compiled through POCL/SPIR-V on the
+    first call instead of coming from the image: `find_closed_orbit` 0.73 s, with KA 0.9.48
+    0.02 s (`twiss` 0.99 -> 0.25 s). Since Dec 6 2026 the CPU runs loops instead (0.01 s; see
+    `src/closed_orbit.jl` above).
   - `dynamic_aperture` first call (coasting rings, e.g. the ESR test lattice, whose 18
     cavities leave it coasting) was 4.9 s: its batched closed orbits evaluate the residual in
     Float64 with plain `track!` of a Bunch (DI's sparse `value_and_jacobian!` calls f! for the

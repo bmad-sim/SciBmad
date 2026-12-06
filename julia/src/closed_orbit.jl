@@ -1,8 +1,9 @@
-# Because track! is many kernels, unfortunately all must be separate kernels
+# Because track! is many kernels, unfortunately all must be separate kernels. Each kernel's body
+# is a function of the particle index i (a SIMD.VecRange of particles on the CPU), which the
+# KernelAbstractions kernel calls and the CPU loop of _CPUKernel too
 
 # For setting before tracking
-@kernel function set_v!(v_res, v_cache, @Const(v), @Const(n_particles))
-  i = @index(Global)
+@inline function _set_v!(i, v_res, v_cache, v, n_particles)
   @inbounds v_res[i + 0*n_particles] = v[i,1]
   @inbounds v_res[i + 1*n_particles] = v[i,2]
   @inbounds v_res[i + 2*n_particles] = v[i,3]
@@ -16,11 +17,15 @@
   @inbounds v_cache[i,4] = v[i,4]
   @inbounds v_cache[i,5] = v[i,5]
   @inbounds v_cache[i,6] = v[i,6]
+  return nothing
 end
 
-@kernel function set_v_coast!(v_res, v_cache, @Const(v_constant), @Const(v_coast), @Const(n_particles))
+@kernel function set_v!(v_res, v_cache, @Const(v), @Const(n_particles))
   i = @index(Global)
+  _set_v!(i, v_res, v_cache, v, n_particles)
+end
 
+@inline function _set_v_coast!(i, v_res, v_cache, v_constant, v_coast, n_particles)
   @inbounds v_cache[i,5] = v_constant[i,5]
   @inbounds v_cache[i,6] = v_constant[i,6]
 
@@ -33,18 +38,29 @@ end
   @inbounds v_res[i + 1*n_particles] = v_coast[i,2]
   @inbounds v_res[i + 2*n_particles] = v_coast[i,3]
   @inbounds v_res[i + 3*n_particles] = v_coast[i,4]
+  return nothing
 end
 
-@kernel function set_v_coast_final!(v0, v_coast)
+@kernel function set_v_coast!(v_res, v_cache, @Const(v_constant), @Const(v_coast),
+                              @Const(n_particles))
   i = @index(Global)
+  _set_v_coast!(i, v_res, v_cache, v_constant, v_coast, n_particles)
+end
+
+@inline function _set_v_coast_final!(i, v0, v_coast)
   @inbounds v0[i,1] = v_coast[i,1]
   @inbounds v0[i,2] = v_coast[i,2]
   @inbounds v0[i,3] = v_coast[i,3]
   @inbounds v0[i,4] = v_coast[i,4]
+  return nothing
 end
 
-@kernel function sub_v!(v_res, v, n_particles, ::Val{coast}) where {coast}
+@kernel function set_v_coast_final!(v0, v_coast)
   i = @index(Global)
+  _set_v_coast_final!(i, v0, v_coast)
+end
+
+@inline function _sub_v!(i, v_res, v, n_particles, ::Val{coast}) where {coast}
   @inbounds v_res[i + 0*n_particles] -= v[i,1]
   @inbounds v_res[i + 1*n_particles] -= v[i,2]
   @inbounds v_res[i + 2*n_particles] -= v[i,3]
@@ -53,40 +69,57 @@ end
     @inbounds v_res[i + 4*n_particles] -= v[i,5]
     @inbounds v_res[i + 5*n_particles] -= v[i,6]
   end
+  return nothing
 end
 
-# KernelAbstractions 0.10 compiles CPU kernels with POCL (GPUCompiler). On Julia 1.10, compiling
-# one in the precompile workload puts device symbols into SciBmad's package image, which then
-# fails to link on Windows. There the CPU uses broadcasts (as fast as the kernels on the CPU)
-@static if Sys.iswindows() && VERSION < v"1.11" && pkgversion(KA) >= v"0.10"
-  function _set_v_cpu!(v_res, v_cache, v, n_particles; ndrange)
-    reshape(v_res, n_particles, 6) .= v
-    v_cache .= v
-    return nothing
-  end
-  function _set_v_coast_cpu!(v_res, v_cache, v_constant, v_coast, n_particles; ndrange)
-    @views v_cache[:, 5:6] .= v_constant[:, 5:6]
-    @views v_cache[:, 1:4] .= v_coast[:, 1:4]
-    @views reshape(v_res, n_particles, 4) .= v_coast[:, 1:4]
-    return nothing
-  end
-  function _set_v_coast_final_cpu!(v0, v_coast; ndrange)
-    @views v0[:, 1:4] .= v_coast[:, 1:4]
-    return nothing
-  end
-  function _sub_v_cpu!(v_res, v, n_particles, ::Val{coast}; ndrange) where {coast}
-    if coast
-      @views reshape(v_res, n_particles, 4) .-= v[:, 1:4]
-    else
-      reshape(v_res, n_particles, 6) .-= v
-    end
-    return nothing
-  end
-  set_v!(::KA.CPU) = _set_v_cpu!
-  set_v_coast!(::KA.CPU) = _set_v_coast_cpu!
-  set_v_coast_final!(::KA.CPU) = _set_v_coast_final_cpu!
-  sub_v!(::KA.CPU) = _sub_v_cpu!
+@kernel function sub_v!(v_res, v, n_particles, ::Val{coast}) where {coast}
+  i = @index(Global)
+  _sub_v!(i, v_res, v, n_particles, Val{coast}())
 end
+
+# On the CPU the kernels' bodies run in a loop over the particles (as BeamTracking's launch!
+# does), not as KernelAbstractions kernels, which KernelAbstractions 0.10 compiles with POCL.
+# When all arrays are contiguous and hold the same SIMD.jl scalar type, the loop takes 64 bytes
+# of particles at a time as SIMD vectors (BeamTracking's lane width), the remainder one by one
+struct _CPUKernel{F}
+  f!::F
+end
+
+(k::_CPUKernel)(args...; ndrange) = _cpu_launch!(k.f!, ndrange, args...)
+
+# (F and Vararg{Any,N}: Julia does not specialize on a function or on varargs that are only
+# passed on to another call)
+function _cpu_launch!(f!::F, ndrange, args::Vararg{Any,N}) where {F,N}
+  T = eltype(first(args))
+  if T <: SIMD.ScalarTypes && _simd_arrays(T, args...)
+    W = 64 ÷ sizeof(T)
+    lane = SIMD.VecRange{W}(0)
+    N_SIMD = ndrange - rem(ndrange, W)
+    for i in 1:W:N_SIMD
+      f!(lane + i, args...)
+    end
+    for i in N_SIMD+1:ndrange
+      f!(i, args...)
+    end
+  else
+    for i in 1:ndrange
+      f!(i, args...)
+    end
+  end
+  return nothing
+end
+
+# Whether all arrays among args can be read and written as SIMD vectors of T
+_simd_arrays(::Type{T}) where {T} = true
+_simd_arrays(::Type{T}, a::AbstractArray, args...) where {T} =
+  a isa SIMD.FastContiguousArray && eltype(a) === T && _simd_arrays(T, args...)
+_simd_arrays(::Type{T}, a, args...) where {T} = _simd_arrays(T, args...)
+
+# The kernels for the arrays' backend: KernelAbstractions kernels with use_KA, else CPU loops
+_co_kernels(device, use_KA) = use_KA ?
+  (set_v!(device), set_v_coast!(device), set_v_coast_final!(device), sub_v!(device)) :
+  (_CPUKernel(_set_v!), _CPUKernel(_set_v_coast!), _CPUKernel(_set_v_coast_final!),
+   _CPUKernel(_sub_v!))
 
 function _co_res!(
     v_res, 
@@ -154,7 +187,9 @@ _co_bunch(v, (p, t)) = Bunch(v; p_over_q_ref=p, t_ref=t)
 coast_check(args...) = first(_coast_check(args...))
 
 # Also the residual and its Jacobian at the zero orbit (Newton's first ones from a zero guess)
-function _coast_check(bl, v0t=zeros(1,6), autodiff=AutoForwardDiff(), rf_on::Bool=true, batch_start=1, tol=1e-14, ref=_co_reference(bl))
+function _coast_check(bl, v0t=zeros(1,6), autodiff=AutoForwardDiff(), rf_on::Bool=true,
+                      batch_start=1, tol=1e-14, ref=_co_reference(bl),
+                      use_KA::Bool=!(KA.get_backend(v0t) isa KA.CPU))
   if isnothing(autodiff)
     autodiff=AutoForwardDiff()
   end
@@ -163,8 +198,7 @@ function _coast_check(bl, v0t=zeros(1,6), autodiff=AutoForwardDiff(), rf_on::Boo
   v = zero(v0)
   v_cache = copy(v0)
   jac = similar(v0, 6, 6)
-  set_kernel! = set_v!(KA.get_backend(v))
-  sub_kernel! = sub_v!(KA.get_backend(v))
+  set_kernel!, _, _, sub_kernel! = _co_kernels(KA.get_backend(v), use_KA)
   DI.value_and_jacobian!(_co_res!, v, jac, autodiff, v0, DI.Constant(bl), DI.Constant(set_kernel!), DI.Constant(sub_kernel!), DI.Cache(v_cache), DI.Constant(rf_on), DI.Constant(batch_start), DI.Constant(ref))
   t = convert(eltype(jac), tol) # (a Float64 constant does not compile on Metal)
   return all(x-> abs(x) < t, view(jac, 6, :)), v, jac
@@ -219,6 +253,9 @@ will use CUBLAS's batched linear system solvers for the Newton solve.
     type-stability of this function.
 - `prep`: A `DifferentiationInterface.JacobianPrep` object to use for the automatic-differentation backend.
     Default is `nothing` meaning to construct one automatically using the `autodiff` backend
+- `use_KA::Bool`: If `true`, the particle coordinates are copied with `KernelAbstractions`
+    kernels; else with loops over the particles (SIMD vectors where the arrays allow it), which
+    work only on the CPU. Default is `true` for GPU arrays and `false` on the CPU.
 
 ## Examples
 ```julia
@@ -267,9 +304,11 @@ function find_closed_orbit(
     coasting_beam=nothing,
     batch::Val{_batch} = Val{size(v0, 1) > 1}(), # You can avoid type instabiltiy by specifying this
     warn=true,
+    use_KA::Bool=!(KA.get_backend(v0) isa KA.CPU),
   ) where {_batch}
   n_particles = size(v0, 1)
   device = KA.get_backend(v0)
+  set_kernel!, set_coast_kernel!, set_coast_final_kernel!, sub_kernel! = _co_kernels(device, use_KA)
   v0_cache = similar(v0)
   
   if _batch
@@ -285,7 +324,8 @@ function find_closed_orbit(
   # coasting beam), which then does not evaluate them again
   initial = nothing
   if isnothing(coasting_beam)
-    coasting_beam, y0, jac0 = _coast_check(bl, v0, autodiff, rf_on, batch_start, coast_tol, ref)
+    coasting_beam, y0, jac0 = _coast_check(bl, v0, autodiff, rf_on, batch_start, coast_tol, ref,
+                                           use_KA)
     if !_batch && all(iszero, v0)
       initial = coasting_beam ? (y0[:, 1:4], jac0[1:4, 1:4]) : (y0, jac0)
     end
@@ -294,16 +334,14 @@ function find_closed_orbit(
   if coasting_beam
     v = similar(v0, (n_particles, 4))
     v_coast = similar(v0, (n_particles, 4))
-    v_coast .= view(v0, :, 1:4) 
-    set_kernel! = set_v_coast!(device)
-    sub_kernel! = sub_v!(device)
-    sol = newton!(_co_res_coast!, v, v_coast, DI.Constant(bl), DI.Constant(set_kernel!), DI.Constant(sub_kernel!), DI.Cache(v0_cache), DI.Constant(v0), DI.Constant(rf_on), DI.Constant(batch_start), DI.Constant(ref); initial, newton_kwargs...)
-    set_v_coast_final!(device)(v0, v_coast; ndrange=n_particles)
+    v_coast .= view(v0, :, 1:4)
+    sol = newton!(_co_res_coast!, v, v_coast, DI.Constant(bl), DI.Constant(set_coast_kernel!),
+                  DI.Constant(sub_kernel!), DI.Cache(v0_cache), DI.Constant(v0), DI.Constant(rf_on),
+                  DI.Constant(batch_start), DI.Constant(ref); initial, newton_kwargs...)
+    set_coast_final_kernel!(v0, v_coast; ndrange=n_particles)
     KA.synchronize(device)
   else
     v = similar(v0)
-    set_kernel! = set_v!(device)
-    sub_kernel! = sub_v!(device)
     sol = newton!(_co_res!, v, v0, DI.Constant(bl), DI.Constant(set_kernel!), DI.Constant(sub_kernel!), DI.Cache(v0_cache), DI.Constant(rf_on), DI.Constant(batch_start), DI.Constant(ref); initial, newton_kwargs...)
   end
 

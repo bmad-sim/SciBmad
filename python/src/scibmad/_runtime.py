@@ -34,11 +34,11 @@ from pathlib import Path
 # installation exactly this version is installed; other Julia installations are checked against
 # SUPPORTED (a newer minor release may need a newer Python package). The Python package's own
 # version is SCIBMAD_VERSION, or SCIBMAD_VERSION.postN for later releases made for it.
-SCIBMAD_VERSION = "0.9.1"
+SCIBMAD_VERSION = "0.9.2"
 # The lowest build of the SciBmad distribution of SCIBMAD_VERSION that this version works with:
 # a rebuild (a higher conda build number) changes the distribution, not SciBmad (e.g. build 1
 # makes packages added to it, such as Metal.jl, work with the bundled ones).
-SCIBMAD_BUILD = 1
+SCIBMAD_BUILD = 0
 SUPPORTED = ((0, 9), (0, 10))  # [lower, upper) as (major, minor)
 
 _GLUE = Path(__file__).with_name("_glue.jl")
