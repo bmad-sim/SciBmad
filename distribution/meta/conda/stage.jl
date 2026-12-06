@@ -530,6 +530,8 @@ function main(args)
 
     install(product.startup_file, joinpath(payload, "etc/julia/startup.jl");
             parameters, force = true)
+    cp(joinpath(dirname(product.startup_file), "pkg_bundled.jl"),
+       joinpath(payload, "etc/julia/pkg_bundled.jl"); force = true)
 
     removed_dirs, kept_dirs = prune_unused!(payload)
     @info "Removed unused directories" removed_dirs

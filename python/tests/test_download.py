@@ -51,15 +51,18 @@ def conda_package(path, extra=()):
     return path
 
 
-def publish(server, version, extra=(), sha256=None, subdir=SUBDIR):
-    """Puts a package and the index of `version` where the release URL of the server is."""
+def publish(server, version, extra=(), sha256=None, subdir=SUBDIR, build=None):
+    """Puts a package and the index of `version` where the release URL of the server is (with
+    `build`: an index entry with a build number, as the Release workflow writes since build 1)."""
     d = server.root / f"v{version}"
     d.mkdir(parents=True, exist_ok=True)
-    pkg = conda_package(d / "scibmad-0-h0_0.conda", extra)
+    pkg = conda_package(d / f"scibmad-0-h0_{build or 0}.conda", extra)
     data = pkg.read_bytes()
-    index = {"version": version, "platforms": {subdir: {
-        "file": pkg.name, "sha256": sha256 or hashlib.sha256(data).hexdigest(),
-        "size": len(data)}}}
+    entry = {"file": pkg.name, "sha256": sha256 or hashlib.sha256(data).hexdigest(),
+             "size": len(data)}
+    if build is not None:
+        entry["build_number"] = build
+    index = {"version": version, "platforms": {subdir: entry}}
     (d / f"scibmad-{version}-index.json").write_text(json.dumps(index))
 
 
@@ -97,7 +100,7 @@ def leftovers(dists):
 
 def test_download_and_reuse(server, isolated):
     publish(server, "0.0.1")
-    exe = rt.download_distribution("0.0.1", quiet=True)
+    exe = rt.download_distribution("0.0.1", 0, quiet=True)
     assert exe == isolated / "0.0.1" / EXE and exe.read_bytes() == b"#!/bin/sh\n"
     if os.name != "nt":
         link = isolated / "0.0.1" / "libexec/scibmad/lib/libx.so"
@@ -105,21 +108,21 @@ def test_download_and_reuse(server, isolated):
         assert os.access(exe, os.X_OK)
     assert leftovers(isolated) == []
     n = len(server.requests)
-    assert rt.download_distribution("0.0.1", quiet=True) == exe  # (not downloaded again)
+    assert rt.download_distribution("0.0.1", 0, quiet=True) == exe  # (not downloaded again)
     assert len(server.requests) == n
 
 
 def test_wrong_checksum(server, isolated):
     publish(server, "0.0.1", sha256="0" * 64)
     with pytest.raises(rt.DistributionDownloadError, match="does not match"):
-        rt.download_distribution("0.0.1", quiet=True)
+        rt.download_distribution("0.0.1", 0, quiet=True)
     assert not (isolated / "0.0.1").exists() and leftovers(isolated) == []
 
 
 def test_not_published(server):
-    assert rt.download_distribution("0.0.2", quiet=True) is None  # (no release: 404)
+    assert rt.download_distribution("0.0.2", 0, quiet=True) is None  # (no release: 404)
     publish(server, "0.0.3", subdir="no-such-platform")
-    assert rt.download_distribution("0.0.3", quiet=True) is None
+    assert rt.download_distribution("0.0.3", 0, quiet=True) is None
 
 
 def test_unreachable(monkeypatch):
@@ -129,7 +132,7 @@ def test_unreachable(monkeypatch):
         port = s.getsockname()[1]
     monkeypatch.setenv("SCIBMAD_DIST_URL", f"http://127.0.0.1:{port}")
     with pytest.raises(rt.DistributionDownloadError, match="Could not find out"):
-        rt.download_distribution("0.0.1", quiet=True)
+        rt.download_distribution("0.0.1", 0, quiet=True)
 
 
 def test_concurrent_downloads(server, isolated):
@@ -138,7 +141,7 @@ def test_concurrent_downloads(server, isolated):
 
     def run():
         try:
-            results.append(rt.download_distribution("0.0.1", quiet=True))
+            results.append(rt.download_distribution("0.0.1", 0, quiet=True))
         except Exception as e:
             errors.append(e)
     threads = [threading.Thread(target=run) for _ in range(4)]
@@ -157,14 +160,14 @@ def test_entries_outside_are_refused(server, isolated, tmp_path, monkeypatch, da
         monkeypatch.delattr(tarfile, "data_filter", raising=False)
     publish(server, "0.0.1", extra=[dict(name="../../evil", data=b"x")])
     with pytest.raises(Exception):
-        rt.download_distribution("0.0.1", quiet=True)
+        rt.download_distribution("0.0.1", 0, quiet=True)
     assert not (tmp_path / "evil").exists() and not (isolated / "evil").exists()
     assert not (isolated / "0.0.1").exists() and leftovers(isolated) == []
     if os.name != "nt":
         publish(server, "0.0.4", extra=[dict(name="libexec/up", type=tarfile.SYMTYPE,
                                              linkname="../../../outside")])
         with pytest.raises(Exception):
-            rt.download_distribution("0.0.4", quiet=True)
+            rt.download_distribution("0.0.4", 0, quiet=True)
         assert not (isolated / "0.0.4").exists()
 
 
@@ -177,6 +180,56 @@ def test_choice_of_julia(server, isolated, monkeypatch):
     monkeypatch.setenv("SCIBMAD_DOWNLOAD", "no")
     assert rt._choose()[0] == "juliapkg"
     monkeypatch.delenv("SCIBMAD_DOWNLOAD")
-    publish(server, rt.SCIBMAD_VERSION)
+    publish(server, rt.SCIBMAD_VERSION, build=rt.SCIBMAD_BUILD)
     exe = rt.download_distribution(quiet=True)
     assert rt._choose() == ("distribution", str(exe), None)
+    assert rt.distribution_build(exe) == rt.SCIBMAD_BUILD
+
+
+def test_builds(server, isolated, monkeypatch):
+    publish(server, "0.0.1")  # (an index without build numbers: build 0)
+    old = rt.download_distribution("0.0.1", 0, quiet=True)
+    assert old == isolated / "0.0.1" / EXE and rt.distribution_build(old) == 0
+    # (build 1 needed: not published, or not reachable; the older build, with a warning)
+    with pytest.warns(UserWarning, match="only in build 0"):
+        assert rt.download_distribution("0.0.1", 1, quiet=True) == old
+    with monkeypatch.context() as m:
+        m.setenv("SCIBMAD_DIST_URL", "http://127.0.0.1:1")
+        with pytest.warns(UserWarning, match="Could not find out"):
+            assert rt.download_distribution("0.0.1", 1, quiet=True) == old
+    publish(server, "0.0.1", build=2)
+    exe = rt.download_distribution("0.0.1", 1, quiet=True)
+    assert exe == isolated / "0.0.1-2" / EXE and rt.distribution_build(exe) == 2
+    assert sorted(p.name for p in isolated.iterdir()) == ["0.0.1-2"]  # (build 0 removed)
+    assert leftovers(isolated) == []
+    n = len(server.requests)
+    assert rt.download_distribution("0.0.1", 2, quiet=True) == exe  # (not downloaded again)
+    assert rt.download_distribution("0.0.1", 0, quiet=True) == exe  # (the newest build)
+    assert len(server.requests) == n
+    with pytest.warns(UserWarning, match="only in build 2"):
+        assert rt.download_distribution("0.0.1", 3, quiet=True) == exe
+    (isolated / "0.0.1-2").rename(isolated / "elsewhere")  # (nothing older: the error)
+    with pytest.raises(rt.DistributionDownloadError, match="only in build 2"):
+        rt.download_distribution("0.0.1", 3, quiet=True)
+
+
+@pytest.mark.parametrize("build", [rt.SCIBMAD_BUILD - 1, rt.SCIBMAD_BUILD])
+def test_conda_build_check(tmp_path, monkeypatch, build):
+    prefix = tmp_path / "env"
+    exe = prefix / EXE
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    (prefix / "conda-meta").mkdir()
+    (prefix / "conda-meta" / f"scibmad-{rt.SCIBMAD_VERSION}-h0_{build}.json").write_text(
+        json.dumps({"name": "scibmad", "version": rt.SCIBMAD_VERSION, "build_number": build}))
+    for k in ("SCIBMAD_JULIA", "SCIBMAD_PROJECT", "PYTHON_JULIACALL_EXE",
+              "PYTHON_JULIACALL_PROJECT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(rt, "_prefixes", lambda: [prefix])
+    import warnings
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        assert rt._choose() == ("distribution", str(exe), None)
+    warned = any("conda update" in str(x.message) for x in w)
+    assert warned == (build < rt.SCIBMAD_BUILD)
+    assert rt.distribution_build(exe) == build

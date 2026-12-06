@@ -88,7 +88,9 @@ conda uninstall scibmad               # Uninstall. No channel needed: it only re
 
 The version of the conda package is the version of `SciBmad` it ships, e.g. `0.9.0`. A
 rebuild of the same SciBmad version (e.g. with fixes to the distribution itself) has a higher
-build number, the number at the end of the build string that `conda list` shows (`h60d57d3_1`).
+build number, the number at the end of the build string that `conda list` shows (`h60d57d3_1`);
+`conda update -c scibmad-forge scibmad` installs it. The channel keeps only the newest build of
+a version.
 Releases up to 0.6.0 were versioned `<SciBmad version>+<build date>`, e.g. `0.6.0+26.10.14`.
 
 The channel keeps the two newest releases. The packages of every release since 0.9.0 are on its
@@ -129,8 +131,8 @@ again.
 
 The bundled packages keep their versions: `add` installs the newest version of a package
 whose compat allows them, or fails with a note naming the bundled packages involved
-(`meta/startup.jl`, `_pin_bundled`; Pkg itself ignores compat on stdlibs it cannot
-upgrade). A bundled package must therefore not hold back what users add: Turing is left
+(`meta/pkg_bundled.jl`, which `startup.jl` and pyscibmad load; Pkg itself ignores compat
+on stdlibs it cannot upgrade). A bundled package must therefore not hold back what users add: Turing is left
 out until DynamicPPL allows KernelAbstractions 0.10, which Metal ≥ 1.12.1 and CUDA need
 (ChangesOfVariables, DensityInterface and Extents, which came with it, stay: without them
 precompiling the bundle fails with a KeyError in `Base.Precompilation` on Julia 1.13.4).
@@ -236,10 +238,20 @@ staging driver and recipe under `meta/conda/`, for five platforms: macOS (x86_64
 anaconda.org.
 
 - **A SciBmad release builds and publishes it.** When SciBmad `<version>` is registered, TagBot
-  pushes the tag `v<version>`. The workflow then builds the distribution with that SciBmad,
-  publishes it, attaches the packages to the GitHub release, and publishes the Python package
-  (`python/`) to PyPI and the channel. The release fails before building if the versions of
-  `julia/Project.toml` and the Python package are not all `<version>`.
+  pushes the tag `v<version>`. The workflow then builds the distribution (build 0) with that
+  SciBmad, publishes it, attaches the packages to the GitHub release, and publishes the Python
+  package (`python/`) to PyPI and the channel if it is made for this version. The release fails
+  before building if `julia/Project.toml` does not have `<version>`.
+- **A rebuild is a tag `distribution-v<version>-<build>`** (build 1 or more) on a commit with
+  the fix: built with SciBmad `<version>` from the registry, published to the channel in place
+  of the older builds of `<version>`, and attached to the GitHub release `v<version>` (its index
+  then lists the new build for pip). The steps, and how the Python package follows, are on the
+  "For Developers" page of the documentation ("Making a Release").
+- **Every build is checked with the GPU packages** (`meta/test_gpu_packages.jl`): Metal, CUDA,
+  AMDGPU, oneAPI and OpenCL must resolve against the bundled packages, and the one of the
+  platform (Metal on macOS arm64, CUDA on Linux x86_64) must load without SciBmad being
+  compiled again. `.github/workflows/GPU.yml` repeats this every week for the published
+  releases, from Python, as users install them.
 - **SciBmad is chosen when building**, by `meta/scibmad.jl`: the tag's version for a release,
   the newest registered version by default otherwise. `Manifest.toml` holds the versions of all
   other packages. The packages of the SciBmad ecosystem take the newest versions that SciBmad
@@ -252,8 +264,8 @@ anaconda.org.
     `julia/` of the branch or tag the run is on.
   - `publish`: upload to the channel. Left unticked, the packages stay as workflow artifacts
     (5 days), which is the way to check a change without putting anything on the channel.
-  - `build_number`: raise it to republish the same SciBmad version (run on its tag, so that
-    the packages are also attached to its GitHub release).
+  - `build_number`: the conda build number (a release by tag sets its own). A run by hand
+    attaches nothing to a GitHub release: rebuild a release with a `distribution-v` tag.
   - `platforms`: a comma-separated list instead of `all` (`macos-x86_64`, `macos-aarch64`,
     `linux-x86_64`, `linux-aarch64`, `windows-x86_64`), so one target can be rebuilt without
     waiting on the other four. Each job spends about an hour precompiling.
@@ -364,7 +376,7 @@ Some things about this are not obvious from the files:
 
 - The upload deliberately does not pass `--force`, so republishing a version that is
   already on the channel fails rather than silently replacing what people have installed.
-  Bump the version instead, or remove the old files from anaconda.org first.
+  Rebuild with a higher build number instead (a `distribution-v` tag).
 
 - Publishing needs an `ANACONDA_API_TOKEN` repository secret holding a token created from
   inside the `scibmad-forge` organization on anaconda.org, with "Allow write access to the API

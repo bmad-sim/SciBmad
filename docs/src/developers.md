@@ -230,19 +230,33 @@ How to build the documentation, also without running its code, is described in i
 | `CI.yml` | every PR, `main`, tags | Julia tests (lts and 1; Ubuntu, Windows), docs build and deployment |
 | `Python.yml` | PRs that change `python/`, `julia/src`, `julia/ext`, `julia/Project.toml` | Python tests against `julia/` of the checkout |
 | `Benchmark.yml` | PRs into `main` | `julia/benchmark/benchmarks.jl` with SciBmad of the PR and of `main`, in the job summary |
-| `Release.yml` | release tags, PRs that change `distribution/`, by hand | builds the distribution, and for a release publishes it and the Python package (below) |
+| `Release.yml` | release tags, PRs that change `distribution/`, by hand | builds the distribution and checks that GPU packages can be added to it; for a release publishes it and the Python package (below) |
+| `GPU.yml` | weekly, by hand | adds the GPU packages to the published distributions, from Python as users do |
 | `TagBot.yml`, `CompatHelper.yml` | after a registration, daily | tags releases, proposes compat updates for `julia/` |
 
 ## Making a Release
 
-A release of SciBmad is a release of the Julia package, the Python package and the distribution,
-all with the same version.
+Three things are released, each with its own version:
+
+| What | Version | Released by |
+|---|---|---|
+| SciBmad.jl (`julia/`) | `julia/Project.toml` | registering it; TagBot then tags `v<version>` |
+| the distribution (`distribution/`) | SciBmad's version and a conda build number | the tag `v<version>` (build 0), or `distribution-v<version>-<build>` (a rebuild) |
+| pyscibmad (`python/`) | SciBmad's version, or that version `.postN` | the tag `v<version>`, or `python-v<pyscibmad version>` |
+
+A rebuild of the distribution changes the distribution itself (for example which packages it
+bundles), not SciBmad: SciBmad comes from the registry. A release `.postN` of pyscibmad changes
+the Python package only. pyscibmad names the distribution it downloads in
+`python/src/scibmad/_runtime.py`: `SCIBMAD_VERSION` and `SCIBMAD_BUILD`, the lowest build it
+works with.
+
+### A new version of SciBmad
 
 1. In a PR, set the new version in all of these files:
    - `julia/Project.toml` (`version`)
    - `python/src/scibmad/_version.py`
-   - `python/src/scibmad/_runtime.py` (`SCIBMAD_VERSION`; for a new minor version also
-     `SUPPORTED`)
+   - `python/src/scibmad/_runtime.py` (`SCIBMAD_VERSION`, and `SCIBMAD_BUILD = 0`; for a new
+     minor version also `SUPPORTED`)
    - `python/src/scibmad/juliapkg.json`
    - `python/conda/recipe.yaml` (`version`; for a new minor version also the `scibmad`
      requirement)
@@ -252,20 +266,49 @@ all with the same version.
    ```
 3. Once the General registry has merged the registration, TagBot tags the commit `v<version>`
    and makes a GitHub release. The tag starts `Release.yml`, which:
-   - checks that the versions of step 1 all equal the tag (otherwise nothing is built),
-   - builds the distribution with this SciBmad on five platforms (about an hour each),
+   - checks that `julia/Project.toml` has the tag's version (otherwise nothing is built),
+   - builds the distribution with this SciBmad on five platforms (about an hour each), and
+     checks that the GPU packages can be added to it,
    - publishes it to the `scibmad-forge` channel on anaconda.org, deleting releases older than the
      previous one (the channel has room for two),
    - attaches its packages to the GitHub release, where every release stays downloadable, with
-     the index that `pip` installations of `scibmad` use to download the distribution,
-   - publishes `pyscibmad` to PyPI and to the `scibmad-forge` channel.
+     the index that `pip` installations of `pyscibmad` use to download the distribution,
+   - publishes `pyscibmad` to PyPI and to the `scibmad-forge` channel, if `python/` is made for
+     this version (step 1; otherwise a warning, and it is released later with a `python-v` tag).
 
-If a step fails, rerun the failed jobs of that run (Actions > Release). To rebuild the
-distribution of a release, for example after a fix in `distribution/`, run the workflow by hand
-on the release tag with a higher `build_number` and `publish` ticked (see the distribution's
-[README](https://github.com/bmad-sim/SciBmad/blob/main/distribution/README.md)).
+### A rebuild of the distribution
 
-Releasing a fix of the Python package alone, without a new SciBmad version, is not set up yet.
+For a fix in `distribution/`, without a new SciBmad version:
+
+1. Merge the fix. If pip installations should get the rebuild, raise `SCIBMAD_BUILD` in
+   `python/src/scibmad/_runtime.py` to the new build number and set the next `.postN` version
+   of pyscibmad (`_version.py` and `python/conda/recipe.yaml`), in the same PR or a later one.
+2. Tag the merge commit `distribution-v<version>-<build>`, with SciBmad's version and the next
+   build number (`conda search -c scibmad-forge scibmad` shows the builds), and push the tag:
+   ```
+   git tag distribution-v0.9.1-1 && git push origin distribution-v0.9.1-1
+   ```
+   `Release.yml` builds the distribution with SciBmad `<version>` from the registry and this
+   build number, publishes it to the channel (deleting the older builds of this version there),
+   and attaches it to the GitHub release `v<version>`, whose index then points pip installations
+   to it.
+3. Once that run has finished, release pyscibmad (below), if step 1 changed it.
+
+conda users get the rebuild with `conda update -c scibmad-forge scibmad`. A pyscibmad that needs
+a newer build than a conda environment has warns, and a downloaded distribution is replaced by
+the newest build when pyscibmad needs a newer one than it has.
+
+### A release of pyscibmad alone
+
+Set the next `.postN` version in `python/src/scibmad/_version.py` and `python/conda/recipe.yaml`,
+merge, and push the tag `python-v<that version>` on the merge commit. `Release.yml` checks the
+version strings, checks that the distribution `SCIBMAD_VERSION`, build `SCIBMAD_BUILD` or later,
+is published for every platform, and publishes pyscibmad.
+
+### When a step fails
+
+Rerun the failed jobs of that run (Actions > Release). `GPU.yml` checks every week that the GPU
+packages can still be added to the two newest releases of pyscibmad, as users install them.
 
 The workflow needs the repository secret `ANACONDA_API_TOKEN` (an organization token of
 `scibmad-forge` on anaconda.org with write access), and PyPI must list `Release.yml` of this

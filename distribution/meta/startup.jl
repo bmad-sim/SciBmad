@@ -101,61 +101,13 @@ if isinteractive()
 end
 
 # --- Bundled packages stay bundled --------------------------------------------
-# The bundled packages are stdlibs here, and Pkg may upgrade "upgradable" stdlibs from
-# the registry: a package added by the user could then replace one (e.g. LLVM.jl for
-# Metal), and SciBmad would be compiled again. The list is emptied whenever Pkg is loaded
-# (it used to be only in the REPL, not in scripts or from Python), without loading Pkg.
-#
-# Pkg also ignores the compat of registered packages on stdlibs that are not upgradable
-# (Resolve's graph drops an entry the stdlib's version does not satisfy), so Metal 1.12.1,
-# which needs KernelAbstractions 0.10, was installed next to the bundled 0.9.48 and failed
-# to load. Pkg keeps those entries for the UUIDs in UPGRADABLE_STDLIBS_UUIDS, which it fills
-# from the emptied list of names: putting the stdlibs' UUIDs there makes an added package
-# use the bundled versions or fail to resolve, while they stay stdlibs.
-function _pin_bundled(id::Base.PkgId)
-    id.name == "Pkg" || return
-    Types = Base.loaded_modules[id].Types
-    if isdefined(Types, :FORMER_STDLIBS)
-        empty!(Types.FORMER_STDLIBS)
-    elseif isdefined(Types, :UPGRADABLE_STDLIBS)
-        empty!(Types.UPGRADABLE_STDLIBS)
-    else
-        @warn "Failed to clear upgradable stdlib list: neither FORMER_STDLIBS nor UPGRADABLE_STDLIBS found in Pkg.Types (Julia $VERSION)"
-    end
-    if isdefined(Types, :UPGRADABLE_STDLIBS_UUIDS)
-        for (uuid, info) in Types.stdlib_infos()
-            info.version === nothing || push!(Types.UPGRADABLE_STDLIBS_UUIDS, uuid)
-        end
-    else
-        @warn "Compat on bundled packages is not enforced: UPGRADABLE_STDLIBS_UUIDS not found in Pkg.Types (Julia $VERSION)"
-    end
-    # Resolver errors then often come from a bundled version: say so, and which ones.
-    Resolve = Base.loaded_modules[id].Resolve
-    @eval Main function Base.showerror(io::IO, e::$Resolve.ResolverError)
-        print(io, e.msg)
-        e.ex === nothing || (print(io, "\n"); showerror(io, e.ex))
-        _bundled_note(io, e.msg, $Types)
-    end
+# Added packages must work with the bundled versions (see pkg_bundled.jl, installed next to
+# this file).
+# (Staging installs this file before pkg_bundled.jl: a Julia started with it in between
+# goes without.)
+let file = joinpath(@__DIR__, "pkg_bundled.jl")
+    isfile(file) ? include(file) : @warn "$file is missing: added packages may replace bundled ones or not work with them"
 end
-
-function _bundled_note(io::IO, msg::AbstractString, Types::Module)
-    infos = Types.stdlib_infos()
-    bundled = String[]
-    for m in eachmatch(r"(\w+) \[([0-9a-f]{8})\]", msg)
-        for (uuid, info) in infos
-            if info.version !== nothing && info.name == m[1] && startswith(string(uuid), m[2])
-                push!(bundled, "$(info.name) $(info.version)")
-            end
-        end
-    end
-    isempty(bundled) && return
-    print(io, "\n\nThe packages that come with SciBmad have fixed versions; involved here: ",
-          join(unique(bundled), ", "), ". `add` without a version installs the newest version ",
-          "that works with them, if there is one. Other versions of the bundled packages need ",
-          "a Julia with SciBmad installed by Pkg instead of the SciBmad distribution.")
-end
-push!(Base.package_callbacks, _pin_bundled)
-foreach(_pin_bundled, collect(keys(Base.loaded_modules)))
 
 # --- PythonCall ------------------------------------------------------------
 # Left to itself, PythonCall asks CondaPkg to download and resolve a Python
