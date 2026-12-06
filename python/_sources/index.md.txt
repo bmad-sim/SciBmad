@@ -17,7 +17,7 @@ SciBmad is a new open source, high-performance, CPU/GPU compatible, polymorphic,
 
 ## Project Status
 
-SciBmad development is progressing rapidly. Features included in the current state of the project (0.9.0) and currently being planned for later releases are:
+SciBmad development is progressing rapidly. Features included in the current state of the project (0.9.2) and currently being planned for later releases are:
 
 ### Current Release 0.9
 
@@ -73,6 +73,9 @@ SciBmad development is progressing rapidly. Features included in the current sta
 - Results plot directly with the Makie and Plots packages in Julia
 - Usable from Python with the package `pyscibmad` (in [`python/`](https://github.com/bmad-sim/SciBmad/tree/main/python)); the documentation
   shows every example in Julia and in Python
+- Installation with conda or pip of a distribution with Julia and every package precompiled, so
+  that SciBmad is ready to use without compiling it first (see
+  [Installation](https://bmad-sim.github.io/SciBmad/installation.html))
 
 ### Currently in Development
 - Wakefields

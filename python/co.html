@@ -675,6 +675,9 @@ particle, its evaluation of the one-turn map is also the first step of the Newto
 type-stability of this function.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">prep</span></code>: A <code class="docutils literal notranslate"><span class="pre">DifferentiationInterface.JacobianPrep</span></code> object to use for the automatic-differentation backend.
 Default is <code class="docutils literal notranslate"><span class="pre">nothing</span></code> meaning to construct one automatically using the <code class="docutils literal notranslate"><span class="pre">autodiff</span></code> backend</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">use_KA::Bool</span></code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, the particle coordinates are copied with <code class="docutils literal notranslate"><span class="pre">KernelAbstractions</span></code>
+kernels; else with loops over the particles (SIMD vectors where the arrays allow it), which
+work only on the CPU. Default is <code class="docutils literal notranslate"><span class="pre">true</span></code> for GPU arrays and <code class="docutils literal notranslate"><span class="pre">false</span></code> on the CPU.</p></li>
 </ul>
 <p class="rubric">Examples</p>
 <div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">qf</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Quadrupole</span><span class="p">(</span><span class="n">Kn1</span><span class="o">=</span><span class="mf">0.36</span><span class="p">,</span><span class="w"> </span><span class="n">L</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
