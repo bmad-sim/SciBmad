@@ -13,7 +13,7 @@ All of SciBmad is in the repository [bmad-sim/SciBmad](https://github.com/bmad-s
 |---|---|
 | `julia/` | The Julia package SciBmad (`src`, `ext`, `test`, `benchmark`), registered in the General registry from this subdirectory |
 | `python/` | The Python package `pyscibmad` (`import scibmad`), see its [README](https://github.com/bmad-sim/SciBmad/blob/main/python/README.md) |
-| `distribution/` | The SciBmad distribution (installed with conda), see its [README](https://github.com/bmad-sim/SciBmad/blob/main/distribution/README.md) |
+| `distribution/` | The SciBmad distribution (Julia with SciBmad precompiled, see [below](#developers.distribution)) and its [README](https://github.com/bmad-sim/SciBmad/blob/main/distribution/README.md) |
 | `docs/` | This documentation, in both languages, see its [README](https://github.com/bmad-sim/SciBmad/blob/main/docs/README.md) |
 | `examples/` | Notebooks in Julia and Python |
 | `lattices/` | Lattice files used by the examples |
@@ -205,6 +205,32 @@ These follow from Python and Julia themselves, and are not expected to change:
   cannot be called is indexing (if a type of result became callable, `x(...)` would call it),
   and the names without `!` above (`sb.optimize` stays `optimize!`).
 
+(developers.distribution)=
+## Working on the Distribution
+
+The distribution is Julia 1.13 with SciBmad and the packages of `distribution/Project.toml`,
+all precompiled. conda installs it as the package `scibmad`, and `pip` installations of
+`pyscibmad` download the same package from the GitHub release. `Release.yml` builds it on five
+platforms, also for every PR that changes `distribution/` (about an hour each; nothing is
+published then).
+
+The bundled packages are standard libraries of the bundled Julia, so that they are never
+compiled again. A package that a user adds must work with their versions. Pkg ignores compat on
+standard libraries it cannot upgrade, so `distribution/meta/pkg_bundled.jl` makes it respect
+it: `add` installs the newest version that works with the bundled packages, or fails with a
+note naming the bundled packages that block it. `startup.jl` and `pyscibmad` load this file.
+
+A bundled package must therefore not hold back the packages users add, above all the GPU
+packages. Turing is not bundled for this reason: it held KernelAbstractions at 0.9, and then no
+version of Metal.jl could be added. Every build checks the GPU packages
+(`distribution/meta/test_gpu_packages.jl`): Metal.jl, CUDA.jl, AMDGPU.jl, oneAPI.jl and
+OpenCL.jl must resolve against the bundled packages, and the one of the platform (Metal.jl on
+macOS arm64, CUDA.jl on Linux x86_64) must load without compiling SciBmad again.
+
+How to change the bundled packages, build the distribution locally, and the patches it applies
+are described in its [README](https://github.com/bmad-sim/SciBmad/blob/main/distribution/README.md)
+("For Maintainers").
+
 ## Writing the Documentation
 
 This documentation is built twice from the same pages: the Julia version at the root of the site
@@ -227,12 +253,13 @@ How to build the documentation, also without running its code, is described in i
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `CI.yml` | every PR, `main`, tags | Julia tests (lts and 1; Ubuntu, Windows), docs build and deployment |
-| `Python.yml` | PRs that change `python/`, `julia/src`, `julia/ext`, `julia/Project.toml` | Python tests against `julia/` of the checkout |
+| `CI.yml` | every PR, `main`, tags | Julia tests (lts and 1; Ubuntu, Windows), docs build and deployment, a docs preview for each PR |
+| `Python.yml` | PRs, `main` and tags that change `python/`, `julia/src`, `julia/ext`, `julia/Project.toml` | Python tests against `julia/` of the checkout |
 | `Benchmark.yml` | PRs into `main` | `julia/benchmark/benchmarks.jl` with SciBmad of the PR and of `main`, in the job summary |
 | `Release.yml` | release tags, PRs that change `distribution/`, by hand | builds the distribution and checks that GPU packages can be added to it; for a release publishes it and the Python package (below) |
-| `GPU.yml` | weekly, by hand | adds the GPU packages to the published distributions, from Python as users do |
+| `GPU.yml` | weekly, by hand | installs the two newest releases of pyscibmad with `pip` and adds the GPU packages from Python, as users do; a failed weekly run opens an issue |
 | `TagBot.yml`, `CompatHelper.yml` | after a registration, daily | tags releases, proposes compat updates for `julia/` |
+| `docs-preview-cleanup.yml` | a PR is closed | removes the PR's docs preview |
 
 ## Making a Release
 
@@ -317,8 +344,12 @@ later, is published for every platform, and publishes pyscibmad.
 
 ### When a step fails
 
-Rerun the failed jobs of that run (Actions > Release). `GPU.yml` checks every week that the GPU
-packages can still be added to the two newest releases of pyscibmad, as users install them.
+Rerun the failed jobs of that run (Actions > Release).
+
+`GPU.yml` checks every week that the GPU packages can still be added to the two newest releases
+of pyscibmad, as users install them. A failure opens an issue. It means that no version of a GPU
+package works with the bundled packages any more (or that one of its releases is broken), and
+the fix is a rebuild of the distribution.
 
 The workflow needs the repository secret `ANACONDA_API_TOKEN` (an organization token of
 `scibmad-forge` on anaconda.org with write access), and PyPI must list `Release.yml` of this
