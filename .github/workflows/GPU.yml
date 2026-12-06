@@ -64,10 +64,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      # (new directories: nothing from an earlier run, and nothing compiled yet)
-      USER_DATA: ${{ runner.temp }}/user-data
-      SCIBMAD_DISTRIBUTIONS: ${{ runner.temp }}/distributions
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -76,6 +72,10 @@ jobs:
       - name: Install pyscibmad ${{ matrix.version }}
         run: python -m pip install "pyscibmad==${{ matrix.version }}"
       - name: Add the GPU packages
+        env:
+          # (new directories: nothing from an earlier run, and nothing compiled yet)
+          USER_DATA: ${{ runner.temp }}/user-data
+          SCIBMAD_DISTRIBUTIONS: ${{ runner.temp }}/distributions
         run: |
           python - <<'PY'
           import json, os, sys
