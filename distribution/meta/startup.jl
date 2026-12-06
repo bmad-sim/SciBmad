@@ -129,6 +129,30 @@ function _pin_bundled(id::Base.PkgId)
     else
         @warn "Compat on bundled packages is not enforced: UPGRADABLE_STDLIBS_UUIDS not found in Pkg.Types (Julia $VERSION)"
     end
+    # Resolver errors then often come from a bundled version: say so, and which ones.
+    Resolve = Base.loaded_modules[id].Resolve
+    @eval Main function Base.showerror(io::IO, e::$Resolve.ResolverError)
+        print(io, e.msg)
+        e.ex === nothing || (print(io, "\n"); showerror(io, e.ex))
+        _bundled_note(io, e.msg, $Types)
+    end
+end
+
+function _bundled_note(io::IO, msg::AbstractString, Types::Module)
+    infos = Types.stdlib_infos()
+    bundled = String[]
+    for m in eachmatch(r"(\w+) \[([0-9a-f]{8})\]", msg)
+        for (uuid, info) in infos
+            if info.version !== nothing && info.name == m[1] && startswith(string(uuid), m[2])
+                push!(bundled, "$(info.name) $(info.version)")
+            end
+        end
+    end
+    isempty(bundled) && return
+    print(io, "\n\nThe packages that come with SciBmad have fixed versions; involved here: ",
+          join(unique(bundled), ", "), ". `add` without a version installs the newest version ",
+          "that works with them, if there is one. Other versions of the bundled packages need ",
+          "a Julia with SciBmad installed by Pkg instead of the SciBmad distribution.")
 end
 push!(Base.package_callbacks, _pin_bundled)
 foreach(_pin_bundled, collect(keys(Base.loaded_modules)))

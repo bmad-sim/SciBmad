@@ -127,6 +127,14 @@ project from another version would replace bundled packages with the versions it
 manifest pins, and SciBmad would be compiled again. After an upgrade, add your packages
 again.
 
+The bundled packages keep their versions: `add` installs the newest version of a package
+whose compat allows them, or fails with a note naming the bundled packages involved
+(`meta/startup.jl`, `_pin_bundled`; Pkg itself ignores compat on stdlibs it cannot
+upgrade). A bundled package must therefore not hold back what users add: Turing is left
+out until DynamicPPL allows KernelAbstractions 0.10, which Metal ≥ 1.12.1 and CUDA need.
+Checked for 0.9.2: Metal 1.13.0, CUDA 6.5.1, AMDGPU 2.13.1, oneAPI 2.10.0 and OpenCL 1.0.0
+resolve against the bundled versions; Reactant does not (GPUCompiler).
+
 ### Which versions am I running?
 
 `versions()` prints the bundled packages and their versions:
