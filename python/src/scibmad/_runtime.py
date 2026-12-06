@@ -32,8 +32,13 @@ from pathlib import Path
 
 # The SciBmad release this version of the Python package is made for. With an automatic
 # installation exactly this version is installed; other Julia installations are checked against
-# SUPPORTED (a newer minor release may need a newer Python package).
+# SUPPORTED (a newer minor release may need a newer Python package). The Python package's own
+# version is SCIBMAD_VERSION, or SCIBMAD_VERSION.postN for later releases made for it.
 SCIBMAD_VERSION = "0.9.1"
+# The lowest build of the SciBmad distribution of SCIBMAD_VERSION that this version works with:
+# a rebuild (a higher conda build number) changes the distribution, not SciBmad (e.g. build 1
+# makes packages added to it, such as Metal.jl, work with the bundled ones).
+SCIBMAD_BUILD = 1
 SUPPORTED = ((0, 9), (0, 10))  # [lower, upper) as (major, minor)
 
 _GLUE = Path(__file__).with_name("_glue.jl")
@@ -133,9 +138,10 @@ def _user_data() -> str:
 #
 # The Release workflow attaches the distribution's conda packages to the GitHub release of each
 # SciBmad version, with an index `scibmad-<version>-index.json`: {"version": ..., "platforms":
-# {<conda platform>: {"file": ..., "sha256": ..., "size": ...}}}. The package of this platform
-# is unpacked into a directory of its own per SciBmad version, which `find_distribution` finds
-# as it finds a conda environment (nothing in the package depends on where it is).
+# {<conda platform>: {"file": ..., "sha256": ..., "size": ..., "build_number": ...}}}, the newest
+# build of each platform (no "build_number": build 0). The package of this platform is unpacked
+# into a directory of its own per SciBmad version and build, which `find_distribution` finds as
+# it finds a conda environment (nothing in the package depends on where it is).
 
 RELEASES_URL = "https://github.com/bmad-sim/SciBmad/releases/download"
 CHANNEL_URL = "https://conda.anaconda.org/scibmad-forge"
@@ -166,9 +172,9 @@ def download_allowed() -> bool:
 
 
 def distributions_dir() -> Path:
-    """Where downloaded distributions are kept, one directory per SciBmad version. (The path is
-    kept short: Windows limits paths to 259 characters, and the distribution's longest path has
-    160.)"""
+    """Where downloaded distributions are kept, one directory per SciBmad version and build:
+    `<version>` for build 0, else `<version>-<build>`. (The path is kept short: Windows limits
+    paths to 259 characters, and the distribution's longest path has 160.)"""
     d = os.environ.get("SCIBMAD_DISTRIBUTIONS") or read_config().get("distributions")
     if d:
         return Path(d).expanduser()
@@ -179,17 +185,68 @@ def distributions_dir() -> Path:
     return Path(base) / "scibmad-dist"
 
 
+def _build_of(name, version):
+    """The build of a directory name in ``distributions_dir()`` for `version`, else None."""
+    if name == version:
+        return 0
+    rest = name[len(version) + 1:]
+    if name.startswith(version + "-") and rest.isdigit():
+        return int(rest)
+    return None
+
+
+def downloaded_distribution(version=SCIBMAD_VERSION, min_build=SCIBMAD_BUILD):
+    """(build, Julia executable) of the newest downloaded distribution `version` of build
+    `min_build` or later, or None."""
+    root = distributions_dir()
+    best = None
+    if root.is_dir():
+        for p in root.iterdir():
+            b = _build_of(p.name, version)
+            if b is not None and b >= min_build and (best is None or b > best[0]):
+                exe = find_distribution(p)
+                if exe is not None:
+                    best = (b, exe)
+    return best
+
+
+def _conda_scibmad(prefix):
+    """(version, build number) of the conda package scibmad installed in `prefix`, or None."""
+    for f in Path(prefix, "conda-meta").glob("scibmad-*.json"):
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if d.get("name") == "scibmad":
+            return d.get("version"), int(d.get("build_number", 0))
+    return None
+
+
+def distribution_build(julia):
+    """The build of the SciBmad distribution of a Julia executable (in a conda environment or
+    downloaded), or None if it is not known."""
+    exe = Path(julia).resolve()
+    downloads = distributions_dir().resolve()
+    for root in exe.parents[1:4]:
+        c = _conda_scibmad(root)
+        if c is not None:
+            return c[1]
+        if root.parent == downloads:
+            return _build_of(root.name, root.name.split("-")[0])
+    return None
+
+
 def _open(url):
     from urllib.request import Request, urlopen
     from ._version import __version__
     return urlopen(Request(url, headers={"User-Agent": f"pyscibmad/{__version__}"}), timeout=60)
 
 
-def _locate(version, subdir):
-    """[(url, sha256, size), ...] for the distribution package of `version` for `subdir`: from
-    the GitHub release (its index), else from the conda channel, which has the same files but
-    keeps only the newest releases. [] if it is not published; an error if that could not be
-    found out."""
+def _locate(version, subdir, min_build=0):
+    """(build, [(url, sha256, size), ...]) for the newest distribution package of `version` for
+    `subdir`: from the GitHub release (its index), else from the conda channel, which has the same
+    files but keeps only the newest releases. None if it is not published; an error if that could
+    not be found out, or if only builds older than `min_build` are."""
     from urllib.error import HTTPError
     base = os.environ.get("SCIBMAD_DIST_URL", RELEASES_URL).rstrip("/")
     failed = []  # (sources not reached, or not understood)
@@ -197,11 +254,17 @@ def _locate(version, subdir):
         with _open(f"{base}/v{version}/scibmad-{version}-index.json") as r:
             entry = json.load(r)["platforms"].get(subdir)
         if entry is None:
-            return []
+            return None
+        build = int(entry.get("build_number", 0))
+        if build < min_build:
+            raise DistributionDownloadError(
+                f"The SciBmad distribution {version} for {subdir} is published only in build "
+                f"{build}, and this version of pyscibmad needs build {min_build} or later.\n"
+                + _DOWNLOAD_HELP)
         urls = [f"{base}/v{version}/{entry['file']}"]
         if base == RELEASES_URL:
             urls.append(f"{CHANNEL_URL}/{subdir}/{entry['file']}")
-        return [(u, entry["sha256"], entry["size"]) for u in urls]
+        return build, [(u, entry["sha256"], entry["size"]) for u in urls]
     except HTTPError as e:
         if e.code != 404:
             failed.append(f"{base}: {e}")
@@ -213,17 +276,18 @@ def _locate(version, subdir):
             with _open(f"{CHANNEL_URL}/{subdir}/repodata.json") as r:
                 packages = json.load(r).get("packages.conda", {})
             found = [(p["build_number"], name, p) for name, p in packages.items()
-                     if p.get("name") == "scibmad" and p.get("version") == version]
+                     if p.get("name") == "scibmad" and p.get("version") == version
+                     and p["build_number"] >= min_build]
             if found:
-                _, name, p = max(found, key=lambda t: t[:2])
-                return [(f"{CHANNEL_URL}/{subdir}/{name}", p["sha256"], p["size"])]
+                build, name, p = max(found, key=lambda t: t[:2])
+                return build, [(f"{CHANNEL_URL}/{subdir}/{name}", p["sha256"], p["size"])]
         except Exception as e:
             failed.append(f"{CHANNEL_URL}: {e}")
     if release_failed:  # (the channel only has the newest releases: not there is not final)
         raise DistributionDownloadError(
             f"Could not find out where to download the SciBmad distribution {version} for "
             f"{subdir}:\n  " + "\n  ".join(failed) + "\n" + _DOWNLOAD_HELP)
-    return []
+    return None
 
 
 _DOWNLOAD_HELP = (
@@ -232,20 +296,31 @@ _DOWNLOAD_HELP = (
     "takes long and needs a lot of memory).")
 
 
-def download_distribution(version=SCIBMAD_VERSION, quiet=False):
-    """The Julia executable of the SciBmad distribution `version` for this platform, downloaded
-    (once) into ``distributions_dir()``. None if there is none for this platform."""
+def download_distribution(version=SCIBMAD_VERSION, min_build=SCIBMAD_BUILD, quiet=False):
+    """The Julia executable of the SciBmad distribution `version` (build `min_build` or later)
+    for this platform, downloaded (once, its newest build) into ``distributions_dir()``. None if
+    there is none for this platform."""
     subdir = conda_subdir()
     if subdir is None:
         return None
-    root = distributions_dir()
-    final = root / version
-    exe = find_distribution(final)
-    if exe is not None:
-        return exe
-    sources = _locate(version, subdir)
-    if not sources:
+    have = downloaded_distribution(version, min_build)
+    if have is not None:
+        return have[1]
+    try:
+        located = _locate(version, subdir, min_build)
+    except DistributionDownloadError as e:  # (offline, ...: an older build is better than none)
+        older = downloaded_distribution(version, 0)
+        if older is None:
+            raise
+        warnings.warn(f"Using the downloaded SciBmad distribution {version} build {older[0]}, "
+                      f"older than build {min_build}, which this version of pyscibmad needs: {e}",
+                      stacklevel=3)
+        return older[1]
+    if located is None:
         return None
+    build, sources = located
+    root = distributions_dir()
+    final = root / (version if build == 0 else f"{version}-{build}")
 
     def say(msg, end="\n"):
         if not quiet:
@@ -257,8 +332,8 @@ def download_distribution(version=SCIBMAD_VERSION, quiet=False):
     try:
         errors = []
         for url, sha256, size in sources:
-            say(f"scibmad: downloading the SciBmad distribution {version} for {subdir} "
-                f"({size / 1e6:.0f} MB, only the first time) from {url}")
+            say(f"scibmad: downloading the SciBmad distribution {version} (build {build}) for "
+                f"{subdir} ({size / 1e6:.0f} MB, only the first time) from {url}")
             try:
                 _download(url, tmp / "p.conda", sha256, size, say)
                 break
@@ -277,6 +352,10 @@ def download_distribution(version=SCIBMAD_VERSION, quiet=False):
     exe = find_distribution(final)
     if exe is None:
         raise DistributionDownloadError(f"There is no Julia in the distribution in {final}")
+    for p in root.iterdir():  # (older builds of this version, not used any more)
+        b = _build_of(p.name, version)
+        if b is not None and b < build:
+            _rmtree(p)
     return exe
 
 
@@ -455,13 +534,29 @@ def _choose(julia=None, project=None):
                 os.environ["PYTHON_JULIACALL_PROJECT"])
     exe = find_distribution()
     if exe is not None:
+        _check_conda_build(exe)
         return "distribution", str(exe), None
-    exe = find_distribution(distributions_dir() / SCIBMAD_VERSION)
-    if exe is not None:
-        return "distribution", str(exe), None
+    found = downloaded_distribution()
+    if found is not None:
+        return "distribution", str(found[1]), None
     if download_allowed() and conda_subdir() is not None:
         return "download", None, None  # (in start(), on the first use)
     return "juliapkg", None, None
+
+
+def _check_conda_build(exe):
+    """Warns if the distribution of a conda environment is an older build of SCIBMAD_VERSION than
+    this version of pyscibmad needs."""
+    for p in _prefixes():
+        if find_distribution(p) == exe:
+            c = _conda_scibmad(p)
+            if c is not None and c[0] == SCIBMAD_VERSION and c[1] < SCIBMAD_BUILD:
+                warnings.warn(
+                    f"The SciBmad distribution in this conda environment is {c[0]} build {c[1]}, "
+                    f"and this version of pyscibmad needs build {SCIBMAD_BUILD} or later (e.g. "
+                    "for adding GPU packages): conda update -c scibmad-forge scibmad",
+                    stacklevel=4)
+            return
 
 
 def _which_julia():
@@ -554,6 +649,12 @@ def start(julia=None, project=None, threads=None, quiet=False):
     import juliacall  # noqa: E402  (starts Julia)
     _restore_sigint(sigint)
     jl = juliacall.Main
+    if info.get("distribution"):
+        # (what its startup.jl, which an embedded Julia does not run, does for Pkg)
+        hook = Path(info["julia"]).resolve().parent.parent / "etc" / "julia" / "pkg_bundled.jl"
+        if hook.is_file():
+            jl.seval(f"Base.include(Main, {json.dumps(str(hook))})")
+        info["distribution_build"] = distribution_build(info["julia"])
     if info["kind"] == "juliapkg":
         import juliapkg
         info.update(julia=juliapkg.executable(), project=juliapkg.project())

@@ -1,0 +1,117 @@
+name: GPU packages
+
+# Every week: the GPU packages must still be addable to the published SciBmad distributions. A
+# distribution keeps its bundled packages for good, while CUDA.jl, Metal.jl, ... keep releasing:
+# adding one must find a version that works with them (distribution/meta/pkg_bundled.jl), also a
+# year after the release. Installs pyscibmad from PyPI as a user does (pip, which downloads the
+# distribution), gets the GPU of the platform as Python users do (`sb.device`), and runs
+# distribution/meta/test_gpu_packages.jl from Python. (Release.yml runs that script on every
+# distribution it builds, also for pull requests that change distribution/.)
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: 'pyscibmad versions to test, separated by spaces (default: the two newest)'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  versions:
+    name: Select versions
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.pick.outputs.versions }}
+    steps:
+      # The two newest releases of pyscibmad, from the first one whose distribution checks the
+      # packages added to it (0.9.1.post1, for the distribution 0.9.1 build 1)
+      - id: pick
+        env:
+          INPUT: ${{ github.event.inputs.versions }}
+        run: |
+          python3 -m pip install --quiet packaging
+          versions=$(python3 - <<'PY'
+          import json, os, urllib.request
+          from packaging.version import Version
+          given = os.environ.get("INPUT", "").split()
+          if given:
+              print(json.dumps(given))
+          else:
+              with urllib.request.urlopen("https://pypi.org/pypi/pyscibmad/json") as r:
+                  releases = json.load(r)["releases"]
+              ok = [Version(v) for v, files in releases.items()
+                    if files and not all(f.get("yanked") for f in files)
+                    and Version(v) >= Version("0.9.1.post1")]
+              print(json.dumps([str(v) for v in sorted(ok)[-2:]]))
+          PY
+          )
+          echo "Testing pyscibmad $versions"
+          [ "$versions" != "[]" ] || { echo "::error::No pyscibmad release to test"; exit 1; }
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: pyscibmad ${{ matrix.version }}, ${{ matrix.os }}
+    needs: versions
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        version: ${{ fromJSON(needs.versions.outputs.versions) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pyscibmad ${{ matrix.version }}
+        run: python -m pip install "pyscibmad==${{ matrix.version }}"
+      - name: Add the GPU packages
+        env:
+          # (new directories: nothing from an earlier run, and nothing compiled yet)
+          USER_DATA: ${{ runner.temp }}/user-data
+          SCIBMAD_DISTRIBUTIONS: ${{ runner.temp }}/distributions
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          import scibmad as sb
+          info = sb.info()
+          print(info)
+          assert info["kind"] == "distribution", "pip did not get the SciBmad distribution"
+          kind = {"darwin": "metal", "linux": "cuda"}.get(sys.platform)
+          if kind is not None:  # (installs and loads its package, as for a user)
+              print(sb.device(kind), sb.device(kind).module)
+          path = os.path.abspath("distribution/meta/test_gpu_packages.jl")
+          sb.julia.seval(f"Base.include(Main, {json.dumps(path)})")
+          PY
+
+  # A failure of the weekly run opens an issue (or comments on the open one), so nobody has to
+  # watch the Actions tab. With pkg_bundled.jl, adding a GPU package falls back to its newest
+  # version that works with the bundle, so this fails only when none does (a new distribution
+  # build is needed) or a GPU package's release is broken.
+  report:
+    name: Report a failure
+    needs: [versions, test]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Weekly check: GPU packages cannot be added to a published distribution"
+          n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" \
+            --json number -q '.[0].number')
+          body="$RUN failed: see which pyscibmad version and platform, and the resolver's note on the bundled package that blocks it. The fix is a rebuild of the distribution (docs/src/developers.md, \"Making a Release\")."
+          if [ -n "$n" ]; then
+            gh issue comment "$n" -R "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi

@@ -64,7 +64,11 @@ is decided at `import scibmad`, in this order:
 
 Each release of `pyscibmad` is made for one release of SciBmad.jl (`scibmad.SCIBMAD_VERSION`):
 updating the Python package updates SciBmad with it (`pip install -U pyscibmad`, `conda update
-pyscibmad`). Other Julia installations are checked against the supported SciBmad versions (a
+pyscibmad`). Its version is that of SciBmad.jl, or that version `.postN` for later releases of the
+Python package alone. It also needs a build of the distribution (`SCIBMAD_BUILD` in
+`_runtime.py`, a conda build number) or a newer one: a downloaded distribution is replaced by the
+newest build when it is older, and a conda environment with an older one gets a warning
+(`conda update -c scibmad-forge scibmad`). Other Julia installations are checked against the supported SciBmad versions (a
 warning if outside).
 
 GPUs: `sb.device("cuda")` (or `"metal"`, `"amdgpu"`, `"oneapi"`) installs the Julia package of
