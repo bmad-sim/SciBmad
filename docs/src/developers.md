@@ -278,7 +278,8 @@ works with.
 
 ### A rebuild of the distribution
 
-For a fix in `distribution/`, without a new SciBmad version:
+For a fix in `distribution/`, without a new SciBmad version. The distribution has no version in
+a file: the tag gives it (SciBmad's version and the build number).
 
 1. Merge the fix. If pip installations should get the rebuild, raise `SCIBMAD_BUILD` in
    `python/src/scibmad/_runtime.py` to the new build number and set the next `.postN` version
@@ -300,10 +301,15 @@ the newest build when pyscibmad needs a newer one than it has.
 
 ### A release of pyscibmad alone
 
-Set the next `.postN` version in `python/src/scibmad/_version.py` and `python/conda/recipe.yaml`,
-merge, and push the tag `python-v<that version>` on the merge commit. `Release.yml` checks the
-version strings, checks that the distribution `SCIBMAD_VERSION`, build `SCIBMAD_BUILD` or later,
-is published for every platform, and publishes pyscibmad.
+- For a fix of the Python package: set the next `.postN` version in
+  `python/src/scibmad/_version.py` and `python/conda/recipe.yaml`.
+- For a SciBmad version whose release did not publish pyscibmad, because `python/` was not
+  updated in step 1 of "A new version of SciBmad" (the run of the tag `v<version>` then shows a
+  warning naming the files): make the changes of that step 1 in `python/` now.
+
+Merge, and push the tag `python-v<pyscibmad version>` on the merge commit. `Release.yml` checks
+the version strings, checks that the distribution `SCIBMAD_VERSION`, build `SCIBMAD_BUILD` or
+later, is published for every platform, and publishes pyscibmad.
 
 ### When a step fails
 

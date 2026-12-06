@@ -114,7 +114,7 @@ jobs:
             push:distribution-v*)
               t=${GITHUB_REF_NAME#distribution-v}
               [[ "$t" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)$ ]] \
-                || fail "The tag must be distribution-v<version>-<build>, with build >= 1"
+                || fail "The tag must be distribution-v<version>-<build>, with SciBmad's version and the conda build number, 1 or more (the tag is the distribution's only version: no file to change)"
               kind=distribution; scibmad=${BASH_REMATCH[1]}; build=${BASH_REMATCH[2]} ;;
             push:python-v*)
               [ "${GITHUB_REF_NAME#python-v}" = "$pv" ] \
@@ -127,7 +127,7 @@ jobs:
               if [ "$pv" = "$scibmad" ] && [ "$sv" = "$scibmad" ] && [ "$sb" = 0 ]; then
                 python=true
               else
-                echo "::warning::pyscibmad $pv (for the distribution $sv build $sb) is not published with SciBmad $scibmad: update python/ and push a tag python-v<version>"
+                echo "::warning::pyscibmad is not published with SciBmad $scibmad: python/ is pyscibmad $pv, made for the distribution $sv build $sb. To publish it, set $scibmad in python/src/scibmad/_version.py, python/conda/recipe.yaml (version), python/src/scibmad/juliapkg.json and python/src/scibmad/_runtime.py (SCIBMAD_VERSION, with SCIBMAD_BUILD = 0), merge, and push the tag python-v$scibmad (docs/src/developers.md, Making a Release)."
               fi ;;
             *)
               kind=none; scibmad=${INPUT_SCIBMAD:-latest}; build=${INPUT_BUILD:-0} ;;
