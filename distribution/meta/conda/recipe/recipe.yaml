@@ -79,6 +79,11 @@ tests:
       - if: win
         then:
           - scibmad -e "using SciBmad; println(42)"
+      # twiss and a CPU kernel (test_package.jl explains why)
+      - scibmad test_package.jl
+    files:
+      recipe:
+        - test_package.jl
 
 about:
   homepage: https://github.com/bmad-sim/SciBmad/tree/main/distribution

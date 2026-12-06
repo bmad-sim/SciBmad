@@ -43,7 +43,7 @@ jobs:
           project: julia
           # Without coverage on Windows, so that SciBmad is precompiled with its workload (skipped
           # under coverage): KernelAbstractions 0.10 CPU kernels in the workload broke the package
-          # image there on Julia 1.10
+          # image there on Julia 1.10 (the CPU uses loops instead now; this keeps it checked)
           coverage: ${{ matrix.os != 'windows-latest' }}
       - uses: julia-actions/julia-processcoverage@v1
         if: matrix.os != 'windows-latest'
