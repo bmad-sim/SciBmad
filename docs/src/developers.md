@@ -260,6 +260,9 @@ works with.
    - `python/src/scibmad/juliapkg.json`
    - `python/conda/recipe.yaml` (`version`; for a new minor version also the `scibmad`
      requirement)
+
+   pyscibmad never lags behind SciBmad.jl: `python/tests/test_versions.py` (run by `Python.yml`
+   on every PR that changes `julia/Project.toml`) fails until all of them are set.
 2. After the PR is merged, register the Julia package by commenting on the merge commit:
    ```
    @JuliaRegistrator register subdir=julia
@@ -303,9 +306,10 @@ the newest build when pyscibmad needs a newer one than it has.
 
 - For a fix of the Python package: set the next `.postN` version in
   `python/src/scibmad/_version.py` and `python/conda/recipe.yaml`.
-- For a SciBmad version whose release did not publish pyscibmad, because `python/` was not
-  updated in step 1 of "A new version of SciBmad" (the run of the tag `v<version>` then shows a
-  warning naming the files): make the changes of that step 1 in `python/` now.
+- For a SciBmad version whose release did not publish pyscibmad (only if `python/` was not
+  updated in step 1 of "A new version of SciBmad", which the PR check prevents; the run of the
+  tag `v<version>` then shows a warning naming the files): make the changes of that step 1 in
+  `python/` now.
 
 Merge, and push the tag `python-v<pyscibmad version>` on the merge commit. `Release.yml` checks
 the version strings, checks that the distribution `SCIBMAD_VERSION`, build `SCIBMAD_BUILD` or
