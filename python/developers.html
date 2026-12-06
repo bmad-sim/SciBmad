@@ -438,6 +438,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#repository-layout">Repository Layout</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#working-on-the-julia-package">Working on the Julia Package</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#developers-python">Working on the Python Package</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#developers-distribution">Working on the Distribution</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#writing-the-documentation">Writing the Documentation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#continuous-integration">Continuous Integration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#making-a-release">Making a Release</a></li>
@@ -508,7 +509,7 @@ for contributions written with AI tools, are described in <a class="reference in
 <td><p>The Python package <code class="docutils literal notranslate"><span class="pre">pyscibmad</span></code> (<code class="docutils literal notranslate"><span class="pre">import</span> <span class="pre">scibmad</span></code>), see its <a class="reference external" href="https://github.com/bmad-sim/SciBmad/blob/main/python/README.md">README</a></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">distribution/</span></code></p></td>
-<td><p>The SciBmad distribution (installed with conda), see its <a class="reference external" href="https://github.com/bmad-sim/SciBmad/blob/main/distribution/README.md">README</a></p></td>
+<td><p>The SciBmad distribution (Julia with SciBmad precompiled, see <a class="reference internal" href="#developers-distribution">below</a>) and its <a class="reference external" href="https://github.com/bmad-sim/SciBmad/blob/main/distribution/README.md">README</a></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">docs/</span></code></p></td>
 <td><p>This documentation, in both languages, see its <a class="reference external" href="https://github.com/bmad-sim/SciBmad/blob/main/docs/README.md">README</a></p></td>
@@ -770,6 +771,28 @@ and the names without <code class="docutils literal notranslate"><span class="pr
 </ul>
 </section>
 </section>
+<section id="developers-distribution">
+<span id="working-on-the-distribution"></span><h2>Working on the Distribution<a class="headerlink" href="#developers-distribution" title="Link to this heading">¶</a></h2>
+<p>The distribution is Julia 1.13 with SciBmad and the packages of <code class="docutils literal notranslate"><span class="pre">distribution/Project.toml</span></code>,
+all precompiled. conda installs it as the package <code class="docutils literal notranslate"><span class="pre">scibmad</span></code>, and <code class="docutils literal notranslate"><span class="pre">pip</span></code> installations of
+<code class="docutils literal notranslate"><span class="pre">pyscibmad</span></code> download the same package from the GitHub release. <code class="docutils literal notranslate"><span class="pre">Release.yml</span></code> builds it on five
+platforms, also for every PR that changes <code class="docutils literal notranslate"><span class="pre">distribution/</span></code> (about an hour each; nothing is
+published then).</p>
+<p>The bundled packages are standard libraries of the bundled Julia, so that they are never
+compiled again. A package that a user adds must work with their versions. Pkg ignores compat on
+standard libraries it cannot upgrade, so <code class="docutils literal notranslate"><span class="pre">distribution/meta/pkg_bundled.jl</span></code> makes it respect
+it: <code class="docutils literal notranslate"><span class="pre">add</span></code> installs the newest version that works with the bundled packages, or fails with a
+note naming the bundled packages that block it. <code class="docutils literal notranslate"><span class="pre">startup.jl</span></code> and <code class="docutils literal notranslate"><span class="pre">pyscibmad</span></code> load this file.</p>
+<p>A bundled package must therefore not hold back the packages users add, above all the GPU
+packages. Turing is not bundled for this reason: it held KernelAbstractions at 0.9, and then no
+version of Metal.jl could be added. Every build checks the GPU packages
+(<code class="docutils literal notranslate"><span class="pre">distribution/meta/test_gpu_packages.jl</span></code>): Metal.jl, CUDA.jl, AMDGPU.jl, oneAPI.jl and
+OpenCL.jl must resolve against the bundled packages, and the one of the platform (Metal.jl on
+macOS arm64, CUDA.jl on Linux x86_64) must load without compiling SciBmad again.</p>
+<p>How to change the bundled packages, build the distribution locally, and the patches it applies
+are described in its <a class="reference external" href="https://github.com/bmad-sim/SciBmad/blob/main/distribution/README.md">README</a>
+(“For Maintainers”).</p>
+</section>
 <section id="writing-the-documentation">
 <h2>Writing the Documentation<a class="headerlink" href="#writing-the-documentation" title="Link to this heading">¶</a></h2>
 <p>This documentation is built twice from the same pages: the Julia version at the root of the site
@@ -801,10 +824,10 @@ belong on this page.</p></li>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">CI.yml</span></code></p></td>
 <td><p>every PR, <code class="docutils literal notranslate"><span class="pre">main</span></code>, tags</p></td>
-<td><p>Julia tests (lts and 1; Ubuntu, Windows), docs build and deployment</p></td>
+<td><p>Julia tests (lts and 1; Ubuntu, Windows), docs build and deployment, a docs preview for each PR</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Python.yml</span></code></p></td>
-<td><p>PRs that change <code class="docutils literal notranslate"><span class="pre">python/</span></code>, <code class="docutils literal notranslate"><span class="pre">julia/src</span></code>, <code class="docutils literal notranslate"><span class="pre">julia/ext</span></code>, <code class="docutils literal notranslate"><span class="pre">julia/Project.toml</span></code></p></td>
+<td><p>PRs, <code class="docutils literal notranslate"><span class="pre">main</span></code> and tags that change <code class="docutils literal notranslate"><span class="pre">python/</span></code>, <code class="docutils literal notranslate"><span class="pre">julia/src</span></code>, <code class="docutils literal notranslate"><span class="pre">julia/ext</span></code>, <code class="docutils literal notranslate"><span class="pre">julia/Project.toml</span></code></p></td>
 <td><p>Python tests against <code class="docutils literal notranslate"><span class="pre">julia/</span></code> of the checkout</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Benchmark.yml</span></code></p></td>
@@ -813,11 +836,19 @@ belong on this page.</p></li>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Release.yml</span></code></p></td>
 <td><p>release tags, PRs that change <code class="docutils literal notranslate"><span class="pre">distribution/</span></code>, by hand</p></td>
-<td><p>builds the distribution, and for a release publishes it and the Python package (below)</p></td>
+<td><p>builds the distribution and checks that GPU packages can be added to it; for a release publishes it and the Python package (below)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">TagBot.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">CompatHelper.yml</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GPU.yml</span></code></p></td>
+<td><p>weekly, by hand</p></td>
+<td><p>installs the two newest releases of pyscibmad with <code class="docutils literal notranslate"><span class="pre">pip</span></code> and adds the GPU packages from Python, as users do; a failed weekly run opens an issue</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">TagBot.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">CompatHelper.yml</span></code></p></td>
 <td><p>after a registration, daily</p></td>
 <td><p>tags releases, proposes compat updates for <code class="docutils literal notranslate"><span class="pre">julia/</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">docs-preview-cleanup.yml</span></code></p></td>
+<td><p>a PR is closed</p></td>
+<td><p>removes the PR’s docs preview</p></td>
 </tr>
 </tbody>
 </table>
@@ -825,19 +856,51 @@ belong on this page.</p></li>
 </section>
 <section id="making-a-release">
 <h2>Making a Release<a class="headerlink" href="#making-a-release" title="Link to this heading">¶</a></h2>
-<p>A release of SciBmad is a release of the Julia package, the Python package and the distribution,
-all with the same version.</p>
+<p>Three things are released, each with its own version:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>What</p></th>
+<th class="head"><p>Version</p></th>
+<th class="head"><p>Released by</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>SciBmad.jl (<code class="docutils literal notranslate"><span class="pre">julia/</span></code>)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">julia/Project.toml</span></code></p></td>
+<td><p>registering it; TagBot then tags <code class="docutils literal notranslate"><span class="pre">v&lt;version&gt;</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>the distribution (<code class="docutils literal notranslate"><span class="pre">distribution/</span></code>)</p></td>
+<td><p>SciBmad’s version and a conda build number</p></td>
+<td><p>the tag <code class="docutils literal notranslate"><span class="pre">v&lt;version&gt;</span></code> (build 0), or <code class="docutils literal notranslate"><span class="pre">distribution-v&lt;version&gt;-&lt;build&gt;</span></code> (a rebuild)</p></td>
+</tr>
+<tr class="row-even"><td><p>pyscibmad (<code class="docutils literal notranslate"><span class="pre">python/</span></code>)</p></td>
+<td><p>SciBmad’s version, or that version <code class="docutils literal notranslate"><span class="pre">.postN</span></code></p></td>
+<td><p>the tag <code class="docutils literal notranslate"><span class="pre">v&lt;version&gt;</span></code>, or <code class="docutils literal notranslate"><span class="pre">python-v&lt;pyscibmad</span> <span class="pre">version&gt;</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A rebuild of the distribution changes the distribution itself (for example which packages it
+bundles), not SciBmad: SciBmad comes from the registry. A release <code class="docutils literal notranslate"><span class="pre">.postN</span></code> of pyscibmad changes
+the Python package only. pyscibmad names the distribution it downloads in
+<code class="docutils literal notranslate"><span class="pre">python/src/scibmad/_runtime.py</span></code>: <code class="docutils literal notranslate"><span class="pre">SCIBMAD_VERSION</span></code> and <code class="docutils literal notranslate"><span class="pre">SCIBMAD_BUILD</span></code>, the lowest build it
+works with.</p>
+<section id="a-new-version-of-scibmad">
+<h3>A new version of SciBmad<a class="headerlink" href="#a-new-version-of-scibmad" title="Link to this heading">¶</a></h3>
 <ol class="arabic">
 <li><p>In a PR, set the new version in all of these files:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">julia/Project.toml</span></code> (<code class="docutils literal notranslate"><span class="pre">version</span></code>)</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">python/src/scibmad/_version.py</span></code></p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">python/src/scibmad/_runtime.py</span></code> (<code class="docutils literal notranslate"><span class="pre">SCIBMAD_VERSION</span></code>; for a new minor version also
-<code class="docutils literal notranslate"><span class="pre">SUPPORTED</span></code>)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">python/src/scibmad/_runtime.py</span></code> (<code class="docutils literal notranslate"><span class="pre">SCIBMAD_VERSION</span></code>, and <code class="docutils literal notranslate"><span class="pre">SCIBMAD_BUILD</span> <span class="pre">=</span> <span class="pre">0</span></code>; for a new
+minor version also <code class="docutils literal notranslate"><span class="pre">SUPPORTED</span></code>)</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">python/src/scibmad/juliapkg.json</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">python/conda/recipe.yaml</span></code> (<code class="docutils literal notranslate"><span class="pre">version</span></code>; for a new minor version also the <code class="docutils literal notranslate"><span class="pre">scibmad</span></code>
 requirement)</p></li>
 </ul>
+<p>pyscibmad never lags behind SciBmad.jl: <code class="docutils literal notranslate"><span class="pre">python/tests/test_versions.py</span></code> (run by <code class="docutils literal notranslate"><span class="pre">Python.yml</span></code>
+on every PR that changes <code class="docutils literal notranslate"><span class="pre">julia/Project.toml</span></code>) fails until all of them are set.</p>
 </li>
 <li><p>After the PR is merged, register the Julia package by commenting on the merge commit:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="nd">@JuliaRegistrator</span> <span class="n">register</span> <span class="n">subdir</span><span class="o">=</span><span class="n">julia</span>
@@ -847,24 +910,68 @@ requirement)</p></li>
 <li><p>Once the General registry has merged the registration, TagBot tags the commit <code class="docutils literal notranslate"><span class="pre">v&lt;version&gt;</span></code>
 and makes a GitHub release. The tag starts <code class="docutils literal notranslate"><span class="pre">Release.yml</span></code>, which:</p>
 <ul class="simple">
-<li><p>checks that the versions of step 1 all equal the tag (otherwise nothing is built),</p></li>
-<li><p>builds the distribution with this SciBmad on five platforms (about an hour each),</p></li>
+<li><p>checks that <code class="docutils literal notranslate"><span class="pre">julia/Project.toml</span></code> has the tag’s version (otherwise nothing is built),</p></li>
+<li><p>builds the distribution with this SciBmad on five platforms (about an hour each), and
+checks that the GPU packages can be added to it,</p></li>
 <li><p>publishes it to the <code class="docutils literal notranslate"><span class="pre">scibmad-forge</span></code> channel on <a class="reference external" href="http://anaconda.org">anaconda.org</a>, deleting releases older than the
 previous one (the channel has room for two),</p></li>
 <li><p>attaches its packages to the GitHub release, where every release stays downloadable, with
-the index that <code class="docutils literal notranslate"><span class="pre">pip</span></code> installations of <code class="docutils literal notranslate"><span class="pre">scibmad</span></code> use to download the distribution,</p></li>
-<li><p>publishes <code class="docutils literal notranslate"><span class="pre">pyscibmad</span></code> to PyPI and to the <code class="docutils literal notranslate"><span class="pre">scibmad-forge</span></code> channel.</p></li>
+the index that <code class="docutils literal notranslate"><span class="pre">pip</span></code> installations of <code class="docutils literal notranslate"><span class="pre">pyscibmad</span></code> use to download the distribution,</p></li>
+<li><p>publishes <code class="docutils literal notranslate"><span class="pre">pyscibmad</span></code> to PyPI and to the <code class="docutils literal notranslate"><span class="pre">scibmad-forge</span></code> channel, if <code class="docutils literal notranslate"><span class="pre">python/</span></code> is made for
+this version (step 1; otherwise a warning, and it is released later with a <code class="docutils literal notranslate"><span class="pre">python-v</span></code> tag).</p></li>
 </ul>
 </li>
 </ol>
-<p>If a step fails, rerun the failed jobs of that run (Actions &gt; Release). To rebuild the
-distribution of a release, for example after a fix in <code class="docutils literal notranslate"><span class="pre">distribution/</span></code>, run the workflow by hand
-on the release tag with a higher <code class="docutils literal notranslate"><span class="pre">build_number</span></code> and <code class="docutils literal notranslate"><span class="pre">publish</span></code> ticked (see the distribution’s
-<a class="reference external" href="https://github.com/bmad-sim/SciBmad/blob/main/distribution/README.md">README</a>).</p>
-<p>Releasing a fix of the Python package alone, without a new SciBmad version, is not set up yet.</p>
+</section>
+<section id="a-rebuild-of-the-distribution">
+<h3>A rebuild of the distribution<a class="headerlink" href="#a-rebuild-of-the-distribution" title="Link to this heading">¶</a></h3>
+<p>For a fix in <code class="docutils literal notranslate"><span class="pre">distribution/</span></code>, without a new SciBmad version. The distribution has no version in
+a file: the tag gives it (SciBmad’s version and the build number).</p>
+<ol class="arabic">
+<li><p>Merge the fix. If pip installations should get the rebuild, raise <code class="docutils literal notranslate"><span class="pre">SCIBMAD_BUILD</span></code> in
+<code class="docutils literal notranslate"><span class="pre">python/src/scibmad/_runtime.py</span></code> to the new build number and set the next <code class="docutils literal notranslate"><span class="pre">.postN</span></code> version
+of pyscibmad (<code class="docutils literal notranslate"><span class="pre">_version.py</span></code> and <code class="docutils literal notranslate"><span class="pre">python/conda/recipe.yaml</span></code>), in the same PR or a later one.</p></li>
+<li><p>Tag the merge commit <code class="docutils literal notranslate"><span class="pre">distribution-v&lt;version&gt;-&lt;build&gt;</span></code>, with SciBmad’s version and the next
+build number (<code class="docutils literal notranslate"><span class="pre">conda</span> <span class="pre">search</span> <span class="pre">-c</span> <span class="pre">scibmad-forge</span> <span class="pre">scibmad</span></code> shows the builds), and push the tag:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">git</span> <span class="n">tag</span> <span class="n">distribution</span><span class="o">-</span><span class="n">v0</span><span class="mf">.9.1</span><span class="o">-</span><span class="mi">1</span> <span class="o">&amp;&amp;</span> <span class="n">git</span> <span class="n">push</span> <span class="n">origin</span> <span class="n">distribution</span><span class="o">-</span><span class="n">v0</span><span class="mf">.9.1</span><span class="o">-</span><span class="mi">1</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">Release.yml</span></code> builds the distribution with SciBmad <code class="docutils literal notranslate"><span class="pre">&lt;version&gt;</span></code> from the registry and this
+build number, publishes it to the channel (deleting the older builds of this version there),
+and attaches it to the GitHub release <code class="docutils literal notranslate"><span class="pre">v&lt;version&gt;</span></code>, whose index then points pip installations
+to it.</p>
+</li>
+<li><p>Once that run has finished, release pyscibmad (below), if step 1 changed it.</p></li>
+</ol>
+<p>conda users get the rebuild with <code class="docutils literal notranslate"><span class="pre">conda</span> <span class="pre">update</span> <span class="pre">-c</span> <span class="pre">scibmad-forge</span> <span class="pre">scibmad</span></code>. A pyscibmad that needs
+a newer build than a conda environment has warns, and a downloaded distribution is replaced by
+the newest build when pyscibmad needs a newer one than it has.</p>
+</section>
+<section id="a-release-of-pyscibmad-alone">
+<h3>A release of pyscibmad alone<a class="headerlink" href="#a-release-of-pyscibmad-alone" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>For a fix of the Python package: set the next <code class="docutils literal notranslate"><span class="pre">.postN</span></code> version in
+<code class="docutils literal notranslate"><span class="pre">python/src/scibmad/_version.py</span></code> and <code class="docutils literal notranslate"><span class="pre">python/conda/recipe.yaml</span></code>.</p></li>
+<li><p>For a SciBmad version whose release did not publish pyscibmad (only if <code class="docutils literal notranslate"><span class="pre">python/</span></code> was not
+updated in step 1 of “A new version of SciBmad”, which the PR check prevents; the run of the
+tag <code class="docutils literal notranslate"><span class="pre">v&lt;version&gt;</span></code> then shows a warning naming the files): make the changes of that step 1 in
+<code class="docutils literal notranslate"><span class="pre">python/</span></code> now.</p></li>
+</ul>
+<p>Merge, and push the tag <code class="docutils literal notranslate"><span class="pre">python-v&lt;pyscibmad</span> <span class="pre">version&gt;</span></code> on the merge commit. <code class="docutils literal notranslate"><span class="pre">Release.yml</span></code> checks
+the version strings, checks that the distribution <code class="docutils literal notranslate"><span class="pre">SCIBMAD_VERSION</span></code>, build <code class="docutils literal notranslate"><span class="pre">SCIBMAD_BUILD</span></code> or
+later, is published for every platform, and publishes pyscibmad.</p>
+</section>
+<section id="when-a-step-fails">
+<h3>When a step fails<a class="headerlink" href="#when-a-step-fails" title="Link to this heading">¶</a></h3>
+<p>Rerun the failed jobs of that run (Actions &gt; Release).</p>
+<p><code class="docutils literal notranslate"><span class="pre">GPU.yml</span></code> checks every week that the GPU packages can still be added to the two newest releases
+of pyscibmad, as users install them. A failure opens an issue. It means that no version of a GPU
+package works with the bundled packages any more (or that one of its releases is broken), and
+the fix is a rebuild of the distribution.</p>
 <p>The workflow needs the repository secret <code class="docutils literal notranslate"><span class="pre">ANACONDA_API_TOKEN</span></code> (an organization token of
 <code class="docutils literal notranslate"><span class="pre">scibmad-forge</span></code> on <a class="reference external" href="http://anaconda.org">anaconda.org</a> with write access), and PyPI must list <code class="docutils literal notranslate"><span class="pre">Release.yml</span></code> of this
 repository with the environment <code class="docutils literal notranslate"><span class="pre">pypi</span></code> as a trusted publisher of <code class="docutils literal notranslate"><span class="pre">pyscibmad</span></code>.</p>
+</section>
 </section>
 </section>
 
@@ -928,9 +1035,16 @@ repository with the environment <code class="docutils literal notranslate"><span
 <li><a class="reference internal" href="#limitations">Limitations</a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#developers-distribution">Working on the Distribution</a></li>
 <li><a class="reference internal" href="#writing-the-documentation">Writing the Documentation</a></li>
 <li><a class="reference internal" href="#continuous-integration">Continuous Integration</a></li>
-<li><a class="reference internal" href="#making-a-release">Making a Release</a></li>
+<li><a class="reference internal" href="#making-a-release">Making a Release</a><ul>
+<li><a class="reference internal" href="#a-new-version-of-scibmad">A new version of SciBmad</a></li>
+<li><a class="reference internal" href="#a-rebuild-of-the-distribution">A rebuild of the distribution</a></li>
+<li><a class="reference internal" href="#a-release-of-pyscibmad-alone">A release of pyscibmad alone</a></li>
+<li><a class="reference internal" href="#when-a-step-fails">When a step fails</a></li>
+</ul>
+</li>
 </ul>
 </li>
 </ul>
