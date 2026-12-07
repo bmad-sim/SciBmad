@@ -222,7 +222,7 @@ R_measured = value(R)
 ring.context.dk = zeros(ncell)
 
 res = optimize!(vary = [@knob(ring.context.dk)], targets = vec(R .== R_measured))
-maximum(abs, ring.context.dk - dk_true) # 4e-12: the errors are found again
+maximum(abs, ring.context.dk - dk_true) # 6e-16: the errors are found again
 ```
 
 ```{code-cell} python
@@ -233,7 +233,7 @@ ring.context.dk = np.zeros(ncell)
 
 targets = [r == m for r, m in zip(R.ravel(order="F"), R_measured.ravel(order="F"))]
 res = sb.optimize(vary=[sb.Knob(ring.context, "dk")], targets=targets)
-np.max(np.abs(ring.context.dk - dk_true))  # 4e-12: the errors are found again
+np.max(np.abs(ring.context.dk - dk_true))  # 6e-16: the errors are found again
 ```
 
 Further knobs fit the same way, for example quadrupole tilts for the coupling (with the vertical

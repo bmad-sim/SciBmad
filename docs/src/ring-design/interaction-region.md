@@ -123,33 +123,49 @@ with sb.elements():
 ```
 
 3. Define the upstream and downstream lines. The IP is at the end of `ipf`. (It is not repeated
-   at the beginning of `ipr`, so that it is placed once in the ring.)
+   at the beginning of `ipr`, so that it is placed once in the ring.) Put them into the ring.
+   They replace the last three straight section cells of sextant 5 and the first three of
+   sextant 7 (each half of the IR is as long as three cells):
 
 ```{code-cell} julia
 ipf = [qef1, d1, db, d2, qef2, d1, db, d2, def1, qef3, def2, qef4, def3, ip6]
 ipr = [der3, qer4, der2, qer3, der1, qer2, d2, db, d1, qer1, d2, db, d1]
-ir_f = Beamline(ipf, species_ref=electron, pc_ref=pc_ref)
-ir_r = Beamline(ipr, species_ref=electron, pc_ref=pc_ref)
+
+sextant5 = [repeat(fodossf, 4); ss_to_arcf; repeat(fodoaf, 20); arc_to_ssf; fodossf; ipf]
+sextant7 = [ipr; fodossr; ss_to_arcr; repeat(fodoar, 20); arc_to_ssr; repeat(fodossr, 4)]
+
+ring = Beamline([sextant1; sextant3; sextant5; sextant7; sextant9; sextant11],
+                species_ref=electron, pc_ref=pc_ref);
 ```
 
 ```{code-cell} python
 ipf = [qef1, d1, db, d2, qef2, d1, db, d2, def1, qef3, def2, qef4, def3, ip6]
 ipr = [der3, qer4, der2, qer3, der1, qer2, d2, db, d1, qer1, d2, db, d1]
-ir_f = sb.Beamline(ipf, species_ref=electron, pc_ref=pc_ref)
-ir_r = sb.Beamline(ipr, species_ref=electron, pc_ref=pc_ref)
+
+sextant5 = fodossf*4 + ss_to_arcf + fodoaf*20 + arc_to_ssf + fodossf + ipf
+sextant7 = ipr + fodossr + ss_to_arcr + fodoar*20 + arc_to_ssr + fodossr*4
+
+ring = sb.Beamline(sextant1 + sextant3 + sextant5 + sextant7 + sextant9 + sextant11,
+                   species_ref=electron, pc_ref=pc_ref)
 ```
 
-4. IPF follows a straight section cell, so it starts with the periodic lattice functions of the
-   forward straight section cell. IPR starts with the lattice functions at the end of IPF:
+4. Each half is a part of the ring, given with `start` and `stop` (see
+   [A part of a beamline](#twiss.part)). A part goes from the beginning of `start` to the
+   beginning of `stop`. IPF goes from `qef1` to the IP. It follows a straight section cell, so it
+   starts with the periodic lattice functions of the forward straight section cell. IPR goes from
+   the IP to the first element after the IR, and starts with the lattice functions at the end of
+   IPF:
 
 ```{code-cell} julia
-tw_ipf = lazy_twiss(ir_f, a_initial=tw_ssf.a[end])
-tw_ipr = lazy_twiss(ir_r, a_initial=tw_ipf.a[end])
+ir_end = ring[ip6].beamline_index + length(ipr) + 1 # The first element after the IR
+tw_ipf = lazy_twiss(ring, start=qef1, stop=ip6, a_initial=tw_ssf.a[end])
+tw_ipr = lazy_twiss(ring, start=ip6, stop=ir_end, a_initial=tw_ipf.a[end])
 ```
 
 ```{code-cell} python
-tw_ipf = sb.lazy_twiss(ir_f, a_initial=tw_ssf.a[-1])
-tw_ipr = sb.lazy_twiss(ir_r, a_initial=tw_ipf.a[-1])
+ir_end = ring[ip6].beamline_index + len(ipr) + 1  # The first element after the IR
+tw_ipf = sb.lazy_twiss(ring, start=qef1, stop=ip6, a_initial=tw_ssf.a[-1])
+tw_ipr = sb.lazy_twiss(ring, start=ip6, stop=ir_end, a_initial=tw_ipf.a[-1])
 ```
 
    With the straight section strengths, the beta functions at the IP are far from the goal:
@@ -199,25 +215,14 @@ sb.optimize(vary=[sb.Knob(q, "Kn1") for q in (qer1, qer2, qer3, qer4)],
                   tw_ipr.alpha2[-1] == tw_ssr.alpha2[sb.begin]])
 ```
 
-7. Add the IR into the ring. It replaces the last three straight section cells of sextant 5 and
-   the first three of sextant 7 (each half of the IR is as long as three cells):
+7. The optics of the whole ring:
 
 ```{code-cell} julia
-sextant5 = [repeat(fodossf, 4); ss_to_arcf; repeat(fodoaf, 20); arc_to_ssf; fodossf; ipf]
-sextant7 = [ipr; fodossr; ss_to_arcr; repeat(fodoar, 20); arc_to_ssr; repeat(fodossr, 4)]
-
-ring = Beamline([sextant1; sextant3; sextant5; sextant7; sextant9; sextant11],
-                species_ref=electron, pc_ref=pc_ref)
 tw = twiss(ring)
 tw.beta1[ip6], tw.beta2[ip6], tw.alpha1[ip6], tw.alpha2[ip6]
 ```
 
 ```{code-cell} python
-sextant5 = fodossf*4 + ss_to_arcf + fodoaf*20 + arc_to_ssf + fodossf + ipf
-sextant7 = ipr + fodossr + ss_to_arcr + fodoar*20 + arc_to_ssr + fodossr*4
-
-ring = sb.Beamline(sextant1 + sextant3 + sextant5 + sextant7 + sextant9 + sextant11,
-                   species_ref=electron, pc_ref=pc_ref)
 tw = sb.twiss(ring)
 tw.beta1[ip6], tw.beta2[ip6], tw.alpha1[ip6], tw.alpha2[ip6]
 ```

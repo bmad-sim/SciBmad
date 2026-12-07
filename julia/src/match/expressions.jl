@@ -261,7 +261,8 @@ end
 
 Base.show(io::IO, tw::TwissExpr) = print(io, "TwissExpr of a Beamline with ",
   length(getfield(tw, :bl).line), " elements", isempty(getfield(tw, :kwargs)) ? "" :
-  " (" * join(("$k=$(v isa LatticeExpr || v isa Number || v isa Bool ? v : typeof(v))"
+  " (" * join(("$k=$(v isa LatticeExpr || v isa Number || v isa Bool ? v :
+                     v isa LatElement && !isempty(v.name) ? v.name : typeof(v))"
                for (k, v) in getfield(tw, :kwargs)), ", ") * ")")
 Base.show(io::IO, c::_TwissExprColumn) = print(io, "TwissExpr column ", c.col,
                                           " (index it with a location, e.g. [ele] or [end])")

@@ -29,11 +29,12 @@ sextant3 = fodossr_2*4 + ss_to_arcr_2 + fodoar*20 + arc_to_ssr + fodossr*4
 ring = sb.Beamline(sextant1 + sextant3 + sextant5 + sextant7 + sextant9 + sextant11,
                    species_ref=electron, pc_ref=pc_ref)
 
-cell_ss2 = sb.Beamline(fodossf_2, species_ref=electron, pc_ref=pc_ref)
-line_2 = sb.Beamline(arc_to_ssf_2, species_ref=electron, pc_ref=pc_ref)
-
-tw_ss2 = sb.lazy_twiss(cell_ss2)
-tw_2 = sb.lazy_twiss(line_2, a_initial=tw_af.a[-1])
+# Parts of the ring: the first cell of the new straight section (between the first two
+# placements of qfss_2), and the line from the arc to it
+ss2 = ring[[qfss_2]]
+tw_ss2 = sb.lazy_twiss(ring, start=ss2[0], stop=ss2[1])
+tw_2 = sb.lazy_twiss(ring, start=ss2[0].beamline_index - len(arc_to_ssf_2), stop=ss2[0],
+                     a_initial=tw_af.a[-1])
 tw_ring = sb.lazy_twiss(ring)
 
 sb.optimize(vary=[sb.Knob(q, "Kn1") for q in (qfss_2, qdss_2, qff2_2, qdf2_2, qff3_2, qdf3_2)],
