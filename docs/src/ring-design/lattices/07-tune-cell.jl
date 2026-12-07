@@ -32,11 +32,12 @@ sextant3 = [repeat(fodossr_2, 4); ss_to_arcr_2; repeat(fodoar, 20); arc_to_ssr;
 ring = Beamline([sextant1; sextant3; sextant5; sextant7; sextant9; sextant11],
                 species_ref=electron, pc_ref=pc_ref)
 
-cell_ss2 = Beamline(fodossf_2, species_ref=electron, pc_ref=pc_ref)
-line_2 = Beamline(arc_to_ssf_2, species_ref=electron, pc_ref=pc_ref)
-
-tw_ss2 = lazy_twiss(cell_ss2)
-tw_2 = lazy_twiss(line_2, a_initial=tw_af.a[end])
+# Parts of the ring: the first cell of the new straight section (between the first two
+# placements of qfss_2), and the line from the arc to it
+ss2 = ring[[qfss_2]]
+tw_ss2 = lazy_twiss(ring, start=ss2[1], stop=ss2[2])
+tw_2 = lazy_twiss(ring, start=ss2[1].beamline_index - length(arc_to_ssf_2), stop=ss2[1],
+                  a_initial=tw_af.a[end])
 tw_ring = lazy_twiss(ring)
 
 optimize!(vary=[@knob(qfss_2.Kn1), @knob(qdss_2.Kn1), @knob(qff2_2.Kn1), @knob(qdf2_2.Kn1),

@@ -1,28 +1,45 @@
 """
-    Target(expr, value; tol=1e-8, weight=1, name)
-    Target(expr; lower=-Inf, upper=Inf, tol=1e-8, weight=1, name)
+    Target(expr, value; atol=1e-8, rtol=0, weight=1, name)
+    Target(expr; lower=-Inf, upper=Inf, atol=1e-8, rtol=0, weight=1, name)
     expr == value,  expr <= value,  expr >= value
 
 A goal for [`optimize!`](@ref): the expression ([`LatticeExpr`](@ref)) `expr` should equal `value`,
-or lie between `lower` and `upper`. The target is met when it is within `tol`. `weight` multiplies
-its residual, to make it count more or less than the other targets while they are not all met
-(with [`CMAES`](@ref), it is the scale of a violation).
+or lie between `lower` and `upper`. `weight` multiplies its residual, to make it count more or
+less than the other targets while they are not all met (with [`CMAES`](@ref), it is the scale of
+a violation).
+
+The target is met when the value `v` of `expr` is within `max(atol, rtol*abs(c))` of `c`, the
+nearest value that meets it exactly (`value`, or `v` clamped to `[lower, upper]`). `atol` is in
+the units of `expr`. `rtol` is for large goals, which round-off can keep from getting within a
+small `atol`: `rtol=1e-12` allows 7e-10 for a goal of 700. `tol` is another name for `atol`.
 """
 struct Target
   expr::LatticeExpr
   lower::Float64
   upper::Float64
-  tol::Float64
+  atol::Float64
+  rtol::Float64
   weight::Float64
   name::String
 end
-function Target(expr::LatticeExpr, value::Real; tol=1e-8, weight=1, name=repr(expr))
-  return Target(expr, value, value, tol, weight, name)
+function Target(expr::LatticeExpr, value::Real; tol=nothing, atol=nothing, rtol=0, weight=1,
+                name=repr(expr))
+  return Target(expr, value, value, _target_atol(tol, atol, name), rtol, weight, name)
 end
-function Target(expr::LatticeExpr; lower=-Inf, upper=Inf, tol=1e-8, weight=1, name=repr(expr))
+function Target(expr::LatticeExpr; lower=-Inf, upper=Inf, tol=nothing, atol=nothing, rtol=0,
+                weight=1, name=repr(expr))
   lower <= upper || error("Target $name: lower must be <= upper")
-  return Target(expr, lower, upper, tol, weight, name)
+  return Target(expr, lower, upper, _target_atol(tol, atol, name), rtol, weight, name)
 end
+function _target_atol(tol, atol, name)
+  isnothing(tol) || isnothing(atol) ||
+    error("Target $name: give `atol` or `tol` (another name for it), not both")
+  return something(atol, tol, 1e-8)
+end
+
+# How far the value v of target t may be from its goal: max(atol, rtol*|c|), c the nearest value
+# that meets it exactly
+_tol(t::Target, v) = max(t.atol, t.rtol*abs(clamp(v, t.lower, t.upper)))
 
 Base.broadcastable(t::Target) = Ref(t)
 Base.:!(::Target) = error("A Target is not a Bool. To compare a plain vector of expressions " *
@@ -84,7 +101,7 @@ these functions are not exported: write them with `SciBmad.`):
 
 - `prob.x`, `prob.lower`, `prob.upper`: the current values and the bounds of the knobs
 - `value(prob, x) -> (f, g)`: at the knob values `x`, the values of the objectives `f`, and for
-  each target `g` = its weight times (its distance from its goal minus its `tol`), so that the
+  each target `g` = its weight times (its distance from its goal minus its tolerance), so that the
   target is met where `g <= 0`. Where the lattice has no solution (e.g. it is unstable), all of
   them are `Inf`
 - `SciBmad.residuals(prob, x)`: the residual vector of a least-squares problem (see below)
@@ -194,7 +211,7 @@ end
     value(prob::OptimizeProblem, x) -> (f, g)
 
 At the knob values `x`, the values `f` of the objectives of `prob`, and for each target `g` = its
-weight times (its distance from its goal minus its `tol`): the target is met where `g <= 0`.
+weight times (its distance from its goal minus its tolerance): the target is met where `g <= 0`.
 Where the lattice has no solution (e.g. it is unstable), `f` and `g` are `Inf`. The knobs are
 left at `x`.
 """
@@ -210,7 +227,7 @@ function value(prob::OptimizeProblem, x)
   end
   eltype(vals) <: Real || error("A target or objective is complex (e.g. an h term): it needs " *
                                 "`abs`, `real` or `imag` of it")
-  g = Float64[t.weight*(abs(vals[i] - clamp(vals[i], t.lower, t.upper)) - t.tol)
+  g = Float64[t.weight*(abs(vals[i] - clamp(vals[i], t.lower, t.upper)) - _tol(t, vals[i]))
               for (i, t) in enumerate(prob.targets)]
   return vals[nt+1:end], g
 end
@@ -248,7 +265,8 @@ function _value_batch(prob::OptimizeProblem, X::AbstractMatrix; fidelity=nothing
     ok[c] || continue
     F[c, :] .= view(vals, c, nt+1:size(vals, 2))
     for (i, t) in enumerate(prob.targets)
-      G[c, i] = t.weight*(abs(vals[c, i] - clamp(vals[c, i], t.lower, t.upper)) - t.tol)
+      G[c, i] = t.weight*(abs(vals[c, i] - clamp(vals[c, i], t.lower, t.upper)) -
+                          _tol(t, vals[c, i]))
     end
   end
   return F, G, vals[:, 1:nt]
@@ -435,7 +453,8 @@ function _show_result(io::IO, res::OptimizeResult, maxrows)
   nt = length(prob.targets)
   if nt > 0
     rows = [(t.name, _num(res.values[i]), _goal(t),
-             abs(res.values[i] - clamp(res.values[i], t.lower, t.upper)) <= t.tol ? "yes" : "NO")
+             abs(res.values[i] - clamp(res.values[i], t.lower, t.upper)) <=
+               _tol(t, res.values[i]) ? "yes" : "NO")
             for (i, t) in enumerate(prob.targets)]
     _print_table(io, ("Target", "value", "goal", "met"), rows, maxrows)
   end
@@ -481,7 +500,7 @@ const _REUSE_RATIO = 0.9
     optimize!(res::OptimizeResult; solver=res.solver, maxiter=res.maxiter, verbose=false,
               callback=nothing)
 
-Varies the [`Knob`](@ref)s `vary` (also `obj => :property` pairs) until the [`Target`](@ref)s
+Varies the [`Knob`](@ref)s `vary` (also `obj => :property` pairs) so that the [`Target`](@ref)s
 `targets` are met and the objectives `minimize` are as small as possible, and leaves the lattice
 there. Targets and objectives are written with expressions ([`LatticeExpr`](@ref)) of the
 quantities of a [`lazy_twiss`](@ref):
@@ -512,7 +531,11 @@ The Jacobian costs more than the values alone (for many knobs, many times more),
 for the next steps as long as each step reduces the residuals about as much as it predicts.
 Where a step does clearly worse, the Jacobian is computed anew. Only a newly computed Jacobian,
 not a kept one, can end the optimization with "no further improvement possible" (see
-`final_jacobian` of [`GN`](@ref)).
+`final_jacobian` of [`GN`](@ref)). Targets that are met do not end it either: it goes on while
+the steps still reduce the residuals by a large factor, which normally takes the result to the
+rounding of the residuals whatever the tolerances, which decide whether the targets are met.
+(With `GN`, once they are met, a step that reduces the sum of squares by less than a factor 10
+ends it, without a new Jacobian.)
 Knobs stay within their bounds and step limits, and `<=` and `>=` targets only count while they
 are violated. Like every such method it finds a nearby solution: targets of very different size
 (a tune and a beta function) should get `weight`s that make their residuals comparable. To use
@@ -588,8 +611,9 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
   end
   evaluations = 1
   jacobians = isnothing(cached) ? 1 : 0
-  met(v) = all(abs(v[i] - clamp(v[i], t.lower, t.upper)) <= t.tol
+  met(v) = all(abs(v[i] - clamp(v[i], t.lower, t.upper)) <= _tol(t, v[i])
                for (i, t) in enumerate(prob.targets))
+  targets_met(v) = nt > 0 && met(v) && isempty(prob.minimize)
   raw = copy(vals)
   r, J = _residuals!(prob, vals, J, w)
   isnothing(cached) || (J = cached)
@@ -602,19 +626,17 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
   gauss_newton = true
   # With reuse_jacobian, J is kept after a step that does about as well as it predicted, and is
   # then the Jacobian of an earlier point (not fresh); else it is computed (needjac) here. Only a
-  # fresh one ends the optimization (except as allowed by final_jacobian=false)
+  # fresh one ends the optimization, except when the targets are met (the result is then
+  # acceptable without one) or with final_jacobian=false
   fresh = isnothing(cached)
   needjac = false
   local F # the singular value decomposition of J[:, Ffree], kept with J
   Fjac, Ffree = nothing, Int[]
   verbose && println("optimize!: iteration 0, sum of squared residuals ", f)
+  # (Targets that are met do not end the optimization: it goes on while steps improve it by a
+  # large factor, so that the result is at round-off whatever the tolerances)
   while true
-    if nt > 0 && met(raw) && isempty(prob.minimize)
-      status = "all targets met"
-      break
-    elseif iterations == maxiter
-      break
-    end
+    iterations == maxiter && break
     if needjac
       vals, J = _evaluate(exprs, knobs, true)
       evaluations += 1
@@ -630,7 +652,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
     stalled = nt > 0 && met(raw) ? "all targets met" : "no further improvement possible"
     if isempty(free) || norm(view(g, free)) <= 1e-13*(norm(J)*norm(r) + floatmin())
       # (an earlier point's gradient is not the one here)
-      fresh || !final_jacobian || (needjac = true; continue)
+      fresh || !final_jacobian || targets_met(raw) || (needjac = true; continue)
       status = stalled
       break
     end
@@ -643,7 +665,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
     # rounding of the residuals: end, or first compute the Jacobian here
     if sum(abs2(c[k]) for k in eachindex(F.S) if F.S[k] > rcond*F.S[1] && F.S[k] > 0; init=0.0) <=
        1e-13*f
-      fresh || !final_jacobian || (needjac = true; continue)
+      fresh || !final_jacobian || targets_met(raw) || (needjac = true; continue)
       status = stalled
       break
     end
@@ -716,7 +738,8 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
     end
     if !accepted
       setknobs!(prob, x)
-      fresh || (needjac = true; continue) # (try again with the Jacobian at x)
+      # (try again with the Jacobian at x)
+      fresh || targets_met(raw) || (needjac = true; continue)
       status = stalled
       break
     end
@@ -734,15 +757,17 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
       rawt = copy(vt)
       rt, Jt = _residuals!(prob, vt, Jt, w)
     end
-    small = f - ft <= 1e-13*f
+    # (with the targets met, the optimization ends at a step that reduces f by less than a factor
+    # 10: converging steps reduce it by more, steps at the rounding of the residuals by less)
+    small = f - ft <= 1e-13*f || (targets_met(rawt) && ft > 0.1*f)
     x, r, J, raw, f = map(_wrap, knobs, xt), rt, Jt, rawt, ft
     iterations += 1
     push!(history, f)
     verbose && println("optimize!: iteration ", iterations, ", sum of squared residuals ", f,
                        ", damping ", lambda, stepfresh ? "" : ", Jacobian of an earlier point")
-    if small && !(nt > 0 && met(raw) && isempty(prob.minimize))
+    if small
       # (the step may be small because of the Jacobian)
-      stepfresh || !final_jacobian || (needjac = true; continue)
+      stepfresh || !final_jacobian || targets_met(raw) || (needjac = true; continue)
       status = nt > 0 && met(raw) ? "all targets met" : "no further improvement possible"
       break
     end
@@ -801,10 +826,8 @@ function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxit
   end
   y = zeros(length(exprs))
   jac = zeros(length(exprs), length(knobs))
-  # Converged when the residuals are below the tightest tolerance (then every target is met),
-  # else at a point that small steps do not improve
-  abstol = minimum((t.tol*t.weight for t in prob.targets); init=Inf)
-  abstol = isempty(prob.minimize) && isfinite(abstol) ? abstol : 0.0
+  # Ends at a point that small steps do not improve, also when the targets are met earlier
+  # (abstol=0), as Gauss-Newton does
   cached = reuse_jacobian ? getfield(prob, :jacobian)[] : nothing
   initial = nothing
   if !isnothing(cached)
@@ -812,7 +835,7 @@ function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxit
     initial = (copy(y), cached)
   end
   sol = BatchSolve.levenberg_marquardt!((y, x) -> evaluate!(y, nothing, x), evaluate!, y, jac,
-          copy(x0); maxiter, verbose, abstol, reltol=1e-12, gradtol=1e-9,
+          copy(x0); maxiter, verbose, abstol=0.0, reltol=1e-12, gradtol=1e-9,
           trial_jac=!reuse_jacobian, reuse_jac=reuse_jacobian, reuse_ratio=_REUSE_RATIO,
           final_jac=final_jacobian, initial, initial_fresh=false,
           lower=any(isfinite, lower) ? lower : nothing, upper=any(isfinite, upper) ? upper : nothing,
@@ -821,7 +844,7 @@ function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxit
   setknobs!(prob, x)
   k = findlast(==(sol.u), seen_x)
   raw = isnothing(k) ? _evaluate(exprs, knobs, false)[1] : seen_vals[k]
-  met = all(abs(raw[i] - clamp(raw[i], t.lower, t.upper)) <= t.tol
+  met = all(abs(raw[i] - clamp(raw[i], t.lower, t.upper)) <= _tol(t, raw[i])
             for (i, t) in enumerate(prob.targets))
   nt = length(prob.targets)
   if sol.retcode == RETCODE_MAXITER

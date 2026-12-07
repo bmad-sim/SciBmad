@@ -1128,6 +1128,31 @@ using Test
     @test length(tw.dx[[1, 5]] == [1.0, 2.0]) == 2
     @test_throws ErrorException optimize!(vary=[kf], targets=[[tw.q1, tw.q2] == [0.2, 0.1]])
     @test_throws ErrorException optimize!(vary=[kf, Knob(qf, :Kn1)], targets=[tw.q1 == 0.2])
+      # Tolerances: met within max(atol, rtol*|c|), c the goal or the violated bound; tol is atol
+    @test (tw.q1 == 0.2).atol == 1e-8 && (tw.q1 == 0.2).rtol == 0
+    @test Target(tw.q1, 0.2; tol=1e-6).atol == 1e-6
+    @test_throws ErrorException Target(tw.q1, 0.2; tol=1e-6, atol=1e-6)
+    rprob = SciBmad.OptimizeProblem(vary=[kf, kd], targets=[Target(tw.q1, 0.2; rtol=1e-3),
+                                    Target(tw.q2; lower=0.15, atol=1e-6, rtol=1e-2, weight=2)])
+    @test value(rprob, x0)[2] == [abs(q[1] - 0.2) - 2e-4, 2*(0.15 - q[2] - 1.5e-3)]
+    setknobs!(rprob, x0)
+      # Met targets do not end the optimization: the result does not depend on the tolerances,
+      # and is at round-off
+    for solver in (GN(), LM())
+      res = optimize!(vary=[kf, kd]; solver, targets=[tw.q1 == 0.2, tw.q2 == 0.15])
+      x = res.x
+      @test res.converged && res.status == "all targets met"
+      @test abs(res.values[1] - 0.2) < 1e-14 && abs(res.values[2] - 0.15) < 1e-14
+      undo!(res)
+      res = optimize!(vary=[kf, kd]; solver, targets=[Target(tw.q1, 0.2; atol=0, rtol=1e-3),
+                                                     Target(tw.q2, 0.15; atol=0, rtol=1e-3)])
+      @test res.converged && res.status == "all targets met" && res.x == x
+      @test !occursin("NO", sprint(show, res))
+      undo!(res)
+    end
+      # The display names an element given as a keyword argument
+    @test sprint(show, lazy_twiss(cell; start=qd)) ==
+          "TwissExpr of a Beamline with 8 elements (start=qd)"
   end
 
   @testset "Orbit-only twiss" begin

@@ -28,11 +28,18 @@ end
 ipf = [qef1, d1, db, d2, qef2, d1, db, d2, def1, qef3, def2, qef4, def3, ip6]
 ipr = [der3, qer4, der2, qer3, der1, qer2, d2, db, d1, qer1, d2, db, d1]
 
-ir_f = Beamline(ipf, species_ref=electron, pc_ref=pc_ref)
-ir_r = Beamline(ipr, species_ref=electron, pc_ref=pc_ref)
+# The interaction region replaces the last three straight section cells of sextant 5 and the
+# first three of sextant 7
+sextant5 = [repeat(fodossf, 4); ss_to_arcf; repeat(fodoaf, 20); arc_to_ssf; fodossf; ipf]
+sextant7 = [ipr; fodossr; ss_to_arcr; repeat(fodoar, 20); arc_to_ssr; repeat(fodossr, 4)]
 
-tw_ipf = lazy_twiss(ir_f, a_initial=tw_ssf.a[end])
-tw_ipr = lazy_twiss(ir_r, a_initial=tw_ipf.a[end])
+ring = Beamline([sextant1; sextant3; sextant5; sextant7; sextant9; sextant11],
+                species_ref=electron, pc_ref=pc_ref)
+
+# The two halves as parts of the ring (ir_end: the first element after the IR)
+ir_end = ring[ip6].beamline_index + length(ipr) + 1
+tw_ipf = lazy_twiss(ring, start=qef1, stop=ip6, a_initial=tw_ssf.a[end])
+tw_ipr = lazy_twiss(ring, start=ip6, stop=ir_end, a_initial=tw_ipf.a[end])
 
 # β ranges from 0.06 m to 700 m here: matching log(β) weighs relative errors equally
 optimize!(vary=[@knob(qef1.Kn1), @knob(qef2.Kn1), @knob(qef3.Kn1), @knob(qef4.Kn1)],
@@ -43,11 +50,3 @@ optimize!(vary=[@knob(qer1.Kn1), @knob(qer2.Kn1), @knob(qer3.Kn1), @knob(qer4.Kn
                    log(tw_ipr.beta2[end]) == log(tw_ssr.beta2[begin]),
                    tw_ipr.alpha1[end] == tw_ssr.alpha1[begin],
                    tw_ipr.alpha2[end] == tw_ssr.alpha2[begin]])
-
-# The interaction region replaces the last three straight section cells of sextant 5 and the
-# first three of sextant 7
-sextant5 = [repeat(fodossf, 4); ss_to_arcf; repeat(fodoaf, 20); arc_to_ssf; fodossf; ipf]
-sextant7 = [ipr; fodossr; ss_to_arcr; repeat(fodoar, 20); arc_to_ssr; repeat(fodossr, 4)]
-
-ring = Beamline([sextant1; sextant3; sextant5; sextant7; sextant9; sextant11],
-                species_ref=electron, pc_ref=pc_ref)

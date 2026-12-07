@@ -653,7 +653,7 @@ values kept alive for the save). With it off the kernels' native code is identic
   `residuals_and_jacobian`, `penalty` (as `value_and_jacobian`). JuMP and Metaheuristics also
   export `optimize!`: users of both qualify it (maintainer: fine). For other optimizers
   `SciBmad.OptimizeProblem` gives `value(prob, x) -> (f, g)` (objective values; per target g =
-  weight × (distance − tol), met where g ≤ 0; `Inf` where the evaluation fails, but a complex
+  weight × (distance − tolerance), met where g ≤ 0; `Inf` where the evaluation fails, but a complex
   objective is an error) and, for least-squares problems, `residuals`, `residuals_and_jacobian`,
   `penalty` (checked with NonlinearSolve, Optim LBFGS, Metaheuristics DE). Everything has a
   function form (`Knob(obj, :prop)`, `Target(expr, value)`) for a later Python wrapper. Docs: the
@@ -840,6 +840,46 @@ values kept alive for the save). With it off the kernels' native code is identic
   The savings measured above are from the M4. Documented on `optimize.md` (orbit
   correction with the sextupoles turned on in steps; "ramp" is reserved for a time dependent
   reference energy in the SciBmad docs).
+- **Target tolerances and the end of a match (Dec 7 2026, maintainer's choices; PR #209):**
+  - `Target(...; atol, rtol)`: met when |v − c| ≤ max(atol, rtol·|c|), c the goal or the
+    violated bound (`_tol(t, v)`; `tol` is another name for `atol`, both given: an error).
+    Defaults kept at 1e-8 and 0. Names `atol`/`rtol` (as `isapprox`), not `abstol`/`reltol`:
+    those are the solvers' convergence tolerances (`find_closed_orbit`, BatchSolve: `reltol`
+    is a step tolerance), a different quantity. With the defaults the 188 benchmark matches are
+    bitwise unchanged; without `rtol` in `_tol` 7 checks of the testset fail.
+  - Met targets do not end `GN` or `LM` (design B; maintainer: results must not depend on a
+    tolerance, and a match at `maxiter` continues with `optimize!(res)` without changing one).
+    The tolerance only decides "met" (`converged`, the table, CMAES feasibility). `GN`: once
+    met, a step reducing f by less than a factor 10 ends it, and no fresh Jacobian is computed
+    to confirm (the three "fresh ||" stops accept `targets_met`). `LM`: `abstol=0` (was the
+    smallest tol·weight), ending by its step/gradient tests. Each part was needed: without the
+    factor rule GN accepted noise "improvements" at round-off (tutorial FODO 17 iterations);
+    with the fresh-Jacobian confirmation, re-matching tunes on the same problem over 5 lattice
+    steps took 6 Jacobians instead of 1 (the "match!" cache test fails). Measured on the 188
+    benchmark matches (M4, Julia 1.10): converged 175 → 175 (same problems), GN evaluations
+    1266 → 1485, Jacobians 1079 → 1182, time 151.6 → 161.3 s; median final f of the met ones
+    8.6e-19 → 1.7e-30. The extra steps are linear convergence with a kept Jacobian (about a
+    factor 20 per step from "met" to round-off). `optimize.md`'s first tune: 0.2500000029 →
+    0.25; LOCO in `optimize-applications.md` finds the errors to 6e-16 (was 4e-12).
+    Negative control: the early stop restored, 2 checks fail.
+  - Rejected: tighter defaults. `atol=1e-13, rtol=1e-15` made 9 round-off-limited tutorial
+    matches "not converged" (+14% evaluations): floors seen β difference (β 27 m, goal 0)
+    3e-13, `dq1 == 1` 1.75e-13, W functions 2e-12. Rounding scales with the terms that cancel,
+    which a Target cannot see: the chapter 12 chromaticity (+1 from natural −81/−90 and
+    sextupole families +25 … −113) scatters by 1.9e-13 rms (dq2 5.5e-14) per ulp of a
+    sextupole strength, detrended (AD has no truncation error; this is rounding). Relative to
+    the goal is the wrong scale for `a == b` (goal 0).
+  - Other codes (read from source): MAD-NG 1.1.15 (`madl_match.mad`) absolute 1e-8 per
+    constraint times its weight, stops when all are met; Xsuite (xtrack 0.118.0) absolute
+    1e-9, stops when met; Tao has no per-datum tolerance (`lm` runs `n_opti_cycles = 20`, stops
+    at damping > 1e10; `merit_stop_value`, `dmerit_stop_value` default 0 = off).
+  - Ring design chapters 6 and 7 match parts of the ring (`lazy_twiss(ring, start, stop)`)
+    instead of separate beamlines: IPF `start=qef1, stop=ip6`, IPR from `ip6` to the first
+    element after the IR; tune cell between the first two placements of `qfss_2`. Bitwise
+    equal to separate beamlines (the chapter 14 lattice, 3,575 elements). One part through the
+    whole IR changes the IPR strengths by ~1 ulp (the IP is not a restart from `a_initial`
+    there): kept as two parts. Open: target names show only the location, so both sides of
+    a chapter 7 target print `beta1[qfss_2#257]` (same place, two lazy twisses).
 - Parametric derivatives at nearly equal tunes (found Nov 30 2026; root cause below): in
   the straight-section FODO cell of the ring design tutorial (`cell_ssf`/`cell_ss2`: quads
   ±0.352, L 0.5, 7.705 m drifts; tunes 0.25, equal at kd = -kf by mirror symmetry), dβ1/dkf from
