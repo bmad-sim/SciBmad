@@ -609,8 +609,8 @@ respect to δ) at the end of the line. Before matching, they are:</p></li>
 </div>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>2-element Vector{Float64}:
- 0.051814034690438465
- 0.003951154652651396
+ 0.05181402658127676
+ 0.003951153752654523
 </pre></div>
 </div>
 </div>
@@ -641,19 +641,19 @@ it at every location, <code class="docutils literal notranslate"><span class="pr
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 9 iterations, 10 evaluations (1 with derivatives), 1.78 s
- Target    value            goal    met
- dx[end]   -8.637212037e-9  == 0.0  yes
- dpx[end]  -9.64512855e-10  == 0.0  yes
- Knob      before  after          lower  upper
- qff1.Kn1  0.3     0.3127888494   -Inf   Inf
- qdf1.Kn1  -0.3    -0.3124351421  -Inf   Inf
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 21 iterations, 22 evaluations (1 with derivatives), 1.77 s
+ Target    value                   goal    met
+ dx[end]   -6.171773161999999e-16  == 0.0  yes
+ dpx[end]  -6.505213035e-17        == 0.0  yes
+ Knob      before  after         lower  upper
+ qff1.Kn1  0.3     0.312788849   -Inf   Inf
+ qdf1.Kn1  -0.3    -0.312435213  -Inf   Inf
 </pre></div>
 </div>
 </div>
 </div>
-<p>The dispersion and its derivative are now zero to within the tolerance of the targets
-(<code class="docutils literal notranslate"><span class="pre">1e-8</span></code>), and the strengths of <code class="docutils literal notranslate"><span class="pre">qff1</span></code> and <code class="docutils literal notranslate"><span class="pre">qdf1</span></code> changed only by a little:</p>
+<p>The dispersion and its derivative are now zero to round-off (2e-15 m and 2e-16), and the
+strengths of <code class="docutils literal notranslate"><span class="pre">qff1</span></code> and <code class="docutils literal notranslate"><span class="pre">qdf1</span></code> changed only by a little:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">lines!</span><span class="p">(</span><span class="n">ax</span><span class="p">,</span><span class="w"> </span><span class="n">value</span><span class="p">(</span><span class="n">tw_dsf</span><span class="o">.</span><span class="n">s</span><span class="p">[</span><span class="o">:</span><span class="p">]),</span><span class="w"> </span><span class="n">value</span><span class="p">(</span><span class="n">tw_dsf</span><span class="o">.</span><span class="n">dx</span><span class="p">[</span><span class="o">:</span><span class="p">]),</span><span class="w"> </span><span class="n">label</span><span class="o">=</span><span class="s">"after"</span><span class="p">)</span>

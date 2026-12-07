@@ -777,7 +777,7 @@ difference of the value of target <span class="math notranslate nohighlight">\(i
 <code class="docutils literal notranslate"><span class="pre">tw_af.q1</span></code> (computed from the lattice) minus 0.25. A target counts as met when <span class="math notranslate nohighlight">\(\delta D_i\)</span> is
 within its tolerance, <code class="docutils literal notranslate"><span class="pre">1e-8</span></code> by default. Weights and tolerances are set by writing a target as,
 e.g.,
-<code class="docutils literal notranslate"><span class="pre">sb.Target(tw_af.q1,</span> <span class="pre">0.25,</span> <span class="pre">weight=10,</span> <span class="pre">tol=1e-10)</span></code>.
+<code class="docutils literal notranslate"><span class="pre">sb.Target(tw_af.q1,</span> <span class="pre">0.25,</span> <span class="pre">weight=10,</span> <span class="pre">atol=1e-10)</span></code>.
 Weights can have a large effect on optimizations when the targets cannot all be met. Often the best
 way to choose them is by trial and error: is the optimization converging well or not?</p>
 <p>Now the match is run:</p>
@@ -788,13 +788,13 @@ way to choose them is by trial and error: is the optimization converging well or
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 6 iterations, 8 evaluations (2 with derivatives), 1.53 s
- Target  value         goal     met
- q1      0.2500000023  == 0.25  yes
- q2      0.2500000023  == 0.25  yes
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 10 iterations, 12 evaluations (2 with derivatives), 1.61 s
+ Target  value  goal     met
+ q1      0.25   == 0.25  yes
+ q2      0.25   == 0.25  yes
  Knob    before  after          lower  upper
- qf.Kn1  0.4     0.3128085768   -Inf   Inf
- qd.Kn1  -0.4    -0.3126434036  -Inf   Inf
+ qf.Kn1  0.4     0.3128085745   -Inf   Inf
+ qd.Kn1  -0.4    -0.3126434013  -Inf   Inf
 </pre></div>
 </div>
 </div>
@@ -808,7 +808,7 @@ goal, and the values of the knobs before and after. The knobs are now set to the
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.31280857675051804, -0.3126434035781647)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.3128085744671634, -0.3126434012938188)
 </pre></div>
 </div>
 </div>
@@ -822,7 +822,7 @@ goal, and the values of the knobs before and after. The knobs are now set to the
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.25000000232199204, 0.2500000023234321)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.2500000000000008, 0.2500000000000011)
 </pre></div>
 </div>
 </div>

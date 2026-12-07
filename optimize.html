@@ -569,13 +569,13 @@ Other than those inputs, <code class="docutils literal notranslate"><span class=
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 5 iterations, 6 evaluations (1 with derivatives), 1.78 s
- Target  value         goal     met
- q1      0.2500000029  == 0.25  yes
- q2      0.2500000029  == 0.25  yes
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 10 iterations, 11 evaluations (1 with derivatives), 1.64 s
+ Target  value  goal     met
+ q1      0.25   == 0.25  yes
+ q2      0.25   == 0.25  yes
  Knob    before  after          lower  upper
- qf.Kn1  0.36    0.3804445818   -Inf   Inf
- qd.Kn1  -0.36   -0.3805887111  -Inf   Inf
+ qf.Kn1  0.36    0.3804445782   -Inf   Inf
+ qd.Kn1  -0.36   -0.3805887076  -Inf   Inf
 </pre></div>
 </div>
 </div>
@@ -590,10 +590,10 @@ Other than those inputs, <code class="docutils literal notranslate"><span class=
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Twiss:
 summ:
- q1     = 0.2500000029386404
- q2     = 0.2500000029327805
- etac   = 0.0010780794056116315
- alphac = 0.0010780802115373334
+ q1     = 0.249999999999999
+ q2     = 0.24999999999999892
+ etac   = 0.001078079426530301
+ alphac = 0.0010780802324560025
 
 df:
 <span class=" -Color -Color-Bold">0×26 DataFrame</span>
@@ -619,13 +619,13 @@ cavities use <code class="docutils literal notranslate"><span class="pre">lazy_t
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 0.0155 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 0.0131 s
  Target       value  goal    met
  q1[delta=1]  1.0    == 1.0  yes
  q2[delta=1]  1.0    == 1.0  yes
- Knob    before  after         lower  upper
- sf.Kn2  1.2     8.676933672   -Inf   Inf
- sd.Kn2  -1.2    -17.22903302  -Inf   Inf
+ Knob    before  after        lower  upper
+ sf.Kn2  1.2     8.676933572  -Inf   Inf
+ sd.Kn2  -1.2    -17.2290327  -Inf   Inf
 </pre></div>
 </div>
 </div>
@@ -665,7 +665,7 @@ are computed:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>21.37293446156831
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>21.372935387675092
 </pre></div>
 </div>
 </div>
@@ -682,8 +682,8 @@ expression:</p>
 </div>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>2-element Vector{Float64}:
- 25.130558884932828
-  4.608524749455157
+ 25.130558796379447
+  4.608524850202162
 </pre></div>
 </div>
 </div>
@@ -695,7 +695,7 @@ expression:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>25.130558884932892
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>25.1305587963795
 </pre></div>
 </div>
 </div>
@@ -708,7 +708,7 @@ expression:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.11776925312699645
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.11776925185760458
 </pre></div>
 </div>
 </div>
@@ -724,7 +724,7 @@ beamline:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-22.842477483551402
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-22.84247727251593
 </pre></div>
 </div>
 </div>
@@ -744,7 +744,7 @@ It is not exported, because DifferentiationInterface exports a function of the s
 </div>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>2×2 Matrix{Float64}:
- -29.2363   -0.573746
+ -29.2363   -0.573747
    1.01593   0.180136
 </pre></div>
 </div>
@@ -778,7 +778,7 @@ derivatives are computed</p></li>
 <span class="w">          </span><span class="n">callback</span><span class="o">=</span><span class="nb">nothing</span><span class="p">)</span>
 </pre></div>
 </div>
-<p>Varies the <code class="docutils literal notranslate"><span class="pre">Knob</span></code>s <code class="docutils literal notranslate"><span class="pre">vary</span></code> (also <code class="docutils literal notranslate"><span class="pre">obj</span> <span class="pre">=&gt;</span> <span class="pre">:property</span></code> pairs) until the <code class="docutils literal notranslate"><span class="pre">Target</span></code>s
+<p>Varies the <code class="docutils literal notranslate"><span class="pre">Knob</span></code>s <code class="docutils literal notranslate"><span class="pre">vary</span></code> (also <code class="docutils literal notranslate"><span class="pre">obj</span> <span class="pre">=&gt;</span> <span class="pre">:property</span></code> pairs) so that the <code class="docutils literal notranslate"><span class="pre">Target</span></code>s
 <code class="docutils literal notranslate"><span class="pre">targets</span></code> are met and the objectives <code class="docutils literal notranslate"><span class="pre">minimize</span></code> are as small as possible, and leaves the lattice
 there. Targets and objectives are written with expressions (<code class="docutils literal notranslate"><span class="pre">LatticeExpr</span></code>) of the
 quantities of a <code class="docutils literal notranslate"><span class="pre">lazy_twiss</span></code>:</p>
@@ -805,7 +805,11 @@ The Jacobian costs more than the values alone (for many knobs, many times more),
 for the next steps as long as each step reduces the residuals about as much as it predicts.
 Where a step does clearly worse, the Jacobian is computed anew. Only a newly computed Jacobian,
 not a kept one, can end the optimization with “no further improvement possible” (see
-<code class="docutils literal notranslate"><span class="pre">final_jacobian</span></code> of <code class="docutils literal notranslate"><span class="pre">GN</span></code>).
+<code class="docutils literal notranslate"><span class="pre">final_jacobian</span></code> of <code class="docutils literal notranslate"><span class="pre">GN</span></code>). Targets that are met do not end it either: it goes on while
+the steps still reduce the residuals by a large factor, which normally takes the result to the
+rounding of the residuals whatever the tolerances, which decide whether the targets are met.
+(With <code class="docutils literal notranslate"><span class="pre">GN</span></code>, once they are met, a step that reduces the sum of squares by less than a factor 10
+ends it, without a new Jacobian.)
 Knobs stay within their bounds and step limits, and <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code> and <code class="docutils literal notranslate"><span class="pre">&gt;=</span></code> targets only count while they
 are violated. Like every such method it finds a nearby solution: targets of very different size
 (a tune and a beta function) should get <code class="docutils literal notranslate"><span class="pre">weight</span></code>s that make their residuals comparable. To use
@@ -904,7 +908,7 @@ call, only at the locations and with the columns the expressions use.</p>
 </pre></div>
 </div>
 <p>At the knob values <code class="docutils literal notranslate"><span class="pre">x</span></code>, the values <code class="docutils literal notranslate"><span class="pre">f</span></code> of the objectives of <code class="docutils literal notranslate"><span class="pre">prob</span></code>, and for each target <code class="docutils literal notranslate"><span class="pre">g</span></code> = its
-weight times (its distance from its goal minus its <code class="docutils literal notranslate"><span class="pre">tol</span></code>): the target is met where <code class="docutils literal notranslate"><span class="pre">g</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code>.
+weight times (its distance from its goal minus its tolerance): the target is met where <code class="docutils literal notranslate"><span class="pre">g</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code>.
 Where the lattice has no solution (e.g. it is unstable), <code class="docutils literal notranslate"><span class="pre">f</span></code> and <code class="docutils literal notranslate"><span class="pre">g</span></code> are <code class="docutils literal notranslate"><span class="pre">Inf</span></code>. The knobs are
 left at <code class="docutils literal notranslate"><span class="pre">x</span></code>.</p>
 <div class="julia-docstring-signature highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">value</span><span class="p">(</span><span class="n">prob</span><span class="o">::</span><span class="kt">OptimizeProblem</span><span class="p">,</span><span class="w"> </span><span class="n">X</span><span class="o">::</span><span class="kt">AbstractMatrix</span><span class="p">;</span><span class="w"> </span><span class="n">fidelity</span><span class="o">=</span><span class="nb">nothing</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">(</span><span class="n">F</span><span class="p">,</span><span class="w"> </span><span class="n">G</span><span class="p">)</span>

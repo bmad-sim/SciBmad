@@ -530,10 +530,10 @@ these are already met by the mirror symmetry).</p></li>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Twiss:
 summ:
- q1     = 54.0297066511892
- q2     = 54.124062650033174
- etac   = 0.0006460281674751177
- alphac = 0.0006460289873459912
+ q1     = 54.02970586338847
+ q2     = 54.1240617338311
+ etac   = 0.0006460281777903009
+ alphac = 0.0006460289976611744
 
 df:
 0×26 DataFrame
@@ -585,17 +585,21 @@ suppressor and the dispersion creator keep their quadrupoles:</p></li>
 </div>
 </div>
 <ol class="arabic simple" start="4">
-<li><p>The targets need three lazy twisses: of the new straight section cell (its periodic Twiss
-parameters), of the line from the arc into the new straight section (the first half of the tune
-cell), and of the ring (its tunes):</p></li>
+<li><p>The targets need three lazy twisses of the ring: the first cell of the new straight section
+(its periodic Twiss parameters), the line from the arc into the new straight section (the
+first half of the tune cell), and the whole ring (its tunes). The first two are parts of the
+ring, given with <code class="docutils literal notranslate"><span class="pre">start</span></code> and <code class="docutils literal notranslate"><span class="pre">stop</span></code> as in <a class="reference internal" href="interaction-region.html"><span class="std std-doc">chapter 6</span></a>.
+<code class="docutils literal notranslate"><span class="pre">ring[[qfss_2]]</span></code> is the vector of all placements of <code class="docutils literal notranslate"><span class="pre">qfss_2</span></code> in the ring. The first cell of
+the new straight section goes from the first placement to the second. The line from the arc
+starts <code class="docutils literal notranslate"><span class="pre">len(arc_to_ssf_2)</span></code> elements before it, with the
+periodic lattice functions of the arc cell:</p></li>
 </ol>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">cell_ss2</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">Beamline</span><span class="p">(</span><span class="n">fodossf_2</span><span class="p">,</span> <span class="n">species_ref</span><span class="o">=</span><span class="n">electron</span><span class="p">,</span> <span class="n">pc_ref</span><span class="o">=</span><span class="n">pc_ref</span><span class="p">)</span>
-<span class="n">line_2</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">Beamline</span><span class="p">(</span><span class="n">arc_to_ssf_2</span><span class="p">,</span> <span class="n">species_ref</span><span class="o">=</span><span class="n">electron</span><span class="p">,</span> <span class="n">pc_ref</span><span class="o">=</span><span class="n">pc_ref</span><span class="p">)</span>
-
-<span class="n">tw_ss2</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">cell_ss2</span><span class="p">)</span>
-<span class="n">tw_2</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">line_2</span><span class="p">,</span> <span class="n">a_initial</span><span class="o">=</span><span class="n">tw_af</span><span class="o">.</span><span class="n">a</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">ss2</span> <span class="o">=</span> <span class="n">ring</span><span class="p">[[</span><span class="n">qfss_2</span><span class="p">]]</span>
+<span class="n">tw_ss2</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">stop</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+<span class="n">tw_2</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">beamline_index</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">arc_to_ssf_2</span><span class="p">),</span> <span class="n">stop</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span>
+                     <span class="n">a_initial</span><span class="o">=</span><span class="n">tw_af</span><span class="o">.</span><span class="n">a</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
 <span class="n">tw_ring</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">)</span>
 </pre></div>
 </div>
@@ -618,21 +622,21 @@ per evaluation.</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 6 iterations, 7 evaluations (1 with derivatives), 0.536 s
- Target                          value             goal      met
- beta1[end] - beta1[qfss_2#1]    -2.746773475e-9   == 0.0    yes
- alpha1[end] - alpha1[qfss_2#1]  1.489750545e-10   == 0.0    yes
- beta2[end] - beta2[qfss_2#1]    -7.303047056e-11  == 0.0    yes
- alpha2[end] - alpha2[qfss_2#1]  7.504552535e-12   == 0.0    yes
- q1                              54.08             == 54.08  yes
- q2                              54.14             == 54.14  yes
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 9 iterations, 10 evaluations (1 with derivatives), 0.98 s
+ Target                                   value                    goal      met
+ beta1[qfss_2#257] - beta1[qfss_2#257]    2.131628207e-13          == 0.0    yes
+ alpha1[qfss_2#257] - alpha1[qfss_2#257]  -2.7533531010000004e-14  == 0.0    yes
+ beta2[qfss_2#257] - beta2[qfss_2#257]    1.776356839e-15          == 0.0    yes
+ alpha2[qfss_2#257] - alpha2[qfss_2#257]  3.3306690739999997e-16   == 0.0    yes
+ q1                                       54.08                    == 54.08  yes
+ q2                                       54.14                    == 54.14  yes
  Knob        before         after          lower  upper
- qfss_2.Kn1  0.3519574627   0.3569267873   -Inf   Inf
- qdss_2.Kn1  -0.3519574627  -0.3543727094  -Inf   Inf
- qff2_2.Kn1  0.3568781072   0.3568798055   -Inf   Inf
- qdf2_2.Kn1  -0.352748347   -0.3530781928  -Inf   Inf
- qff3_2.Kn1  0.3788662922   0.3812928735   -Inf   Inf
- qdf3_2.Kn1  -0.3612539468  -0.3627590786  -Inf   Inf
+ qfss_2.Kn1  0.3519574526   0.3569268647   -Inf   Inf
+ qdss_2.Kn1  -0.3519574526  -0.3543728037  -Inf   Inf
+ qff2_2.Kn1  0.3568781026   0.356879803    -Inf   Inf
+ qdf2_2.Kn1  -0.3527483412  -0.3530781971  -Inf   Inf
+ qff3_2.Kn1  0.3788662921   0.3812929182   -Inf   Inf
+ qdf3_2.Kn1  -0.3612538546  -0.3627590489  -Inf   Inf
 </pre></div>
 </div>
 </div>
@@ -668,8 +672,7 @@ tune cell:</p>
 <li><p><strong>Periodicity inside the tune cell:</strong> In the Bmad version of this tutorial, the periodicity of
 the Twiss parameters inside the tune cell was a target of its own: the Twiss parameters at the
 fourth <code class="docutils literal notranslate"><span class="pre">qfss_2</span></code> of the ring must be equal to those at the fifth. Write these targets with
-<code class="docutils literal notranslate"><span class="pre">tw_ring</span></code> only. Hint: <code class="docutils literal notranslate"><span class="pre">ring[[qfss_2]]</span></code> is the vector of all placements of <code class="docutils literal notranslate"><span class="pre">qfss_2</span></code> in the
-ring, and each of them is a location by itself.</p></li>
+<code class="docutils literal notranslate"><span class="pre">tw_ring</span></code> only. Hint: each placement in <code class="docutils literal notranslate"><span class="pre">ss2</span></code> is a location by itself.</p></li>
 <li><p><strong>Other tunes:</strong> Change the tunes to 54.12 and 54.18. How much do the quadrupole strengths of the
 tune cell change? Which tunes can the tune cell reach?</p></li>
 </ol>

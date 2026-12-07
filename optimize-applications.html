@@ -684,12 +684,12 @@ model starts without them, and finds them again:</p>
 <span class="n">ring</span><span class="o">.</span><span class="n">context</span><span class="o">.</span><span class="n">dk</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">zeros</span><span class="p">(</span><span class="n">ncell</span><span class="p">)</span>
 
 <span class="n">res</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">optimize!</span><span class="p">(</span><span class="n">vary</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="nd">@knob</span><span class="p">(</span><span class="n">ring</span><span class="o">.</span><span class="n">context</span><span class="o">.</span><span class="n">dk</span><span class="p">)],</span><span class="w"> </span><span class="n">targets</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">vec</span><span class="p">(</span><span class="n">R</span><span class="w"> </span><span class="o">.==</span><span class="w"> </span><span class="n">R_measured</span><span class="p">))</span>
-<span class="n">maximum</span><span class="p">(</span><span class="n">abs</span><span class="p">,</span><span class="w"> </span><span class="n">ring</span><span class="o">.</span><span class="n">context</span><span class="o">.</span><span class="n">dk</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">dk_true</span><span class="p">)</span><span class="w"> </span><span class="c"># 4e-12: the errors are found again</span>
+<span class="n">maximum</span><span class="p">(</span><span class="n">abs</span><span class="p">,</span><span class="w"> </span><span class="n">ring</span><span class="o">.</span><span class="n">context</span><span class="o">.</span><span class="n">dk</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">dk_true</span><span class="p">)</span><span class="w"> </span><span class="c"># 6e-16: the errors are found again</span>
 </pre></div>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>4.059740824763347e-12
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>5.903480829183572e-16
 </pre></div>
 </div>
 </div>
@@ -747,17 +747,17 @@ matched to 0.25, and is matched to a waist with beta functions of 10 m at its en
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 9 iterations, 12 evaluations (3 with derivatives), 9.61 s
- Target       value             goal     met
- beta1[end]   10.0              == 10.0  yes
- beta2[end]   10.0              == 10.0  yes
- alpha1[end]  1.822930062e-11   == 0.0   yes
- alpha2[end]  -2.540210894e-11  == 0.0   yes
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 12 iterations, 15 evaluations (3 with derivatives), 9.49 s
+ Target       value                   goal     met
+ beta1[end]   10.0                    == 10.0  yes
+ beta2[end]   10.0                    == 10.0  yes
+ alpha1[end]  2.369812591e-15         == 0.0   yes
+ alpha2[end]  1.7554167339999998e-16  == 0.0   yes
  Knob    before  after          lower  upper
- m1.Kn1  0.3     0.369631568    -Inf   Inf
- m2.Kn1  -0.3    -0.5741988167  -Inf   Inf
- m3.Kn1  0.3     0.4994244709   -Inf   Inf
- m4.Kn1  -0.3    -0.3747810411  -Inf   Inf
+ m1.Kn1  0.3     0.3696315647   -Inf   Inf
+ m2.Kn1  -0.3    -0.5741988089  -Inf   Inf
+ m3.Kn1  0.3     0.4994244678   -Inf   Inf
+ m4.Kn1  -0.3    -0.3747810374  -Inf   Inf
 </pre></div>
 </div>
 </div>
@@ -784,17 +784,17 @@ a waist with beta functions of 5 m:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 13 iterations, 19 evaluations (5 with derivatives), 0.985 s
- Target       value             goal    met
- beta1[end]   5.000000002       == 5.0  yes
- beta2[end]   5.0               == 5.0  yes
- alpha1[end]  -1.612497787e-10  == 0.0  yes
- alpha2[end]  1.551583846e-15   == 0.0  yes
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 19 iterations, 25 evaluations (5 with derivatives), 0.969 s
+ Target       value                   goal    met
+ beta1[end]   5.0                     == 5.0  yes
+ beta2[end]   5.0                     == 5.0  yes
+ alpha1[end]  -1.861900615e-16        == 0.0  yes
+ alpha2[end]  -8.688869535999999e-16  == 0.0  yes
  Knob    before  after          lower  upper
- beta1   10.0    33.98062459    -Inf   Inf
- alpha1  0.0     -2.501507761   -Inf   Inf
- beta2   10.0    7.16981089     -Inf   Inf
- alpha2  0.0     0.07771684947  -Inf   Inf
+ beta1   10.0    33.98062452    -Inf   Inf
+ alpha1  0.0     -2.501507724   -Inf   Inf
+ beta2   10.0    7.169811211    -Inf   Inf
+ alpha2  0.0     0.07771688952  -Inf   Inf
 </pre></div>
 </div>
 </div>
