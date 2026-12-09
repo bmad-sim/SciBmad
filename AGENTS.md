@@ -225,6 +225,14 @@ plainly what was not verified and what could be wrong. Never present unverified 
   "Verification"), in a separate environment so the other scratch environments keep the workload 
   off. Keep runtime and compile cost in balance: prefer changes that reduce code size without 
   slowing the default paths, and report both.
+- **Merging type variants** (e.g. making a `Val` a value so that two compiled kernels become one):
+  it pays only where the variants share code. Measure the native size for every number type the
+  workload compiles (Float64/Float32 lanes, TPS, Duals), the compile time of the merged function
+  (one function holding two different code paths compiled 14-28% slower than the two), and the
+  SciBmad workload image and first calls: native code of one type can shrink while the image grows
+  (inlined dead branches and many small specializations store inferred code; BeamTracking
+  `AGENTS.md`, "One edge kernel for both ends": 817 -> 1008 MB for a variant whose native code was
+  as small as intended).
 
 ## SciBmad
 

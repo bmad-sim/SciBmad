@@ -34,7 +34,7 @@ from pathlib import Path
 # installation exactly this version is installed; other Julia installations are checked against
 # SUPPORTED (a newer minor release may need a newer Python package). The Python package's own
 # version is SCIBMAD_VERSION, or SCIBMAD_VERSION.postN for later releases made for it.
-SCIBMAD_VERSION = "0.9.2"
+SCIBMAD_VERSION = "0.9.3"
 # The lowest build of the SciBmad distribution of SCIBMAD_VERSION that this version works with:
 # a rebuild (a higher conda build number) changes the distribution, not SciBmad (e.g. build 1
 # makes packages added to it, such as Metal.jl, work with the bundled ones).
