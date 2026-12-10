@@ -115,7 +115,7 @@ tables of SciBmad, so that the same element has the same number everywhere (for 
 `beamline_index` of an element is its index in the beamline). The lists that SciBmad returns
 start at 0 as always in Python: `fodo[[d]][0]` is the first placement of `d`.
 
-The quantities of a lazy dynamic aperture (`sb.lazy_dynamic_aperture`) are indexed as the arrays
+The quantities of a lazy dynamic aperture (`sb.lz_dynamic_aperture`) are indexed as the arrays
 of the result of `sb.dynamic_aperture`, which are NumPy arrays: `lda.area[0]` is the expression
 for `da.area[0]`, the area at the first δ. The rows of `res.archive` of an optimization are also
 NumPy rows, from 0, but `sb.pareto_front(res).index` holds Julia's row numbers (from 1) of the

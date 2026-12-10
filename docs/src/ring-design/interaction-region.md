@@ -158,14 +158,14 @@ ring = sb.Beamline(sextant1 + sextant3 + sextant5 + sextant7 + sextant9 + sextan
 
 ```{code-cell} julia
 ir_end = ring[ip6].beamline_index + length(ipr) + 1 # The first element after the IR
-tw_ipf = lazy_twiss(ring, start=qef1, stop=ip6, a_initial=tw_ssf.a[end])
-tw_ipr = lazy_twiss(ring, start=ip6, stop=ir_end, a_initial=tw_ipf.a[end])
+tw_ipf = lz_twiss(ring, start=qef1, stop=ip6, a_initial=tw_ssf.a[end])
+tw_ipr = lz_twiss(ring, start=ip6, stop=ir_end, a_initial=tw_ipf.a[end])
 ```
 
 ```{code-cell} python
 ir_end = ring[ip6].beamline_index + len(ipr) + 1  # The first element after the IR
-tw_ipf = sb.lazy_twiss(ring, start=qef1, stop=ip6, a_initial=tw_ssf.a[-1])
-tw_ipr = sb.lazy_twiss(ring, start=ip6, stop=ir_end, a_initial=tw_ipf.a[-1])
+tw_ipf = sb.lz_twiss(ring, start=qef1, stop=ip6, a_initial=tw_ssf.a[-1])
+tw_ipr = sb.lz_twiss(ring, start=ip6, stop=ir_end, a_initial=tw_ipf.a[-1])
 ```
 
    With the straight section strengths, the beta functions at the IP are far from the goal:

@@ -185,7 +185,7 @@ def test_number_like_values():
 
 
 def test_truth_values(fodo):
-    te = sb.lazy_twiss(fodo["bl"])
+    te = sb.lz_twiss(fodo["bl"])
     with pytest.raises(TypeError):
         bool(0.1 <= te.q1)
     with pytest.raises(TypeError):
@@ -232,12 +232,12 @@ def test_optimize_gn():
                       sb.Quadrupole(Kn1=-0.36, L=0.5), sb.Drift(L=1.0)],
                      species_ref=sb.Species("electron"), pc_ref=18e9)
     jbl = julia.seval("bl -> deepcopy(bl)")(bl)
-    tw = sb.lazy_twiss(bl)
+    tw = sb.lz_twiss(bl)
     res = sb.optimize(vary=[sb.Knob(bl[1], "Kn1"), sb.Knob(bl[3], "Kn1")],
                       targets=[tw.q1 == 0.2],
                       minimize=2 * sb.sum(sb.abs2, [tw.beta1[1] - 10, tw.beta2[1] - 10]),
                       solver=sb.GN(), maxiter=20)
-    jres = julia.seval("""bl -> (tw = lazy_twiss(bl);
+    jres = julia.seval("""bl -> (tw = lz_twiss(bl);
       optimize!(vary=[@knob(bl[1].Kn1), @knob(bl[3].Kn1)], targets=[tw.q1 == 0.2],
                 minimize=2*sum(abs2, [tw.beta1[1] - 10, tw.beta2[1] - 10]), solver=GN(),
                 maxiter=20))""")(jbl)
@@ -251,12 +251,12 @@ def test_optimize_gn():
     assert bl[1].Kn1 == 0.36
 
 
-def test_lazy_dynamic_aperture():
+def test_lz_dynamic_aperture():
     # The arrays of a lazy dynamic aperture are indexed as the NumPy arrays of the real result
     # (from 0), and give their values
     bl = ring()
     d = sb.dynamic_aperture(bl, verbose=False, **_DA)
-    ld = sb.lazy_dynamic_aperture(bl, **_DA)
+    ld = sb.lz_dynamic_aperture(bl, **_DA)
     assert isinstance(d.area, np.ndarray) and isinstance(ld.area, sb.JuliaArray)
     assert ld.x.shape == d.x.shape == (5, 3) and len(ld.area) == 3
     for name, idx in (("x", (0, 0)), ("x", (4, 2)), ("x", (1, slice(None))),
@@ -285,13 +285,13 @@ def test_value_batch_cmaes():
     julia.seval("import Random")
     bl = ring()
     jbl = julia.seval("_pyring()")
-    ld = sb.lazy_dynamic_aperture(bl, **_DA)
+    ld = sb.lz_dynamic_aperture(bl, **_DA)
     knobs = [sb.Knob(bl.context, "ks", lower=0, upper=60)]
     prob = sb.OptimizeProblem(vary=knobs, targets=[ld.reach >= 2e-3],
                               minimize=[-ld.area[0], -ld.area[-1]])
     X = np.array([[30.0], [40.0], [55.0]])
     F, G = sb.value(prob, X)
-    Fj, Gj = julia.seval("""(bl, X) -> (ld = lazy_dynamic_aperture(bl; _PYDA...);
+    Fj, Gj = julia.seval("""(bl, X) -> (ld = lz_dynamic_aperture(bl; _PYDA...);
       value(SciBmad.OptimizeProblem(vary=[@knob(bl.context.ks, lower=0, upper=60)],
                                     targets=[ld.reach >= 2e-3],
                                     minimize=[-ld.area[1], -ld.area[end]]), X))""")(jbl, X)
@@ -305,7 +305,7 @@ def test_value_batch_cmaes():
     res = sb.optimize(prob, maxiter=3, callback=lambda r: gens.append(len(r.archive.f)),
                       solver=sb.CMAES(rng=Random.Xoshiro(1), lambda_=4,
                                       fidelity=[{"n_turns": 10}, {"n_turns": 50}]))
-    jres = julia.seval("""(bl) -> (ld = lazy_dynamic_aperture(bl; _PYDA...);
+    jres = julia.seval("""(bl) -> (ld = lz_dynamic_aperture(bl; _PYDA...);
       optimize!(vary=[@knob(bl.context.ks, lower=0, upper=60)], targets=[ld.reach >= 2e-3],
                 minimize=[-ld.area[1], -ld.area[end]], maxiter=3,
                 solver=CMAES(rng=Random.Xoshiro(1), lambda=4,

@@ -240,13 +240,13 @@ The chromaticities are only defined without synchrotron motion, so the lazy twis
 the RF cavities off:
 
 ```{code-cell} julia
-tw_chrom = lazy_twiss(ring, rf_on=false)
+tw_chrom = lz_twiss(ring, rf_on=false)
 optimize!(vary=[@knob(ring.context.k2f), @knob(ring.context.k2d)],
           targets=[tw_chrom.dq1 == 1, tw_chrom.dq2 == 1])
 ```
 
 ```{code-cell} python
-tw_chrom = sb.lazy_twiss(ring, rf_on=False)
+tw_chrom = sb.lz_twiss(ring, rf_on=False)
 sb.optimize(vary=[sb.Knob(ring.context, "k2f"), sb.Knob(ring.context, "k2d")],
             targets=[tw_chrom.dq1 == 1, tw_chrom.dq2 == 1])
 ```

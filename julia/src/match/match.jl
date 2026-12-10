@@ -242,7 +242,7 @@ once per candidate. A candidate whose values cannot be computed has `Inf` in its
 the knobs have their values from before the call.
 
 `fidelity` (a `NamedTuple`) replaces keyword arguments of the sources that take them, for this
-call, e.g. `fidelity=(n_turns=100,)` computes a [`lazy_dynamic_aperture`](@ref) with 100 turns.
+call, e.g. `fidelity=(n_turns=100,)` computes a [`lz_dynamic_aperture`](@ref) with 100 turns.
 It is an error if no source takes one of them, and for those that change the shape of a
 dynamic aperture (`deltas`, `n_theta`, `theta_lims`).
 """
@@ -503,10 +503,10 @@ const _REUSE_RATIO = 0.9
 Varies the [`Knob`](@ref)s `vary` (also `obj => :property` pairs) so that the [`Target`](@ref)s
 `targets` are met and the objectives `minimize` are as small as possible, and leaves the lattice
 there. Targets and objectives are written with expressions ([`LatticeExpr`](@ref)) of the
-quantities of a [`lazy_twiss`](@ref):
+quantities of a [`lz_twiss`](@ref):
 
 ```julia
-tw = lazy_twiss(cell)
+tw = lz_twiss(cell)
 optimize!(vary=[@knob(qf.Kn1), @knob(qd.Kn1)], targets=[tw.q1 == 0.25, tw.q2 == 0.25])
 ```
 

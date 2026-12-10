@@ -484,7 +484,7 @@ values kept alive for the save). With it off the kernels' native code is identic
 
 - **Redesign settled with the maintainer (Dec 2 2026):** `optimize!` replaces `match!`
   (removed), `minimize` holds objectives (the old least squares is `minimize=sum(abs2, exprs)`),
-  solver types `GN()`/`LM()` (later `CMAES()`), lazy sources `lazy_twiss`/`lazy_dynamic_aperture`
+  solver types `GN()`/`LM()` (later `CMAES()`), lazy sources `lz_twiss`/`lz_dynamic_aperture`
   indexed like the real results (phase B). Plan, phases and verification:
   `~/scibmad-handoff-optimize.md`. **Phase A (the API) is done** (Dec 2 2026, branch
   `da-optimize`); bullets below that say `match!`, `MatchProblem` or `solver=:gauss_newton`
@@ -498,7 +498,7 @@ values kept alive for the save). With it off the kernels' native code is identic
     5 rows, two alternating fresh processes): `value` 68.9/68.6 ms, `value_and_jacobian` 2/10/40
     knobs 164.5/166.2, 241.8/243.4, 517.3/516.9 ms, first calls equal: within the 1.5% spread;
     results bitwise.
-  - `lazy_twiss(bl; ...)` replaces the constructor `TwissExpr(bl; ...)`; `TwissExpr` (the type)
+  - `lz_twiss(bl; ...)` replaces the constructor `TwissExpr(bl; ...)`; `TwissExpr` (the type)
     is not exported. In prose: "a lazy twiss".
   - `dynamic_aperture` returns a `DynamicAperture` (`x`, `y`, `r`, `area`, `reach`,
     `resolution`, `lost[k, θ, δ]`, `orbit_lost`, `grid_x`/`grid_y`, `thetas`, `deltas`,
@@ -510,7 +510,7 @@ values kept alive for the save). With it off the kernels' native code is identic
     bitwise as before (11 cases). `plot(da; delta=i)` with Makie or Plots (both checked by
     rendering; Makie's `axislegend` does not see labels inside a recipe): survivors green, lost
     red, the boundary; the data comes from `_da_plot_points`.
-  - `lazy_dynamic_aperture(ring; kw...)` (`DAExpr`, `_DALeaf`): indexed by position with Julia's
+  - `lz_dynamic_aperture(ring; kw...)` (`DAExpr`, `_DALeaf`): indexed by position with Julia's
     own rules (the linear indexes of an array of the same shape are indexed), values only (a
     Jacobian, `deriv`, GN or LM: an error before any knob is set). Batched `value(prob, X)`
     (`_evaluate_batch`): a DA source runs `batch_dynamic_aperture` once when every knob is a
@@ -639,7 +639,7 @@ values kept alive for the save). With it off the kernels' native code is identic
     (Metaheuristics) with `value(prob, X)`: N candidates first, then 2N per generation; with
     the default `f_calls_limit` it stopped after 9 of 15 iterations.
   - ESR on the API: `cpu-errors/da-optimize.jl` (the target example of the handoff; `esr-main.jl`
-    moved to `lazy_twiss`/`optimize!`, the other ESR scripts are still 0.8). Its problem
+    moved to `lz_twiss`/`optimize!`, the other ESR scripts are still 0.8). Its problem
     reproduces F and G of `da-cmaes-state.jld2` bitwise (96 candidates of generation 40 at 300
     turns and of generation 160 at 100 turns, Metal Float32; 611 s and 201 s;
     `~/scibmad-benchmarks/optimize/esr/api_archive.jl`). A real run not started.
@@ -650,7 +650,7 @@ values kept alive for the save). With it off the kernels' native code is identic
     come from the lattice as called (sextupole strengths change them in the last bits), so the
     same CMAES run after another optimization diverges (-0.252 vs -0.270 for the Targets
     example run alone). Quoted numbers on the page may need a check after the CI docs build.
-- User level: `tw = lazy_twiss(bl; twiss kwargs...)`; `tw.beta1[ele]` etc. are `LatticeExpr`s
+- User level: `tw = lz_twiss(bl; twiss kwargs...)`; `tw.beta1[ele]` etc. are `LatticeExpr`s
   (nothing is computed), arithmetic builds trees, `==`/`<=`/`>=` make `Target`s;
   `optimize!(vary=[@knob(qf.Kn1), ...], targets=[...], minimize=..., solver=GN(), maxiter=50)`,
   `optimize!(prob)`, `optimize!(res)` (continues with `res.solver`, `res.maxiter`);
@@ -881,7 +881,7 @@ values kept alive for the save). With it off the kernels' native code is identic
     constraint times its weight, stops when all are met; Xsuite (xtrack 0.118.0) absolute
     1e-9, stops when met; Tao has no per-datum tolerance (`lm` runs `n_opti_cycles = 20`, stops
     at damping > 1e10; `merit_stop_value`, `dmerit_stop_value` default 0 = off).
-  - Ring design chapters 6 and 7 match parts of the ring (`lazy_twiss(ring, start, stop)`)
+  - Ring design chapters 6 and 7 match parts of the ring (`lz_twiss(ring, start, stop)`)
     instead of separate beamlines: IPF `start=qef1, stop=ip6`, IPR from `ip6` to the first
     element after the IR; tune cell between the first two placements of `qfss_2`. Bitwise
     equal to separate beamlines (the chapter 14 lattice, 3,575 elements). One part through the

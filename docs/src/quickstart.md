@@ -135,7 +135,7 @@ tw = twiss(fodo, cols=["nx", "ny", "nz"], spin=true,
   Adjust the sextupoles to make chromaticities to be +1 
   using SciBmad's autodiff + parametric normal form
 =#
-te = lazy_twiss(fodo)
+te = lz_twiss(fodo)
 sol = optimize!(vary = [@knob(sf.Kn2), @knob(sd.Kn2)],
                 targets = [te.dq1 == 1, te.dq2 == 1])
 
@@ -247,7 +247,7 @@ print(repr(tw.qspin))
 
 # Adjust the sextupoles to make chromaticities to be +1
 # using SciBmad's autodiff + parametric normal form
-te = sb.lazy_twiss(fodo)
+te = sb.lz_twiss(fodo)
 sol = sb.optimize(vary=[sb.Knob(sf, "Kn2"), sb.Knob(sd, "Kn2")],
                   targets=[te.dq1 == 1, te.dq2 == 1])
 
@@ -665,14 +665,14 @@ print("tw.dq1 =", tw.dq1)
 print("tw.dq2 =", tw.dq2)
 ```
 
-We want to adjust the sextupoles `sf` and `sd` so that these values are both `+1`. To do this, we first form a lazy twiss of our Beamline with `lazy_twiss` - this allows us to form mathematical expressions for _any_ output of regular `twiss`, which we can then use in optimizations.
+We want to adjust the sextupoles `sf` and `sd` so that these values are both `+1`. To do this, we first form a lazy twiss of our Beamline with `lz_twiss` - this allows us to form mathematical expressions for _any_ output of regular `twiss`, which we can then use in optimizations.
 
 ```{code-cell} julia
-te = lazy_twiss(fodo)
+te = lz_twiss(fodo)
 ```
 
 ```{code-cell} python
-te = sb.lazy_twiss(fodo)
+te = sb.lz_twiss(fodo)
 te
 ```
 
@@ -704,13 +704,13 @@ Putting this all together into SciBmad's {jl}`optimize!`{py}`optimize` function,
 the optimization:
 
 ```{code-cell} julia
-te = lazy_twiss(fodo)
+te = lz_twiss(fodo)
 sol = optimize!(vary = [@knob(sf.Kn2), @knob(sd.Kn2)],
                 targets = [te.dq1 == 1, te.dq2 == 1])
 ```
 
 ```{code-cell} python
-te = sb.lazy_twiss(fodo)
+te = sb.lz_twiss(fodo)
 sol = sb.optimize(vary=[sb.Knob(sf, "Kn2"), sb.Knob(sd, "Kn2")],
                   targets=[te.dq1 == 1, te.dq2 == 1])
 sol
@@ -729,7 +729,7 @@ sb.twiss(fodo, chrom=2)
 Under the hood, {jl}`optimize!`{py}`optimize` uses SciBmad's automatic differentiation and
 parametric normal form to achieve an exact, and fast, match.
 
-`lazy_twiss` enables powerful accelerator lattice design and optimization workflows. Outputs of a lazy twiss (such as the optics functions) can be passed into other lazy twisses as initial conditions. For example, after matching arc FODO cells, one can pass the output values easily into another lazy twiss that is then used to match the arc FODO cells to a straight section. Derivatives of various quantities including w.r.t. knobs can also be matched through the same interface, for example as done in the Linear Optics from Closed Orbits (LOCO) algorithm. For all details, see the [Matching and Optimization](optimize.md) section of the documentation.
+`lz_twiss` enables powerful accelerator lattice design and optimization workflows. Outputs of a lazy twiss (such as the optics functions) can be passed into other lazy twisses as initial conditions. For example, after matching arc FODO cells, one can pass the output values easily into another lazy twiss that is then used to match the arc FODO cells to a straight section. Derivatives of various quantities including w.r.t. knobs can also be matched through the same interface, for example as done in the Linear Optics from Closed Orbits (LOCO) algorithm. For all details, see the [Matching and Optimization](optimize.md) section of the documentation.
 
 ### Track
 

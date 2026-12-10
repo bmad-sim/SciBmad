@@ -558,7 +558,7 @@ using Test
     q1 = Quadrupole(Kn1=0.3, L=0.4); q2 = Quadrupole(Kn1=-0.35, L=0.4); dl = Drift(L=1.0)
     line = Beamline([dl, q1, dl, SBend(L=1.0, g_ref=0.04, angle=0.04), Quadrupole(Ks1=0.04, L=0.2),
                      q2, dl, q1, dl], E_ref=5e9, species_ref=Species("electron"))
-    te = lazy_twiss(line; initial=ctx)
+    te = lz_twiss(line; initial=ctx)
     exprs = [te.beta1[end], te.alpha1[end], te.c12[end], te.y[end]]
     cs = ["beta1", "alpha1", "c12", "y"]
     vals(t) = [t.beta1[end], t.alpha1[end], t.c12[end], t.y[end]]
@@ -679,7 +679,7 @@ using Test
                     E_ref=18e9)
     knobs = [@knob(qf.Kn1), Knob(qd, :Kn1), Knob(hk => :Kn0L), @knob(d.L)]
     for rf_on in (true, false)
-      tw = lazy_twiss(ring; rf_on)
+      tw = lz_twiss(ring; rf_on)
       e = [tw.q1, tw.q2, tw.beta1[qd], tw.beta2[end], tw.x[5],
            tw.dx[[b], :exit]..., mean(tw.beta1[3, :]), maximum(tw.beta2[:]),
            tw.phi1[7] - tw.phi1[2],
@@ -704,7 +704,7 @@ using Test
       # A single expression gives its gradient. With the kicked closed orbit, twiss with the
       # variables at order 1 agrees (it did not before the fixed point was refined, see "Chromatic
       # and parametric functions with a parameter dependent closed orbit")
-    tw = lazy_twiss(ring)
+    tw = lz_twiss(ring)
     D1 = Descriptor([1, 1, 1, 1, 1, 1], 2, [1], 1)
     qf.Kn1 = 0.36 + params(D1)[1]
     t1 = twiss(ring; GTPSA_descriptor=D1, at=[])
@@ -716,7 +716,7 @@ using Test
     @test grad(t1.q1)[1] ≈ gfd rtol=1e-7
 
       # Chromatic and amplitude-dependent terms (the orders are chosen from the quantities)
-    tc = lazy_twiss(ring; rf_on=false)
+    tc = lz_twiss(ring; rf_on=false)
     e = [tc.dq1, tc.dq2, tc.q1[delta=2], tc.dbeta1[qd], tc.dx_2[1], tc.q1[J1=1]]
     ks = [@knob(sf.Kn2), @knob(sd.Kn2), @knob(qf.Kn1)]
     v, J = value_and_jacobian(e, ks)
@@ -752,7 +752,7 @@ using Test
     @test abs(J[1,2]) > 1 # (the derivative in the quadrupole was wrong, not small)
     v, J = value_and_jacobian(e, [Knob(hk, :Kn0L)])
     @test all(abs.(J .- fdjac(e, [Knob(hk, :Kn0L)]; h=3e-7)) .<= 1e-5 .* abs.(J))
-    t6 = lazy_twiss(ring)
+    t6 = lz_twiss(ring)
     e = [real(t6.h300000[1]), imag(t6.h210000[5]), real(t6.h200010[1])]
     v, J = value_and_jacobian(e, ks)
     @test all(abs.(J .- fdjac(e, ks; h=1e-5)) .<= 1e-5 .* (abs.(J) .+ 1e-3))
@@ -792,8 +792,8 @@ using Test
     cell = Beamline([qf, d, b, qd, d, b]; species_ref=Species("electron"), pc_ref=18e9)
     q3 = Quadrupole(Kn1=0.2, L=0.5)
     line = Beamline([q3, d, qd, d]; species_ref=Species("electron"), pc_ref=18e9)
-    tcell = lazy_twiss(cell)
-    tl = lazy_twiss(line; a_initial=tcell.a[1])
+    tcell = lz_twiss(cell)
+    tl = lz_twiss(line; a_initial=tcell.a[1])
     e = [tl.beta1[end], tl.alpha1[end], tl.beta2[3], tl.dx[end], tl.phi1[end], tcell.q1]
     ks = [@knob(qf.Kn1), @knob(qd.Kn1), @knob(q3.Kn1)]
     v, J = value_and_jacobian(e, ks)
@@ -801,7 +801,7 @@ using Test
     t = twiss(line, a_initial=a)
     @test v[1:5] ≈ [t.df.beta1[end], t.df.alpha1[end], t.df.beta2[3], t.df.dx[end], t.df.phi1[end]] rtol=1e-11
     @test close_to(J, fdjac(e, ks))
-    tf = lazy_twiss(line; a_initial=a)
+    tf = lz_twiss(line; a_initial=a)
     e = [tf.beta1[end], tf.alpha2[end]]
     v, J = value_and_jacobian(e, [@knob(q3.Kn1), @knob(qd.Kn1)])
     @test v ≈ [t.beta1[end], t.alpha2[end]] rtol=1e-11
@@ -813,7 +813,7 @@ using Test
     cells = Beamline(repeat([qf6, d, b, qd6, d, b], 6); species_ref=Species("electron"),
                      pc_ref=18e9)
     t = twiss(cells)
-    t6 = lazy_twiss(cells)
+    t6 = lz_twiss(cells)
     e = [t6.q1, t6.q2, t6.phi1[30] - t6.phi1[3]]
     ref = [t.q1, t.q2, t.df.phi1[findfirst(==(30), t.df.index)] -
            t.df.phi1[findfirst(==(3), t.df.index)]]
@@ -845,7 +845,7 @@ using Test
                       pc_ref=17.846262612447e9)
     tss = twiss(sscell)
     @test abs(tss.q1 - tss.q2) < 1e-15
-    _, J = value_and_jacobian([lazy_twiss(sscell).beta1[1]], [@knob(qfs.Kn1), @knob(qds.Kn1)])
+    _, J = value_and_jacobian([lz_twiss(sscell).beta1[1]], [@knob(qfs.Kn1), @knob(qds.Kn1)])
     b1(kf, kd) = (qfs.Kn1 = kf; qds.Kn1 = kd; β = twiss(sscell; at=[1]).beta1[1];
                   qfs.Kn1 = 0.35195746274130874; qds.Kn1 = -0.35195746274130874; β)
     h = 1e-7
@@ -862,7 +862,7 @@ using Test
     end
     zcell = Beamline([qfz, dz, qz, bz, dz, qdz, qzs, dz, bz, dz]; species_ref=Species("electron"),
                      pc_ref=18e9)
-    tz = lazy_twiss(zcell)
+    tz = lz_twiss(zcell)
     for (ele, prop) in ((qz, :Kn1), (qzs, :Ks1))
       _, J = value_and_jacobian([tz.q1, tz.beta1[1], tz.c12[1]], [Knob(ele, prop)])
       function f(x)
@@ -887,7 +887,7 @@ using Test
       sd = Sextupole(Kn2=-1.2, L=0.2)
     end
     cell = Beamline([qf, sf, b, d, qd, sd, b, d]; species_ref=Species("electron"), pc_ref=18e9)
-    tw = lazy_twiss(cell)
+    tw = lz_twiss(cell)
     kf, kd = @knob(qf.Kn1), @knob(qd.Kn1)
       # Tunes, checked with an ordinary twiss; undo!
     res = optimize!(vary=[kf, kd], targets=[tw.q1 == 0.2, tw.q2 == 0.15])
@@ -906,7 +906,7 @@ using Test
     @test res.converged && res.x == x_tunes
     undo!(res)
       # Chromaticities (coasting), checked with twiss at order 2
-    tc = lazy_twiss(cell; rf_on=false)
+    tc = lz_twiss(cell; rf_on=false)
     res = optimize!(vary=[@knob(sf.Kn2), @knob(sd.Kn2)], targets=[tc.dq1 == 1, tc.dq2 == 1])
     t = twiss(cell; order=2, at=[])
     @test res.converged
@@ -1022,7 +1022,7 @@ using Test
     rring.context.kicks = zeros(10)
     rring.context.kf = 0.36
     rring.context.kd = -0.36
-    tr = lazy_twiss(rring)
+    tr = lz_twiss(rring)
     ks_steps = 0.2:0.2:1.0
     mktunes() = SciBmad.OptimizeProblem(vary=[@knob(rring.context.kf), @knob(rring.context.kd)],
                                         targets=[tr.q1 == 2.31, tr.q2 == 2.27])
@@ -1151,7 +1151,7 @@ using Test
       undo!(res)
     end
       # The display names an element given as a keyword argument
-    @test sprint(show, lazy_twiss(cell; start=qd)) ==
+    @test sprint(show, lz_twiss(cell; start=qd)) ==
           "TwissExpr of a Beamline with 8 elements (start=qd)"
   end
 
@@ -1248,7 +1248,7 @@ using Test
     kick.Kn0L = 1e-5
     dx = [t[[0, 0, 0, 0, 0, 0, 1]] for t in tw.x]
     @test dx ≈ (xp .- xm) ./ (2h) rtol=1e-6
-    te = lazy_twiss(ring)
+    te = lz_twiss(ring)
     v, J = SciBmad.value_and_jacobian([te.x[qd]], [@knob(kick.Kn0L)])
     @test v[1] ≈ tw0.x[qd] atol=1e-15
     @test J[1, 1] ≈ dx[ring[qd].beamline_index] rtol=1e-10
@@ -1315,7 +1315,7 @@ using Test
     fd = (r12(0.36 + h) - r12(0.36 - h))/2h
     qf.Kn1 = 0.36
     @test dr12 ≈ fd rtol=1e-7
-    te = lazy_twiss(ring)
+    te = lz_twiss(ring)
     @test value_and_jacobian([te.r12[6]], [@knob(qf.Kn1)])[2][1] ≈ fd rtol=1e-7
       # The dependence on δ of a coasting beam (also with the variables at lower order)
     for kw in ((chrom=2,), (order=2,)), c in ("r11", "r12", "r16", "r56")
@@ -1387,8 +1387,8 @@ using Test
     sring = Beamline([qf2, d, b, qd2, d, b]; species_ref=Species("electron"), pc_ref=18e9)
     sring.context.kf = 0.36
     sring.context.kd = -0.36
-    tv = lazy_twiss(vring)
-    ts = lazy_twiss(sring)
+    tv = lz_twiss(vring)
+    ts = lz_twiss(sring)
     k = vring.context.k
     kv = @knob vring.context.k
     @test [x.name for x in SciBmad._knobs([kv])] == ["k[1]", "k[2]"]
@@ -1431,7 +1431,7 @@ using Test
     end
     fring = Beamline([qa, d, qc, d, qb, d, qc, d]; species_ref=Species("electron"), pc_ref=18e9)
     fam = Knob(() -> qa.Kn1, v -> (qa.Kn1 = v; qb.Kn1 = v); name="qa and qb")
-    v, J = value_and_jacobian([lazy_twiss(fring).q1], [fam])
+    v, J = value_and_jacobian([lz_twiss(fring).q1], [fam])
     @test qa.Kn1 isa Float64 && qb.Kn1 isa Float64
     @test twiss(fring).q1 ≈ v[1] rtol=1e-13 # (plain twiss runs: it aborted Julia before)
   end
@@ -1520,7 +1520,7 @@ using Test
     end
     cell = Beamline([qf, sf, b, d, qd, b, d]; species_ref=Species("electron"), pc_ref=18e9)
     tw = twiss(cell)
-    te = lazy_twiss(cell)
+    te = lz_twiss(cell)
     df = tw.df
     rows_of(i) = findall(==(i), df.index) # the rows of element i, in the order of its steps
     first_row(i) = first(rows_of(i))
@@ -1674,7 +1674,7 @@ using Test
       # Indexing gives a derivative (the coefficient of getterm times the factorials), in tables
       # and in TwissExpr alike; dq1_n is q1[delta=n]
     t5 = twiss(fodo; order=5, at=[])
-    te = lazy_twiss(fodo)
+    te = lz_twiss(fodo)
     @test t5.q1[delta=2] == 2*getterm(t5.q1; delta=2) && t5.q2[delta=3] == 6*getterm(t5.q2; delta=3)
     @test t5.q1[J1=2] == 2*getterm(t5.q1; J1=2) && t5.q1[J1=1, J2=1] == getterm(t5.q1; J1=1, J2=1)
     @test t5.dq1 == t5.dq1_1 == t5.q1[delta=1] && t5.dq1_2 == t5.q1[delta=2]
@@ -1684,7 +1684,7 @@ using Test
            t5.q1[delta=1, J1=1]] rtol=1e-8
     @test_throws ErrorException te.dq1[J1=1] # (it was q1[J1=1], without the δ)
       # TwissExpr takes the order a term needs, for the spin tune one less than for the tunes
-    tes = lazy_twiss(fodo; spin=true)
+    tes = lz_twiss(fodo; spin=true)
     t6s = twiss(fodo; order=6, at=[], spin=true)
     @test SciBmad._leaf_order(tes.qspin[delta=1, J1=1]) == 3 &&
           SciBmad._leaf_order(tes.q1[delta=1, J1=1]) == 4 &&
@@ -1785,7 +1785,7 @@ using Test
     @test_throws ErrorException tp.beta1[end, :exit] # (the exit of `stop`, outside the part)
     @test twiss(ring; start=n+1, stop=2n+1, at=[qd, 1, "sf", (0.0, 0.6)]).df.index == [n+2, n+5]
     @test twiss(ring; start=n+1, stop=2n+1, at=[qf]).df.index == [n+1, 2n+1]
-    tep = lazy_twiss(ring; start=n+1, stop=2n+1)
+    tep = lz_twiss(ring; start=n+1, stop=2n+1)
     @test value(tep.beta1[:]) ≈ tp.df.beta1 rtol=1e-13
     @test value(tep.beta1[qd]) ≈ tp.beta1[qd] rtol=1e-13
     @test value(tep.beta1[[qf]]) ≈ tp.beta1[[qf]] rtol=1e-13
@@ -1816,7 +1816,7 @@ using Test
     @test_throws ErrorException twiss(ring; start=5, stop=3)
     @test_throws ErrorException twiss(ring; start=qf) # placed several times
       # As expressions: [end] and [begin] are those of the part
-    tw = lazy_twiss(ring; a_initial=full.a[i1], start=i1, stop=i2)
+    tw = lz_twiss(ring; a_initial=full.a[i1], start=i1, stop=i2)
     e = [tw.beta1[end], tw.alpha1[end], tw.beta2[q4], tw.phi1[end] - tw.phi1[begin]]
     v, J = value_and_jacobian(e, [@knob(q3.Kn1), @knob(q4.Kn1)])
     @test v[1:2] ≈ [to.beta1[end], to.alpha1[end]] rtol=1e-12
@@ -1864,7 +1864,7 @@ using Test
     phase_trombone!(t; phi1=0.45)
     get1() = t.transport_map_params[1]
     set1(v) = (t.transport_map_params = Base.setindex(t.transport_map_params, v, 1))
-    tw = lazy_twiss(fodo)
+    tw = lz_twiss(fodo)
     set1(-0.45)
     qt = value(tw.q1)
     set1(0.45)
@@ -2313,7 +2313,7 @@ using Test
     @test_throws "other BatchParams" batch_dynamic_aperture(bl, [:ks], [40.0; 30.0;;]; kw...)
   end
 
-  @testset "lazy_dynamic_aperture and batched values" begin
+  @testset "lz_dynamic_aperture and batched values" begin
       # The quantities of a lazy dynamic aperture are read by position exactly as the arrays of
       # a DynamicAperture (Julia's indexing of an array of the same shape), and their values are
       # those of dynamic_aperture; mixed with a lazy twiss; no derivatives (an error before any
@@ -2331,7 +2331,7 @@ using Test
     kw = (; n_turns=50, emit_1=1e-9, emit_2=1e-10, n_r=6, n_theta=5, max_sig_x=1e3,
           max_sig_y=1e3, deltas=[0.0, 1e-3, 2e-3])
     d = dynamic_aperture(bl; kw..., verbose=false)
-    ld = lazy_dynamic_aperture(bl; kw...)
+    ld = lz_dynamic_aperture(bl; kw...)
     for (name, idxs) in ((:x, [(1, 1), (5, 3), (2, :), (:, 1), (:, :), (CartesianIndex(2, 2),),
                                (7,), (2:3, [1, 3])]),
                          (:r, [(3, 2), (:, 2), (1:2, 3)]),
@@ -2346,9 +2346,9 @@ using Test
     @test ld.resolution == d.resolution && ld.min_area == d.min_area && ld.deltas == d.deltas
     @test ld.thetas == d.thetas
     @test_throws BoundsError ld.area[4]
-    @test_throws "needs `n_turns`" lazy_dynamic_aperture(bl; kw[(:emit_1, :emit_2, :n_r, :n_theta,
+    @test_throws "needs `n_turns`" lz_dynamic_aperture(bl; kw[(:emit_1, :emit_2, :n_r, :n_theta,
                                                          :max_sig_x, :max_sig_y, :deltas)]...)
-    tw = lazy_twiss(bl)
+    tw = lz_twiss(bl)
     @test value([ld.area[1] - ld.area[end], tw.q1, maximum(ld.area[:])]) ==
           [d.area[1] - d.area[end], value(tw.q1), maximum(d.area)]
     @test_throws "no derivatives" SciBmad.value_and_jacobian([ld.area[1]], [@knob(bl.context.ks)])
@@ -2409,7 +2409,7 @@ using Test
       # Fidelity levels: value(prob, X; fidelity) computes the dynamic aperture with those keyword
       # arguments (bitwise batch_dynamic_aperture), and keeps the source's own
     kw3 = merge(kw, (max_sig_x=3e3, max_sig_y=3e3)) # (an area that depends on ks)
-    ld3 = lazy_dynamic_aperture(bl; kw3...)
+    ld3 = lz_dynamic_aperture(bl; kw3...)
     prob5 = SciBmad.OptimizeProblem(vary=[@knob(bl.context.ks, lower=0, upper=60)],
                                     targets=[lazy(() -> bl.context.ks) >= 25],
                                     minimize=-ld3.area[end])
@@ -2697,8 +2697,8 @@ using Test
     kw = (; n_turns=50, emit_1=1e-6, emit_2=1e-7, n_r=11, n_theta=5, max_sig_x=80,
           max_sig_y=500, deltas=[0.0, 0.01, 0.02], min_area=0.1)
     d0 = dynamic_aperture(cells; kw..., verbose=false)
-    tw = lazy_twiss(cells)
-    da = lazy_dynamic_aperture(cells; kw...)
+    tw = lz_twiss(cells)
+    da = lz_dynamic_aperture(cells; kw...)
     vary = [@knob(ctx.ksf1, lower=-12, upper=12), @knob(ctx.ksd1, lower=-18, upper=18),
             @knob(ctx.ksf2, lower=-12, upper=12), @knob(ctx.ksd2, lower=-18, upper=18)]
     res = optimize!(; vary, targets=[tw.dq1 >= 0.5, tw.dq2 >= 0.5, da.reach >= 0.02],

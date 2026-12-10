@@ -46,7 +46,7 @@ end
 
 fodo = Beamline([qf, sf, d, b, d, qd, sd, d, b, d],
         species_ref=Species("electron"), pc_ref=18e9)
-tw = lazy_twiss(fodo)
+tw = lz_twiss(fodo)
 ```
 
 ```{code-cell} python
@@ -63,7 +63,7 @@ with sb.elements():
 
 fodo = sb.Beamline([qf, sf, d, b, d, qd, sd, d, b, d],
                    species_ref=sb.Species("electron"), pc_ref=18e9)
-tw = sb.lazy_twiss(fodo)
+tw = sb.lz_twiss(fodo)
 tw
 ```
 
@@ -214,7 +214,7 @@ its multi-objective NSGA-II, with the areas of a dynamic aperture at two δ as t
 :::
 
 ```julia
-lda = lazy_dynamic_aperture(fodo; n_turns=100, emit_1=1e-9, emit_2=1e-10, n_r=11, n_theta=5,
+lda = lz_dynamic_aperture(fodo; n_turns=100, emit_1=1e-9, emit_2=1e-10, n_r=11, n_theta=5,
                             max_sig_x=1000, max_sig_y=3000, deltas=[0.0, 0.01])
 prob2 = SciBmad.OptimizeProblem(vary     = [@knob(sf.Kn2, lower=0, upper=40),
                                             @knob(sd.Kn2, lower=-40, upper=0)],
@@ -233,7 +233,7 @@ from pymoo.algorithms.moo.nsga2 import NSGA2
 from pymoo.core.problem import Problem
 from pymoo.optimize import minimize as pymoo_minimize
 
-lda = sb.lazy_dynamic_aperture(fodo, n_turns=100, emit_1=1e-9, emit_2=1e-10, n_r=11, n_theta=5,
+lda = sb.lz_dynamic_aperture(fodo, n_turns=100, emit_1=1e-9, emit_2=1e-10, n_r=11, n_theta=5,
                                max_sig_x=1000, max_sig_y=3000, deltas=[0.0, 0.01])
 prob2 = sb.OptimizeProblem(vary=[sb.Knob(sf, "Kn2", lower=0, upper=40),
                                  sb.Knob(sd, "Kn2", lower=-40, upper=0)],

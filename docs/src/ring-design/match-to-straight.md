@@ -92,14 +92,14 @@ with sb.elements():
 mssf = [qff2, d1, db, d2, qdf2, d1, db, d2, qff3, d1, db, d2, qdf3, d1, db, d2]
 arc_to_ssf = [dispsupf; mssf]
 line_f = Beamline(arc_to_ssf, species_ref=electron, pc_ref=pc_ref)
-tw_f = lazy_twiss(line_f, a_initial=tw_af.a[end])
+tw_f = lz_twiss(line_f, a_initial=tw_af.a[end])
 ```
 
 ```{code-cell} python
 mssf = [qff2, d1, db, d2, qdf2, d1, db, d2, qff3, d1, db, d2, qdf3, d1, db, d2]
 arc_to_ssf = dispsupf + mssf
 line_f = sb.Beamline(arc_to_ssf, species_ref=electron, pc_ref=pc_ref)
-tw_f = sb.lazy_twiss(line_f, a_initial=tw_af.a[-1])
+tw_f = sb.lz_twiss(line_f, a_initial=tw_af.a[-1])
 tw_f
 ```
 

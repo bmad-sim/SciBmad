@@ -217,14 +217,14 @@ fig
    field `Kn0L` (a kick of `-Kn0L`).
 
 ```{code-cell} julia
-tw_orbit = lazy_twiss(ring)
+tw_orbit = lz_twiss(ring)
 res = optimize!(vary=[Knob(kicker, :Kn0L) for kicker in hkickers],
                 minimize=sum(abs2, tw_orbit.x[[bpm]]))
 res.converged, res.iterations
 ```
 
 ```{code-cell} python
-tw_orbit = sb.lazy_twiss(ring)
+tw_orbit = sb.lz_twiss(ring)
 res = sb.optimize(vary=[sb.Knob(kicker, "Kn0L") for kicker in hkickers],
                   minimize=sb.sum(sb.abs2, tw_orbit.x[[bpm]]))
 res.converged, res.iterations
@@ -279,7 +279,7 @@ for q in ring_err["Quadrupole::*"]
   end
   q.x_offset = dx
 end
-tw_err = lazy_twiss(ring_err)
+tw_err = lz_twiss(ring_err)
 maximum(abs, value(tw_err.x["bpm"])) # The largest BPM reading [m]
 ```
 
@@ -290,7 +290,7 @@ for q in ring_err["Quadrupole::*"]:
     while abs(dx) > 3e-5:
         dx = 1e-5*rng.standard_normal()
     q.x_offset = dx
-tw_err = sb.lazy_twiss(ring_err)
+tw_err = sb.lz_twiss(ring_err)
 np.max(np.abs(sb.value(tw_err.x["bpm"])))  # The largest BPM reading [m]
 ```
 

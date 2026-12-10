@@ -139,18 +139,18 @@ ring = sb.Beamline(sextant1 + sextant3 + sextant5 + sextant7 + sextant9 + sextan
 
 ```{code-cell} julia
 ss2 = ring[[qfss_2]]
-tw_ss2 = lazy_twiss(ring, start=ss2[1], stop=ss2[2])
-tw_2 = lazy_twiss(ring, start=ss2[1].beamline_index - length(arc_to_ssf_2), stop=ss2[1],
+tw_ss2 = lz_twiss(ring, start=ss2[1], stop=ss2[2])
+tw_2 = lz_twiss(ring, start=ss2[1].beamline_index - length(arc_to_ssf_2), stop=ss2[1],
                   a_initial=tw_af.a[end])
-tw_ring = lazy_twiss(ring)
+tw_ring = lz_twiss(ring)
 ```
 
 ```{code-cell} python
 ss2 = ring[[qfss_2]]
-tw_ss2 = sb.lazy_twiss(ring, start=ss2[0], stop=ss2[1])
-tw_2 = sb.lazy_twiss(ring, start=ss2[0].beamline_index - len(arc_to_ssf_2), stop=ss2[0],
+tw_ss2 = sb.lz_twiss(ring, start=ss2[0], stop=ss2[1])
+tw_2 = sb.lz_twiss(ring, start=ss2[0].beamline_index - len(arc_to_ssf_2), stop=ss2[0],
                      a_initial=tw_af.a[-1])
-tw_ring = sb.lazy_twiss(ring)
+tw_ring = sb.lz_twiss(ring)
 ```
 
    All three depend on the knobs, and {jl}`optimize!`{py}`sb.optimize` computes each of them once

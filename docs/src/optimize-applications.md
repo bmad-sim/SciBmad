@@ -59,7 +59,7 @@ ring = Beamline(elements; species_ref=Species("electron"), pc_ref=18e9);
 ring.context.kicks = zeros(ncell);
 ring.context.dk = zeros(ncell);
 
-twr = lazy_twiss(ring)
+twr = lz_twiss(ring)
 orbit = [twr.x[bpm] for bpm in bpms]
 maximum(abs, value(orbit)) # 5.8e-4 m at the BPMs
 ```
@@ -82,7 +82,7 @@ ring = sb.Beamline(elements, species_ref=sb.Species("electron"), pc_ref=18e9)
 ring.context.kicks = np.zeros(ncell)
 ring.context.dk = np.zeros(ncell)
 
-twr = sb.lazy_twiss(ring)
+twr = sb.lz_twiss(ring)
 orbit = [twr.x[bpm] for bpm in bpms]
 np.max(np.abs(sb.value(orbit)))  # 5.8e-4 m at the BPMs
 ```
@@ -125,7 +125,7 @@ sring = Beamline(selements; species_ref=Species("electron"), pc_ref=18e9);
 sring.context.kicks = zeros(ncell);
 sring.context.ks = 0.0;
 
-tws = lazy_twiss(sring)
+tws = lz_twiss(sring)
 sorbit = [tws.x[b] for b in sbpms]
 ```
 
@@ -146,7 +146,7 @@ sring = sb.Beamline(selements, species_ref=sb.Species("electron"), pc_ref=18e9)
 sring.context.kicks = np.zeros(ncell)
 sring.context.ks = 0.0
 
-tws = sb.lazy_twiss(sring)
+tws = sb.lz_twiss(sring)
 sorbit = [tws.x[b] for b in sbpms]
 sorbit
 ```
@@ -261,7 +261,7 @@ end
 
 fodo = Beamline([qf, sf, d, b, d, qd, sd, d, b, d],
         species_ref=Species("electron"), pc_ref=18e9)
-tw = lazy_twiss(fodo)
+tw = lz_twiss(fodo)
 optimize!(vary = [@knob(qf.Kn1), @knob(qd.Kn1)], targets = [tw.q1 == 0.25, tw.q2 == 0.25]);
 ```
 
@@ -279,7 +279,7 @@ with sb.elements():
 
 fodo = sb.Beamline([qf, sf, d, b, d, qd, sd, d, b, d],
                    species_ref=sb.Species("electron"), pc_ref=18e9)
-tw = sb.lazy_twiss(fodo)
+tw = sb.lz_twiss(fodo)
 sb.optimize(vary=[sb.Knob(qf, "Kn1"), sb.Knob(qd, "Kn1")], targets=[tw.q1 == 0.25, tw.q2 == 0.25]);
 ```
 
@@ -295,7 +295,7 @@ end
 line = Beamline([m1, dm, m2, dm, m3, dm, m4, dm],
         species_ref=Species("electron"), pc_ref=18e9)
 
-tl = lazy_twiss(line; a_initial=tw.a[end]) # starts with the periodic lattice functions of the cell
+tl = lz_twiss(line; a_initial=tw.a[end]) # starts with the periodic lattice functions of the cell
 
 res = optimize!(vary    = [@knob(m1.Kn1), @knob(m2.Kn1), @knob(m3.Kn1), @knob(m4.Kn1)],
                 targets = [tl.beta1[end] == 10, tl.beta2[end] == 10,
@@ -314,7 +314,7 @@ line = sb.Beamline([m1, dm, m2, dm, m3, dm, m4, dm],
                    species_ref=sb.Species("electron"), pc_ref=18e9)
 
 # starts with the periodic lattice functions of the cell:
-tl = sb.lazy_twiss(line, a_initial=tw.a[-1])
+tl = sb.lz_twiss(line, a_initial=tw.a[-1])
 
 res = sb.optimize(vary=[sb.Knob(m, "Kn1") for m in (m1, m2, m3, m4)],
                   targets=[tl.beta1[-1] == 10, tl.beta2[-1] == 10,
@@ -336,7 +336,7 @@ a waist with beta functions of 5 m:
 
 ```{code-cell} julia
 ini = Context(beta1=10.0, alpha1=0.0, beta2=10.0, alpha2=0.0)
-ti = lazy_twiss(line; initial=ini)
+ti = lz_twiss(line; initial=ini)
 res = optimize!(vary    = [@knob(ini.beta1), @knob(ini.alpha1),
                              @knob(ini.beta2), @knob(ini.alpha2)],
                 targets = [ti.beta1[end] == 5, ti.beta2[end] == 5,
@@ -345,7 +345,7 @@ res = optimize!(vary    = [@knob(ini.beta1), @knob(ini.alpha1),
 
 ```{code-cell} python
 ini = sb.Context(beta1=10.0, alpha1=0.0, beta2=10.0, alpha2=0.0)
-ti = sb.lazy_twiss(line, initial=ini)
+ti = sb.lz_twiss(line, initial=ini)
 res = sb.optimize(vary=[sb.Knob(ini, p) for p in ("beta1", "alpha1", "beta2", "alpha2")],
                   targets=[ti.beta1[-1] == 5, ti.beta2[-1] == 5,
                            ti.alpha1[-1] == 0, ti.alpha2[-1] == 0])

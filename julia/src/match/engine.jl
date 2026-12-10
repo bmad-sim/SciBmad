@@ -547,7 +547,7 @@ _run_group_batch(src, leaves, knobs, X) = nothing
     value(exprs::AbstractArray)
 
 The current value of the expression ([`LatticeExpr`](@ref)) `expr`, or of each expression of an
-array (complex for an `h` term). Each [`lazy_twiss`](@ref) used is computed with one `twiss`
+array (complex for an `h` term). Each [`lz_twiss`](@ref) used is computed with one `twiss`
 call, only at the locations and with the columns the expressions use.
 """
 value(e::Union{LatticeExpr,Real}) = _evaluate(Any[e], Knob[], false; complex_ok=true)[1][1]
@@ -567,7 +567,7 @@ in the `knobs` ([`Knob`](@ref)s, or `obj => :property` pairs): `jacobian[i, j]` 
 gradient are returned. With `x`, the knobs are first set to the values `x` (and stay there).
 
 The derivatives are computed by automatic differentiation: the knobs are made parameters of the
-truncated power series (GTPSA) of one `twiss` call per [`lazy_twiss`](@ref), with the truncation
+truncated power series (GTPSA) of one `twiss` call per [`lz_twiss`](@ref), with the truncation
 orders the expressions need, and the knobs are set back to their values afterwards.
 """
 function value_and_jacobian(e::Union{LatticeExpr,Real}, knobs)

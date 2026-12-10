@@ -76,7 +76,7 @@ end
 
 The covariance matrix adaptation evolution strategy (CMA-ES, N. Hansen, "The CMA Evolution
 Strategy: A Tutorial", arXiv:1604.00772) as a solver of [`optimize!`](@ref). It needs no
-derivatives, so it works with any expression (e.g. of a [`lazy_dynamic_aperture`](@ref)), and
+derivatives, so it works with any expression (e.g. of a [`lz_dynamic_aperture`](@ref)), and
 with many candidates at once: each generation, the candidates of all runs are computed with one
 `value(prob, X)` (see [`SciBmad.OptimizeProblem`](@ref)), e.g. tracked as one bunch.
 
@@ -126,7 +126,7 @@ stays an ordinary constraint.
   below 0.5: the cheaper level is then a poor guide; `NaN` if their values span less than 4
   `ftol`, too little to tell)
 - `ftol`: with `fidelity`, the change of each objective that counts as an improvement. Default is
-  the resolution of the quantity (for a quantity of a [`lazy_dynamic_aperture`](@ref), its
+  the resolution of the quantity (for a quantity of a [`lz_dynamic_aperture`](@ref), its
   negative, or a minimum or maximum of them: the step of its grid), otherwise it must be given
 - `restarts`: what a run does when it has converged or stagnates (N. Hansen, "Benchmarking a
   BI-Population CMA-ES on the BBOB-2009 Function Testbed", GECCO 2009: its step size has

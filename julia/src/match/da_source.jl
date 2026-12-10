@@ -1,7 +1,7 @@
-# The dynamic aperture as a source of expressions (lazy_dynamic_aperture)
+# The dynamic aperture as a source of expressions (lz_dynamic_aperture)
 
 """
-    lazy_dynamic_aperture(ring::Beamline; kwargs...)
+    lz_dynamic_aperture(ring::Beamline; kwargs...)
 
 The quantities of `dynamic_aperture(ring; kwargs...)` (a [`DynamicAperture`](@ref)) as expressions,
 computed only when they are needed (by [`value`](@ref) or an optimization). `kwargs` are those of
@@ -21,17 +21,19 @@ aperture has no derivatives:
 `SciBmad.value_and_jacobian`, `deriv` and the solvers [`GN`](@ref) and [`LM`](@ref) cannot use
 these expressions.
 """
-function lazy_dynamic_aperture(bl::Beamline; kwargs...)
+function lz_dynamic_aperture(bl::Beamline; kwargs...)
   for k in (:output_file, :verbose)
-    haskey(kwargs, k) && error("lazy_dynamic_aperture does not take `$k`")
+    haskey(kwargs, k) && error("lz_dynamic_aperture does not take `$k`")
   end
   for k in (:n_r, :n_theta, :deltas, :max_sig_x, :max_sig_y, :emit_1, :emit_2, :n_turns)
-    haskey(kwargs, k) || error("lazy_dynamic_aperture needs `$k` (as dynamic_aperture)")
+    haskey(kwargs, k) || error("lz_dynamic_aperture needs `$k` (as dynamic_aperture)")
   end
   return DAExpr(bl, Dict{Symbol,Any}(kwargs))
 end
 
-# The result of lazy_dynamic_aperture
+lazy_dynamic_aperture(bl::Beamline; kwargs...) =  lz_dynamic_aperture(bl; kwargs...)
+
+# The result of lz_dynamic_aperture
 struct DAExpr
   bl::Beamline
   kwargs::Dict{Symbol,Any}

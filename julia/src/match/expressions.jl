@@ -4,7 +4,7 @@
 """
     LatticeExpr
 
-An expression of lattice quantities: a quantity of a [`lazy_twiss`](@ref) (`tw.beta1[ele]`), a
+An expression of lattice quantities: a quantity of a [`lz_twiss`](@ref) (`tw.beta1[ele]`), a
 [`Knob`](@ref), or arithmetic and functions of them (`tw.beta1[ele]^2 - 5*mean(tw.alpha1[ele, :])`).
 It is computed by [`value`](@ref), [`SciBmad.value_and_jacobian`](@ref) or [`optimize!`](@ref).
 """
@@ -161,7 +161,7 @@ struct _Getter <: LatticeExpr
 end
 
 """
-    lazy_twiss(bl::Beamline; kwargs...)
+    lz_twiss(bl::Beamline; kwargs...)
 
 The quantities of `twiss(bl; kwargs...)` as expressions ([`SciBmad.LatticeExpr`](@ref)), computed
 only when they are needed (by [`value`](@ref), [`SciBmad.value_and_jacobian`](@ref) or
@@ -170,10 +170,10 @@ only when they are needed (by [`value`](@ref), [`SciBmad.value_and_jacobian`](@r
 `base_cols`, `as_taylor_series` and `GTPSA_descriptor`, which are set from the expressions. The
 truncation orders are chosen from the quantities used; `order` can be given to use a higher one.
 
-`a_initial` may be the `a` of another lazy twiss, e.g. `lazy_twiss(line; a_initial=tw.a[end])`,
+`a_initial` may be the `a` of another lazy twiss, e.g. `lz_twiss(line; a_initial=tw.a[end])`,
 to continue the lattice functions of another beamline. `initial` may be a `Context`, whose variables
 can then be knobs, e.g. to match the Twiss parameters at the start of a line:
-`ini = Context(beta1=10.0, beta2=10.0)`, `lazy_twiss(line; initial=ini)`, `@knob(ini.beta1)`.
+`ini = Context(beta1=10.0, beta2=10.0)`, `lz_twiss(line; initial=ini)`, `@knob(ini.beta1)`.
 
 ## Quantities
 - Summary values: `tw.q1`, `tw.q2`, `tw.q3`, `tw.etac`, `tw.alphac`, `tw.qspin`, `tw.damp1`, ...
@@ -201,14 +201,16 @@ The same as for the columns of the result of `twiss` (see [`TwissColumn`](@ref))
 Vectors are elementwise: `tw.beta1["q*"]^2`, `tw.beta1["q*"] <= 30` (one target per element),
 with `sum`, `mean`, `maximum`, `minimum` and `norm`.
 """
-function lazy_twiss(bl::Beamline; order::Integer=0, chrom::Integer=0, kwargs...)
+function lz_twiss(bl::Beamline; order::Integer=0, chrom::Integer=0, kwargs...)
   for k in (:at, :cols, :base_cols, :as_taylor_series, :GTPSA_descriptor)
-    haskey(kwargs, k) && error("lazy_twiss sets `$k` itself from the expressions used")
+    haskey(kwargs, k) && error("lz_twiss sets `$k` itself from the expressions used")
   end
   return TwissExpr(bl, Dict{Symbol,Any}(kwargs), max(order, chrom))
 end
 
-# The result of lazy_twiss
+lazy_twiss(bl::Beamline; order::Integer=0, chrom::Integer=0, kwargs...) = lz_twiss(bl; order, chrom, kwargs...)
+
+# The result of lz_twiss
 struct TwissExpr
   bl::Beamline
   kwargs::Dict{Symbol,Any}
@@ -340,7 +342,7 @@ Base.lastindex(c::_TwissExprColumn, d...) = _part(c)[2]
     ExprVector
 
 A vector of [`LatticeExpr`](@ref)s with elementwise arithmetic and comparisons, as returned by a
-[`lazy_twiss`](@ref) column indexed with several locations.
+[`lz_twiss`](@ref) column indexed with several locations.
 """
 struct ExprVector <: AbstractVector{LatticeExpr}
   v::Vector{LatticeExpr}
