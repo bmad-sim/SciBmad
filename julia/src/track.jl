@@ -760,10 +760,10 @@ Base.unsafe_convert(::Type{Ptr{T}}, a::_PtrArray{T}) where {T} = a.ptr
 # A SIMD lane of particles (the first index) at once
 @inline Base.getindex(a::_PtrArray{T}, i::BeamTracking.SIMD.VecRange{M}, I::Int...) where {T,M} =
   BeamTracking.SIMD.vload(BeamTracking.SIMD.Vec{M,T},
-                          a.ptr + (LinearIndices(a)[i.i, I...] - 1)*sizeof(T))
+                          a.ptr + (Base._sub2ind(size(a), i.i, I...) - 1)*sizeof(T))
 @inline function Base.setindex!(a::_PtrArray{T}, x::BeamTracking.SIMD.Vec{M,T},
                                 i::BeamTracking.SIMD.VecRange{M}, I::Int...) where {T,M}
-  BeamTracking.SIMD.vstore(x, a.ptr + (LinearIndices(a)[i.i, I...] - 1)*sizeof(T))
+  BeamTracking.SIMD.vstore(x, a.ptr + (Base._sub2ind(size(a), i.i, I...) - 1)*sizeof(T))
   return a
 end
 
