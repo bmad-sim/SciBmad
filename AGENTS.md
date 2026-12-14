@@ -129,6 +129,11 @@ plainly what was not verified and what could be wrong. Never present unverified 
   NonlinearNormalForm, TPSAInterface) and add BenchmarkTools, Profile, Test, DelimitedFiles (for 
   BeamTracking's own tests, its test dependencies: see `BeamTracking/AGENTS.md`). One environment 
   per Julia version.
+- **Work in a `git worktree`** (outside the repositories) of the branch the work lands on (the
+  open PR branch, or the release branch), with its own scratch environment developing it; for
+  local commits, a new local branch (the PR branch may be checked out elsewhere). The clones in
+  `~/.julia/dev` are shared with other sessions and may be on other branches or hold their
+  uncommitted work: don't change their branches or files.
 - **Precompilation of SciBmad's workload is off in scratch environments** (it takes very long): 
   put `[SciBmad]` / `precompile_workload = false` in the environment's `LocalPreferences.toml`, and 
   run Pkg operations with `JULIA_PKG_PRECOMPILE_AUTO=0`. The dependencies keep their caches; 
@@ -266,6 +271,9 @@ the cost of a subagent is (its start context + its output) x (its tool calls). K
   instructions (Claude Code's Explore).
 - Workers keep their context small (logs to files, `tail`/`grep`, several steps per call) and
   return structured results; the lead keeps the record (handoff file, topic file).
+- Never message a running agent of a workflow (Claude Code's `SendMessage`): it starts a second
+  copy that edits the same files. Message an agent only after it has stopped; unfinished agents
+  of a workflow that were never messaged restart from their saved state when it is resumed.
 
 ## Topic files (`agents/`)
 

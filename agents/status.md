@@ -47,6 +47,21 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   lowered either, so the defaults are `0.0`), and Metal cannot compile Float64. Equal to the old
   code for Float64 (bitwise over 10^6 phases and through the ESR's trombones), SIMD `Vec`s, TPS,
   `Dual`s; `2*(pi*p)` fails for a SIMD `Vec` (no `Irrational * Vec`). A test is still missing.
+- `track`'s turn loop (Dec 14 2026) is one prepared `track!(b, chains; n_turns, before_turn)`
+  call (two when `step_start > 0`: the first turn from `first_chain` by itself), so the threads of
+  `use_cpu_multithreading` are started once per call (BeamTracking's `agents/kernels.md`, "Kernel
+  chains and prepared tracking": chunks of particles, each through all turns on one thread; with
+  IBS each launch threaded as before; on GPUs and through KernelAbstractions nothing changes).
+  `before_turn` saves the rows of its chunk at the turn's start location and sets `slot`, the
+  saved turn's slot, now one entry per particle (chunks are in different turns); the callback
+  reads `slot[_first_particle(i)]` (a chunk is a multiple of the SIMD lanes); the reference time
+  and beta_gamma are written with the first particle. `dynamic_aperture` tracks through `track`.
+  Bitwise against the previous `track`, serial and threaded (-t 4) against serial: 20 cases (ESR
+  and FODO, Float32, spin, `step_start`, `save_every`, `at`, a `BatchParam` reference). Speedups
+  (prototype of the BeamTracking design, ESR Float64, Apple M4, per turn, serial / threads per
+  launch / chunks): 100 particles 7.41 / 28.5 / 2.85 ms, 10^4 699 / 147 / 73 ms; `track` itself:
+  to be measured. The docstrings of `use_cpu_multithreading` (`track`, `TrackConfig`) still
+  describe per-launch threading.
 
 ### Contexts (Beamlines 0.13, Nov 2026)
 
