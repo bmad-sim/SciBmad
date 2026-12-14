@@ -117,8 +117,7 @@ plainly what was not verified and what could be wrong. Never present unverified 
 - **PR descriptions** (when asked): a Markdown file outside the repository covering everything on the 
   branch relative to `main` (`git log main..HEAD` plus uncommitted changes), with the sections Summary, 
   Breaking/Behavior changes (each quantified), Fixes, Internal changes, Tests, Verification, Open. 
-  Only claim test runs that have finished. The current release texts (PR descriptions, release notes,
-  Slack message for SciBmad, BeamTracking and Beamlines) are in `~/scibmad-release/`.
+  Only claim test runs that have finished.
 
 ### Environment
 
@@ -152,10 +151,11 @@ plainly what was not verified and what could be wrong. Never present unverified 
 - Julia versions (`juliaup`): `+lts` (1.10, aarch64), `+release` (1.13), `+1.10.13~x64` (x86-64 
   under Rosetta, for x86 `code_native`; no substitute for x86 CI). CI of SciBmad and BeamTracking 
   runs `lts` and `1`; check both when allocations, inference or timings matter.
-- Bmad/Tao for comparisons: `~/miniconda3/envs/condamatt/bin/tao -lat <file.bmad> -noplot 
-  -command "show universe; quit"` (tunes, chromaticities, `Alpha_p` momentum compaction, `Eta_p` 
-  slip factor, ...); `show lat -pipe ...` for tables (see the header of `test/runtests.jl`). Write 
-  the Bmad lattice to match the SciBmad one exactly (Bmad `k1` is `Kn1`).
+- Bmad/Tao for comparisons: `tao` from the Bmad distribution (e.g. its conda package),
+  `tao -lat <file.bmad> -noplot -command "show universe; quit"` (tunes, chromaticities, `Alpha_p`
+  momentum compaction, `Eta_p` slip factor, ...); `show lat -pipe ...` for tables (see the
+  header of `test/runtests.jl`). Write the Bmad lattice to match the SciBmad one exactly (Bmad
+  `k1` is `Kn1`).
 - One SciBmad testset alone: copy the `@testset` block from `test/runtests.jl` into a script 
   starting with `using SciBmad, GTPSA, Test` and run it (the full file takes minutes). For a 
   negative control, run the same script with the fix stashed (`git stash push -- <files>`, then 
@@ -282,7 +282,7 @@ the cost of a subagent is (its start context + its output) x (its tool calls). K
 |---|---|
 | `agents/twiss.md` | `twiss` (phases, orders, fixed point, `initial`, `r`/`m` columns, table), columns and their physics, NonlinearNormalForm |
 | `agents/matching.md` | `src/match/`: `optimize!`, lazy sources, GN/LM/CMAES, knobs, the engine, tolerances |
-| `agents/status.md` | tracking, `track`, closed orbit, dynamic aperture, contexts, trombones, precompile workload, measured performance and history, other codes, open items |
+| `agents/status.md` | tracking, `track`, closed orbit, dynamic aperture, contexts, trombones, precompile workload, measured performance and history, open items |
 | `agents/performance.md` | refactors meant to cost nothing, compile cost, package image size |
 | `agents/docs.md` | documentation pages, docstrings, notebooks, the Julia and Python versions of the pages |
 | `agents/python.md` | PySciBmad (`python/`) |

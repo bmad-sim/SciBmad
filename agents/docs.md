@@ -150,7 +150,7 @@ of the above to the whole page, not only to the paragraph mentioned.
 - Pages with code cells have the jupytext front matter and the `remove-cell` setup cell (see
   `twiss.md`).
 - Check links, labels and MyST syntax with Sphinx alone, without executing code and without
-  touching `docs/Project.toml` or `~/Library/Jupyter` (which `docs/build.py` changes): a venv in
+  touching `docs/Project.toml` or the user's kernelspecs (which `docs/build.py` changes): a venv in
   the scratch directory with `docs/requirements.txt`, an `rsync` copy of the repository, and
   `sphinx-build -b html -D nb_execution_mode=off -q . <out>` in its `docs/src`. Only the
   `{docstring}` lookups warn then (they need the docs' Julia environment). For the full build

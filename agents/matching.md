@@ -10,8 +10,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
 - **Redesign settled with the maintainer (Dec 2 2026):** `optimize!` replaces `match!`
   (removed), `minimize` holds objectives (the old least squares is `minimize=sum(abs2, exprs)`),
   solver types `GN()`/`LM()` (later `CMAES()`), lazy sources `lz_twiss`/`lz_dynamic_aperture`
-  indexed like the real results (phase B). Plan, phases and verification:
-  `~/scibmad-handoff-optimize.md`. **Phase A (the API) is done** (Dec 2 2026, branch
+  indexed like the real results (phase B). **Phase A (the API) is done** (Dec 2 2026, branch
   `da-optimize`); bullets below that say `match!`, `MatchProblem` or `solver=:gauss_newton`
   describe the same solvers, now `optimize!` with `GN()`/`LM()` and `OptimizeProblem`.
 - **Phase B (sources, Dec 2 2026, branch `optimize-sources` from `da-optimize`):**
@@ -27,7 +26,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     is not exported. In prose: "a lazy twiss".
   - `dynamic_aperture` returns a `DynamicAperture` (`x`, `y`, `r`, `area`, `reach`,
     `resolution`, `lost[k, θ, δ]`, `orbit_lost`, `grid_x`/`grid_y`, `thetas`, `deltas`,
-    `min_area`), with the definitions of the ESR's `da-pareto.jl`: r = min(√((x/max_sig_x)² +
+    `min_area`), with the definitions of the ESR DA optimization: r = min(√((x/max_sig_x)² +
     (y/max_sig_y)²), 1), area = mean of r² over the angles, reach = the δ where area first falls
     below `min_area`, interpolated (default `min_area = resolution = 1/((n_r - 1) n_theta)`,
     maintainer). `batch_dynamic_aperture` returns a `Vector{DynamicAperture}` sharing one grid
@@ -45,20 +44,20 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     ring as called, change in one place when `batch_twiss` exists). Measured: the 34 ESR DA knobs
     change β1, β2, η at the start by ~2e-12 relative over their ranges (round-off: zero orbit there,
     and trombones keep the lattice functions outside themselves).
-  - Verified against the ESR archive (`da-cmaes-state.jld2`, Metal Float32): `da-pareto.jl`'s F
+  - Verified against the archive of an ESR CMAES run (Metal Float32): its F
     and G written as expressions of two lazy dynamic apertures (rings sharing one Context),
     `value(prob, X)` bitwise equal in all 7 columns for generation 40 (300 turns) and 160 (100
     turns), 96 candidates each. The ESR scripts use the 0.8 API (`TwissExpr`, `match!`): the
     check script shims them.
 - **Phase C (population solvers, Dec 2 2026, branch `optimize-population` from
-  `optimize-sources`; check scripts in `~/scibmad-benchmarks/optimize/cmaes/`):**
+  `optimize-sources`):**
   - Periodic knobs: `Knob(...; periodic=true)` (finite `lower < upper`). `setknobs!` wraps into
     [lower, upper) (a value inside is left as is: `lower + mod(x - lower, w)` changes 0.1 in the
     last bit; `mod(-1e-17, 1.0) == 1.0`, so a result equal to `upper` becomes `lower`). GN and
     LM see no bounds for them (`_solver_bounds`) and report the wrapped value; GN predicts with
     the unwrapped step. `_evaluate_batch` wraps `X` before batched sources. 188 matches bitwise.
   - `src/match/cmaes.jl`. Core `_CMARun`, `_cma_ask`, `_cma_tell!`: the arithmetic of
-    `da-tools.jl`'s `cmaes`, bitwise (every generation, also continued); the key type is
+    the ESR prototype's `cmaes`, bitwise (every generation, also continued); the key type is
     generic. Solver `CMAES(; lambda, sigma=0.3, repeats, weights, reference, rng, archive,
     restarts=:ipop, repair=true, fidelity, ftol)`: knobs scaled to [0, 1] (finite bounds
     required), one `value(prob, X)` per generation and fidelity level. Key per candidate
@@ -94,14 +93,14 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     its negative, min/max) and its generation's median candidate is feasible. The candidates of
     that generation are computed at the new level (start its best; Spearman correlation in
     `res.state.switches`, warning below 0.5; since phase D from earlier candidates, see there).
-    Replay of the ESR archive (`esr_replay.jl`): the
+    Replay of the ESR archive: the
     rule never moves up within the 160 cheap generations (best still improving 0.08-0.17 per
     window; no feasible median), a flat best alone would have moved run 1 at generation 117 on
     its plateau with 0-1 of 48 feasible (the lesson: the scheduled switch at 160 made run 1
     infeasible again); Hansen's stagnation never fires (a fixed patience of 30 would have).
   - Metal: CMAES on a lazy DA with `backend=MetalBackend()`, Float32 (test ring, fidelity
     levels, 2 runs): the archive is bitwise `value(prob, X)` on Metal, the areas equal the CPU
-    Float64 ones for the candidates checked (`~/scibmad-benchmarks/optimize/cmaes/metal.jl`).
+    Float64 ones for the candidates checked.
   - Precompile workload (measured Dec 2 2026, Julia 1.10, M4, one build each): the current
     workload 124 s, 14.5 GB peak, 668.9 MB; with a CMAES call added (2 generations, λ = 4, the
     workload FODO, a linear knob target and a tune constraint) 127 s, 14.5 GB, 676.7 MB. First
@@ -163,11 +162,9 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     (`step`: GN/LM only), `Target` (`weight`), `OptimizeResult` (`converged`). NSGA-II
     (Metaheuristics) with `value(prob, X)`: N candidates first, then 2N per generation; with
     the default `f_calls_limit` it stopped after 9 of 15 iterations.
-  - ESR on the API: `cpu-errors/da-optimize.jl` (the target example of the handoff; `esr-main.jl`
-    moved to `lz_twiss`/`optimize!`, the other ESR scripts are still 0.8). Its problem
-    reproduces F and G of `da-cmaes-state.jld2` bitwise (96 candidates of generation 40 at 300
-    turns and of generation 160 at 100 turns, Metal Float32; 611 s and 201 s;
-    `~/scibmad-benchmarks/optimize/esr/api_archive.jl`). A real run not started.
+  - ESR on the API: an ESR DA optimization written with `lz_twiss`/`optimize!` reproduces F and G
+    of an earlier CMAES run's saved state bitwise (96 candidates of generation 40 at 300 turns and
+    of generation 160 at 100 turns, Metal Float32; 611 s and 201 s). A real run not started.
   - Trap: `lazy(() -> sf1.Kn2)` with `sf1` from `@elements` reads the element as defined, which
     is in no Beamline: its `DefExpr` is evaluated in `DEFAULT_CONTEXT` ("Variable kf is not
     defined"), every candidate fails (Inf). Read the placement, `cells[sf1].Kn2`.
@@ -202,7 +199,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   `_least_squares` before any knob is set. `OptimizeResult.values` holds the target values, then
   the objective (c times the sum of the squared terms from the last evaluation). Verified: 188
   benchmark results (33 problems × GN/LM × reuse on/off, 8 sequences of 5 steps, the docs'
-  orbit loop, 3 continuations; scripts in `~/scibmad-benchmarks/optimize/`) bitwise equal to `match!`
+  orbit loop, 3 continuations) bitwise equal to `match!`
   with `minimize=sum(abs2, old)`; the tutorial chain to chapter 14 bitwise (14,308 element
   strengths and context variables); negative controls on the testset (no √c: 10 fail; c ≤ 0
   accepted: 4; g without tol: 2; objective without c: 1). The docs' comments `3e-15` and `8e-13`
@@ -402,10 +399,10 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     sextupole families +25 … −113) scatters by 1.9e-13 rms (dq2 5.5e-14) per ulp of a
     sextupole strength, detrended (AD has no truncation error; this is rounding). Relative to
     the goal is the wrong scale for `a == b` (goal 0).
-  - Other codes (read from source): MAD-NG 1.1.15 (`madl_match.mad`) absolute 1e-8 per
-    constraint times its weight, stops when all are met; Xsuite (xtrack 0.118.0) absolute
-    1e-9, stops when met; Tao has no per-datum tolerance (`lm` runs `n_opti_cycles = 20`, stops
-    at damping > 1e10; `merit_stop_value`, `dmerit_stop_value` default 0 = off).
+  - Other codes (read from source): one uses an absolute 1e-8 per constraint times its weight,
+    another an absolute 1e-9; both stop when all are met; Tao has no per-datum tolerance (`lm`
+    runs `n_opti_cycles = 20`, stops at damping > 1e10; `merit_stop_value`, `dmerit_stop_value`
+    default 0 = off).
   - Ring design chapters 6 and 7 match parts of the ring (`lz_twiss(ring, start, stop)`)
     instead of separate beamlines: IPF `start=qef1, stop=ip6`, IPR from `ip6` to the first
     element after the IR; tune cell between the first two placements of `qfss_2`. Bitwise
@@ -419,7 +416,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   `value_and_jacobian` is wrong when |q1 - q2| is tiny: 4353 at 4.5e-13, 3.2e11 at 4.4e-15,
   ±4.5e16 (or exactly 0 with the drifts merged) at ~1e-16, against -3.4005 from central
   differences of plain `twiss` (smooth; right to 1e-8 at |q1 - q2| = 4.5e-9). The error grows
-  about as |q1 - q2|^-4. Reproduced standalone (scratch `degen5.jl`). Not in another FODO cell
+  about as |q1 - q2|^-4. Reproduced standalone. Not in another FODO cell
   (2 m drifts) with exactly equal tunes, 0.25 or 0.2: derivatives right to all digits, so it
   depends on round-off. **Root cause:** MatrixKick tracks a quadrupole with Kn1 < 0 as a
   focusing one rotated by `tilt1 = atan2(Ks1, Kn1)/2` = π/2 (`matrixkick_bl.jl`, `k1 =

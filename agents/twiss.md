@@ -114,7 +114,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
    Twiss parameters"; the bitwise suite is unchanged (the `v0`/`delta0` defaults moved into the
    body).
    **Transfer matrix columns `r11` … `r66` (Nov 2026):** r_ik = ∂z_i/∂z_k from the start of the
-   table (Xsuite's `r_ij` convention, checked in its source). Only when asked for, the push loop
+   table. Only when asked for, the push loop
    stores per row `a_j ∘ inv(ã_1)` (`TwissInternal.transfer`), with `a` before `factorise`
    canonises it (the canonised `fac[j].a` include the rotation by the phase advance) and `ã_1` the
    first row's `a` without its parameter-dependent translation (a pure translation: a coasting
