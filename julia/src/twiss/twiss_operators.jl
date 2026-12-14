@@ -131,9 +131,9 @@ function _Bk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     end
     a1_matk1 = view(a1_mat, :, (2*k-1))
     a1_matk2 = view(a1_mat, :, (2*k))
-    a1i_matk1 = view(a1i_mat, :, (2*k-1))
-    a1i_matk2 = view(a1i_mat, :, (2*k))
-    Bk = a1_matk1*transpose(a1i_matk2) - a1_matk2*transpose(a1i_matk1)
+    a1i_matk1 = view(a1i_mat, (2*k-1), :)
+    a1i_matk2 = view(a1i_mat, (2*k), :)
+    Bk = a1_matk1*transpose(a1i_matk2) - a1_matk2*transpose(a1i_matk1) # a1 jp_k a1^-1
     cache.matrix[sym] = Bk
     return Bk
   else
@@ -214,8 +214,8 @@ function _Ek(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     end
     tmp1 = cache.persistent_map[:tmp1]
     NNF.clear!(tmp1)
-    if !haskey(cache.persistent_matrix, nj_mat)
-      cache.persistent_matrix[:nj] = -NNF.j_mat(tmp1s)
+    if !haskey(cache.persistent_matrix, :nj)
+      cache.persistent_matrix[:nj] = -NNF.j_mat(tmp1)
     end
     nj_mat = cache.persistent_matrix[:nj]
     NNF.setray!(tmp1.v, v_matrix=nj_mat)
