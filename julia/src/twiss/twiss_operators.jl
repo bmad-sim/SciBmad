@@ -22,7 +22,7 @@ throwunreachable() = error("Unreachable error hit, please submit a minimal worki
 # if map, then parameter dependence
 # The H matrices are the first things that are computed. I assume it is safe 
 # for other LFs to derive this information given which cache the H's appear in
-@inline function _Hk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _Hk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :H1
   elseif k == 2
@@ -93,7 +93,7 @@ end
 @inline _H2(j, twi, cache, ::Val{as_tps}) where {as_tps} = _Hk(j, twi, cache, Val{as_tps}(), 2)
 @inline _H3(j, twi, cache, ::Val{as_tps}) where {as_tps} = _Hk(j, twi, cache, Val{as_tps}(), 3)
 
-@inline function _Bk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _Bk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :B1
   elseif k == 2
@@ -169,7 +169,7 @@ end
 @inline _B2(j, twi, cache, ::Val{as_tps}) where {as_tps} = _Bk(j, twi, cache, Val{as_tps}(), 2)
 @inline _B3(j, twi, cache, ::Val{as_tps}) where {as_tps} = _Bk(j, twi, cache, Val{as_tps}(), 3)
 
-@inline function _Ek(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _Ek(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :E1
     osym = :B1
@@ -231,7 +231,7 @@ end
 @inline _E3(j, twi, cache, ::Val{as_tps}) where {as_tps} = _Ek(j, twi, cache, Val{as_tps}(), 3)
 
 
-@inline function _gammac(j, twi, cache, ::Val{as_tps}) where {as_tps}
+function _gammac(j, twi, cache, ::Val{as_tps}) where {as_tps}
   if haskey(cache.float, :gammac)
     return cache.float[:gammac]
   elseif haskey(cache.tps, :gammac)
@@ -255,7 +255,7 @@ end
   end
 end
 
-@inline function _ckl(j, twi, cache, ::Val{as_tps}, kl) where {as_tps}
+function _ckl(j, twi, cache, ::Val{as_tps}, kl) where {as_tps}
   if kl == 11
     sym = :c11
   elseif kl == 12
@@ -319,7 +319,7 @@ end
 # coasting beam (at fixed coordinates at the start): r_i6 = η_i - Σ_k r_ik η0_k, with η and η0
 # the derivatives in δ of the fixed point at the row and at the start
 const _R_SYMS = [Symbol("r", i, k) for i in 1:6, k in 1:6]
-@inline function _rik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
+function _rik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
   sym = _R_SYMS[i, k]
   if haskey(cache.matrix, :rmat)
     return cache.matrix[:rmat][i, k]
@@ -358,7 +358,7 @@ end
 # δ, m_i6 = η_i - Σ_k m_ik η_k with η the derivative in δ of the fixed point at the row (plus that
 # of the slip per turn in z)
 const _M_SYMS = [Symbol("m", i, k) for i in 1:6, k in 1:6]
-@inline function _mik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
+function _mik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
   isnothing(twi.r_and_tunes) && error("The one-turn matrix (m columns) needs a periodic table: ",
                                       "without `a_initial`")
   sym = _M_SYMS[i, k]
@@ -419,7 +419,7 @@ function _linear_coefficient(t, k, nv)
   return out
 end
 
-@inline function _Vi(j, twi, cache, ::Val{as_tps}) where {as_tps}
+function _Vi(j, twi, cache, ::Val{as_tps}) where {as_tps}
   if haskey(cache.matrix, :Vi)
     return cache.matrix[:Vi]
   elseif haskey(cache.map, :Vi)
@@ -491,7 +491,7 @@ end
   end
 end
 
-@inline function _N(j, twi, cache, ::Val{as_tps}) where {as_tps}
+function _N(j, twi, cache, ::Val{as_tps}) where {as_tps}
   if haskey(cache.matrix, :N)
     return cache.matrix[:N]
   elseif haskey(cache.map, :N)
@@ -536,7 +536,7 @@ end
   end
 end
 
-@inline function _betak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) where {as_tps} 
+function _betak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :beta1
   elseif k == 2
@@ -573,7 +573,7 @@ end
 @inline _beta1(j, twi, cache, ::Val{as_tps}) where {as_tps} = _betak(j, twi, cache, Val{as_tps}(), 1)
 @inline _beta2(j, twi, cache, ::Val{as_tps}) where {as_tps} = _betak(j, twi, cache, Val{as_tps}(), 2)
 
-@inline function _alphak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) where {as_tps}
+function _alphak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :alpha1
   elseif k == 2
@@ -612,7 +612,7 @@ end
 
 # orbit, like the H matrix, also is a "fundamental" quantity where what is stored 
 # in the cache defines certain features (delta-dependent/parameter dependent)
-@inline function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :x
   elseif k == 2
@@ -664,6 +664,8 @@ end
 @inline _pz(j, twi, cache, ::Val{as_tps}) where {as_tps}  = _orbit(j, twi, cache, Val{as_tps}(), 6)
 
 
+# Inlined, unlike the other per-mode functions: it reads the field of twi named by k, whose type
+# is concrete only where k is a constant (as _dampdec)
 @inline function _phi(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :phi1
@@ -730,7 +732,7 @@ end
 @inline _dampdec2(j, twi, cache, ::Val{as_tps}) where {as_tps} = _dampdec(j, twi, cache, Val{as_tps}(), 2)
 @inline _dampdec3(j, twi, cache, ::Val{as_tps}) where {as_tps} = _dampdec(j, twi, cache, Val{as_tps}(), 3)
 
-@inline function _z_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
+function _z_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   # Need to include parameter/delta dependence in Lorentz beta...
   if !haskey(cache.float, :pz) && !haskey(cache.tps, :pz)
     _pz(j, twi, cache, Val{true}()) # Force (potentially TPSA) calculation of z
@@ -770,7 +772,7 @@ end
 # For a coasting beam phi3 is either the whole change as a Taylor series in δ, then so is pz (the
 # cached pz column is only the value of δ), or the change per δ, then pz is its value on the orbit
 # (with parameters, the cached pz column is a Taylor series that also contains δ)
-@inline function _slip_rel_p(j, twi, cache, phi3)
+function _slip_rel_p(j, twi, cache, phi3)
   if iscoasting(twi) && TI.is_tps_type(typeof(phi3)) isa TI.IsTPSType
     return 1 + twi.delta0 + twi.a0[j].v[6]
   end
@@ -791,7 +793,7 @@ end
 # Returns the velocity part over L0: β(δ)/β0 - 1 if _z_slip is the whole change (coasting, Taylor
 # series in δ), else its derivative in δ (_z_slip is then the change per δ), 1/γ0² on the 
 # reference orbit
-@inline function _velocity_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
+function _velocity_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   tilde_m = 1/twi.beta_gamma_ref[j]
   beta_0 = 1/sqrt(1 + tilde_m*tilde_m)
   phi3 = _phi(j, twi, cache, Val{as_tps}(), 3)
@@ -803,7 +805,7 @@ end
   end
 end
 
-@inline function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
+function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   # convert z (bmad) to tau (mad)
   # Need to include parameter/delta dependence in Lorentz beta...
   beta_gamma_ref = twi.beta_gamma_ref[j]
@@ -834,7 +836,7 @@ end
   end
 end
 
-@inline function _linear_dispersion(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _linear_dispersion(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :dx
     osym = :x
@@ -888,7 +890,7 @@ end
 @inline _dy( j, twi, cache, ::Val{as_tps}) where {as_tps} = _linear_dispersion(j, twi, cache, Val{as_tps}(), 3)
 @inline _dpy(j, twi, cache, ::Val{as_tps}) where {as_tps} = _linear_dispersion(j, twi, cache, Val{as_tps}(), 4)
 
-@inline function _zeta(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _zeta(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :zx
   elseif k == 2
@@ -932,7 +934,7 @@ end
 @inline _zy( j, twi, cache, ::Val{as_tps}) where {as_tps} = _zeta(j, twi, cache, Val{as_tps}(), 3)
 @inline _zpy(j, twi, cache, ::Val{as_tps}) where {as_tps} = _zeta(j, twi, cache, Val{as_tps}(), 4)
 
-@inline function _nk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _nk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     sym = :nx
   elseif k == 2
@@ -971,7 +973,7 @@ end
   return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
 end
 
-@inline function _n0k(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _n0k(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     osym = :nx
   elseif k == 2
@@ -1011,7 +1013,7 @@ end
 @inline _ny(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 2)
 @inline _nz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 3)
 
-@inline function _wk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _wk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     bet = _beta1
     al = _alpha1
@@ -1035,7 +1037,7 @@ end
   end
 end
 
-@inline function _wka(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _wka(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     bet = _beta1
     al = _alpha1
@@ -1057,7 +1059,7 @@ end
   end
 end
 
-@inline function _wkb(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
+function _wkb(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     bet = _beta1
   elseif k == 2
@@ -1082,7 +1084,7 @@ end
 @inline _w1b(j, twi, cache, ::Val{as_tps}) where {as_tps} = _wkb(j, twi, cache, Val{as_tps}(), 1)
 @inline _w2b(j, twi, cache, ::Val{as_tps}) where {as_tps} = _wkb(j, twi, cache, Val{as_tps}(), 2)
 
-@inline function _make_ri_lin!(twi, cache)
+function _make_ri_lin!(twi, cache)
   nhv = nhvars(twi)
   nv = nvars(twi)
   nn = ndiffs(twi)
@@ -1141,7 +1143,7 @@ end
   return ri_lin
 end
 
-@inline function _make_h!(j, twi, cache)
+function _make_h!(j, twi, cache)
   # exphc = ri_lin ∘ a1i_lin ∘ a1 ∘ a2 ∘ r ∘ a2i ∘ a1i ∘ a1_lin
   # note performance could definitely be improved here...
   if isnothing(twi.r_and_tunes)
@@ -1210,7 +1212,7 @@ end
   cache.vf[:h] = log(exphc)
 end
 
-@inline function _h(j, twi, cache, ::Val{true}, mono)
+function _h(j, twi, cache, ::Val{true}, mono)
   nn = ndiffs(twi)
   nhv = nhvars(twi)
   ords = zeros(UInt8, nn)
@@ -1251,7 +1253,7 @@ end
   return hk
 end
 
-@inline function _h(j, twi, cache, ::Val{false}, mono)
+function _h(j, twi, cache, ::Val{false}, mono)
   if !haskey(cache.vf, :h)
     _make_h!(j, twi, cache)
   end
