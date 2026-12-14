@@ -40,9 +40,12 @@ Defines configuration settings for a particles tracking run.
     lockstep. If tracking on a CUDA GPU, this is equal to the "block" size. On the CPU, 
     would be a multiple of the vector register width. Default is `0` which lets 
     `KernelAbstractions` decide.
-- `use_cpu_multithreading::Bool `: If `true`, then CPU multithreading will be used. Only 
-    beneficial for a large number of particles, as there is a cost to launching threads. 
-    Default is `false`.
+- `use_cpu_multithreading::Bool `: If `true`, CPU threads track the particles in chunks (about 
+    one per thread, of a multiple of 16 particles in Float64, 32 in Float32): the threads are 
+    started once per call, and each chunk is tracked through all turns. On a ring like the ESR 
+    this pays from about 100 particles. A single chunk is tracked serially. With intrabeam 
+    scattering and several chunks each element is threaded instead. TPS coordinates are tracked 
+    serially. Default is `false`.
 - `use_KA::Bool`: If `true`, uses `KernelAbstractions` to launch tracking kernels. Default 
     is `true`, and it must be `true` for the GPU. 
 - `use_explicit_SIMD::Bool`: If `true`, uses `SciBmad`'s explicit CPU SIMD tracking, which
@@ -369,9 +372,12 @@ settings specified by the keyword arguments `kwargs`.
     lockstep. If tracking on a CUDA GPU, this is equal to the "block" size. On the CPU, 
     would be a multiple of the vector register width. Default is `0` which lets 
     `KernelAbstractions` decide.
-- `use_cpu_multithreading::Bool `: If `true`, then CPU multithreading will be used. Only 
-    beneficial for a large number of particles, as there is a cost to launching threads. 
-    Default is `false`.
+- `use_cpu_multithreading::Bool `: If `true`, CPU threads track the particles in chunks (about 
+    one per thread, of a multiple of 16 particles in Float64, 32 in Float32): the threads are 
+    started once per call, and each chunk is tracked through all turns. On a ring like the ESR 
+    this pays from about 100 particles. A single chunk is tracked serially. With intrabeam 
+    scattering and several chunks each element is threaded instead. TPS coordinates are tracked 
+    serially. Default is `false`.
 - `use_KA::Bool`: If `true`, uses `KernelAbstractions` to launch tracking kernels. Default 
     is `true` if `v0` is a GPU array, else `false`.
 - `use_explicit_SIMD::Bool`: If `true`, uses `SciBmad`'s explicit CPU SIMD tracking, which

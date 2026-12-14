@@ -214,9 +214,10 @@ plainly what was not verified and what could be wrong. Never present unverified 
 - `src/closed_orbit.jl`: `find_closed_orbit` (BatchSolve Newton over `track!`), `coast_check`;
   its kernels run as loops on the CPU (why: `agents/status.md`, "Source details").
 - `src/track.jl`: `track`, `TrackConfig`, `TrackResult`, `track_spin`. `track` and 
-  `dynamic_aperture` build the kernel chains once per call (`BTBL.prepare`) and run them every 
-  turn with `track!(bunch, chains; <launch keywords>)` (bitwise equal to `track!` per turn); 
-  `track`'s `elapsed_time` excludes building them (about one turn of one particle).
+  `dynamic_aperture` build the kernel chains once per call (`BTBL.prepare`) and run all turns in 
+  one `track!(bunch, chains; n_turns, before_turn, <launch keywords>)` call (two when 
+  `step_start > 0`; bitwise equal to `track!` per turn); `track`'s `elapsed_time` excludes 
+  building them (about one turn of one particle).
 - `src/locations.jl`: the locations of a Beamline for `twiss`, `track`, their results and
   `TwissExpr` (see "Locations" under "Matching" below).
 - `src/twiss/`: `twiss.jl` (`twiss` and its phases), `twiss_operators.jl` (one function per 

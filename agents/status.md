@@ -50,18 +50,22 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
 - `track`'s turn loop (Dec 14 2026) is one prepared `track!(b, chains; n_turns, before_turn)`
   call (two when `step_start > 0`: the first turn from `first_chain` by itself), so the threads of
   `use_cpu_multithreading` are started once per call (BeamTracking's `agents/kernels.md`, "Kernel
-  chains and prepared tracking": chunks of particles, each through all turns on one thread; with
-  IBS each launch threaded as before; on GPUs and through KernelAbstractions nothing changes).
+  chains and prepared tracking": chunks of a multiple of 16 Float64 (32 Float32) rows, about one
+  per thread, each through all turns by one task; from about 100 particles on ESR it pays; with
+  IBS and several chunks each launch threaded as before; TPS serially; on GPUs and through
+  KernelAbstractions nothing changes).
   `before_turn` saves the rows of its chunk at the turn's start location and sets `slot`, the
   saved turn's slot, now one entry per particle (chunks are in different turns); the callback
   reads `slot[_first_particle(i)]` (a chunk is a multiple of the SIMD lanes); the reference time
   and beta_gamma are written with the first particle. `dynamic_aperture` tracks through `track`.
   Bitwise against the previous `track`, serial and threaded (-t 4) against serial: 20 cases (ESR
-  and FODO, Float32, spin, `step_start`, `save_every`, `at`, a `BatchParam` reference). Speedups
-  (prototype of the BeamTracking design, ESR Float64, Apple M4, per turn, serial / threads per
-  launch / chunks): 100 particles 7.41 / 28.5 / 2.85 ms, 10^4 699 / 147 / 73 ms; `track` itself:
-  to be measured. The docstrings of `use_cpu_multithreading` (`track`, `TrackConfig`) still
-  describe per-launch threading.
+  and FODO, Float32, spin, `step_start`, `save_every`, `at`, a `BatchParam` reference; rerun
+  with 301 particles, 4 chunks of 80/80/80/61 rows on 4 threads: threaded equal to serial).
+  Chunks of 128 particles were tried and not kept (slower up to 1000 ESR particles on 10
+  threads; BeamTracking's `agents/kernels.md`).
+  Speedups (prototype of the BeamTracking design, ESR Float64, Apple M4, per turn, serial /
+  threads per launch / chunks): 100 particles 7.41 / 28.5 / 2.85 ms, 10^4 699 / 147 / 73 ms;
+  `track` itself: to be measured.
 
 ### Contexts (Beamlines 0.13, Nov 2026)
 
