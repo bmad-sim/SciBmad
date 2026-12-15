@@ -352,7 +352,7 @@ jobs:
           || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true'))
       && (needs.build.result == 'success' || needs.build.result == 'skipped')
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: ./artifacts
           # An explicit id: an empty string here is parsed as a number ("run NaN")
