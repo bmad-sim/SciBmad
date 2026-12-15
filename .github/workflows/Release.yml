@@ -84,7 +84,7 @@ jobs:
       build: ${{ steps.release.outputs.build }}
       python: ${{ steps.release.outputs.python }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # What a tag releases, and its versions checked, before hours of building. `kind` is
       # scibmad (v*), distribution, python, or none (pull request, run by hand); `python` says
       # whether pyscibmad is published.
@@ -186,7 +186,7 @@ jobs:
         working-directory: distribution
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v2
         with:
           version: '1.13'
@@ -561,7 +561,7 @@ jobs:
     permissions:
       id-token: write # PyPI trusted publishing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # pip installations download this distribution: it must be there for every platform
       - name: Check that the distribution is published
         env:
