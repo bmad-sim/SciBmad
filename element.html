@@ -505,6 +505,8 @@
    n_steps          = 1
    n_slices         = 1
    fringe_at        = Fringe.BothEnds
+   fringe_in        = Nothing()
+   fringe_out       = Nothing()
    rad_damping      = false
    rad_fluctuations = false
 </pre></div>
@@ -547,6 +549,8 @@ length <code class="docutils literal notranslate"><span class="pre">L</span></co
    n_steps          = 1
    n_slices         = 1
    fringe_at        = Fringe.BothEnds
+   fringe_in        = Nothing()
+   fringe_out       = Nothing()
    rad_damping      = false
    rad_fluctuations = false
 </pre></div>
@@ -773,6 +777,8 @@ properties.</p>
    name
    L
    fringe_at
+   fringe_in
+   fringe_out
    n_steps
    ds_step
    n_slices
@@ -1172,7 +1178,9 @@ transition, which is what makes the motion stable in each case.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">kind</span></code>: String specifing the “kind”, of an element, e.g. “Quadrupole”</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">name</span></code>: The name of an element as a string</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">L</span></code>: Length of the element [m]</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">fringe_at</span></code>: A <code class="docutils literal notranslate"><span class="pre">Fringe</span></code> that specifies which, if any, element ends should include fringe field modelling. Default is <code class="docutils literal notranslate"><span class="pre">Fringe.BothEnds</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fringe_at</span></code>: A <code class="docutils literal notranslate"><span class="pre">Fringe</span></code> that specifies which, if any, element ends should include fringe field modelling (with the models <code class="docutils literal notranslate"><span class="pre">fringe_in</span></code>, <code class="docutils literal notranslate"><span class="pre">fringe_out</span></code>). Default is <code class="docutils literal notranslate"><span class="pre">Fringe.BothEnds</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fringe_in</span></code>: Fringe field model of the entrance end, used when <code class="docutils literal notranslate"><span class="pre">fringe_at</span></code> includes it: <code class="docutils literal notranslate"><span class="pre">nothing</span></code> (none) or a model, e.g. <code class="docutils literal notranslate"><span class="pre">HardEdge</span></code>. The element kind constructors set <code class="docutils literal notranslate"><span class="pre">HardEdge()</span></code> (<code class="docutils literal notranslate"><span class="pre">HardEdge(cylindrical_dipole=false)</span></code> for <code class="docutils literal notranslate"><span class="pre">SBend</span></code>), a <code class="docutils literal notranslate"><span class="pre">LatElement</span></code> has <code class="docutils literal notranslate"><span class="pre">nothing</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fringe_out</span></code>: Fringe field model of the exit end, as <code class="docutils literal notranslate"><span class="pre">fringe_in</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">n_steps</span></code>: Number of integrator steps to take per element slice, default is 1</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">ds_step</span></code>: Length of each integrator step to take per element slice, such that <code class="docutils literal notranslate"><span class="pre">n_steps</span> <span class="pre">=</span> <span class="pre">ceil(L</span> <span class="pre">/</span> <span class="pre">n_slices</span> <span class="pre">/</span> <span class="pre">ds_step)</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">n_slices</span></code>: Number of slices to split the element into in tracking, typically so that collective effects can be applied multiple times

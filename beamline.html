@@ -902,6 +902,14 @@ ErrorException("Unable to get beamline_index: this LatElement is not in a Beamli
    n_steps          = 1
    n_slices         = 1
    fringe_at        = Fringe.BothEnds
+   fringe_in        = HardEdge(
+     cylindrical_dipole = true,
+     max_bmultipole     = 2,
+   )
+   fringe_out       = HardEdge(
+     cylindrical_dipole = true,
+     max_bmultipole     = 2,
+   )
    rad_damping      = false
    rad_fluctuations = false
 </pre></div>

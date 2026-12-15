@@ -525,7 +525,7 @@ the context, <code class="docutils literal notranslate"><span class="pre">kicks<
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.0005790402437629866
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.0005790402437623296
 </pre></div>
 </div>
 </div>
@@ -540,7 +540,7 @@ as small as possible (in the least-squares sense), varying every corrector:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>7.7274378232553e-15
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>3.452843716524001e-16
 </pre></div>
 </div>
 </div>
@@ -617,10 +617,10 @@ step with <code class="docutils literal notranslate"><span class="pre">optimize!
 </div>
 <div class="cell_output docutils container">
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>ks = 0.2: Jacobians 1, evaluations 4
-ks = 0.4: Jacobians 2, evaluations 20
-ks = 0.6: Jacobians 0, evaluations 2
-ks = 0.8: Jacobians 2, evaluations 19
-ks = 1.0: Jacobians 2, evaluations 18
+ks = 0.4: Jacobians 1, evaluations 4
+ks = 0.6: Jacobians 1, evaluations 4
+ks = 0.8: Jacobians 1, evaluations 4
+ks = 1.0: Jacobians 1, evaluations 4
 </pre></div>
 </div>
 </div>
@@ -689,7 +689,7 @@ model starts without them, and finds them again:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>5.903480829183572e-16
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>5.082739784612045e-16
 </pre></div>
 </div>
 </div>
@@ -747,12 +747,12 @@ matched to 0.25, and is matched to a waist with beta functions of 10 m at its en
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 12 iterations, 15 evaluations (3 with derivatives), 9.49 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 12 iterations, 15 evaluations (3 with derivatives), 7.3 s
  Target       value                   goal     met
  beta1[end]   10.0                    == 10.0  yes
  beta2[end]   10.0                    == 10.0  yes
- alpha1[end]  2.369812591e-15         == 0.0   yes
- alpha2[end]  1.7554167339999998e-16  == 0.0   yes
+ alpha1[end]  1.316562551e-15         == 0.0   yes
+ alpha2[end]  -7.899375303999999e-16  == 0.0   yes
  Knob    before  after          lower  upper
  m1.Kn1  0.3     0.3696315647   -Inf   Inf
  m2.Kn1  -0.3    -0.5741988089  -Inf   Inf
@@ -784,12 +784,12 @@ a waist with beta functions of 5 m:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 19 iterations, 25 evaluations (5 with derivatives), 0.969 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 19 iterations, 25 evaluations (5 with derivatives), 0.746 s
  Target       value                   goal    met
  beta1[end]   5.0                     == 5.0  yes
  beta2[end]   5.0                     == 5.0  yes
- alpha1[end]  -1.861900615e-16        == 0.0  yes
- alpha2[end]  -8.688869535999999e-16  == 0.0  yes
+ alpha1[end]  2.4825341529999997e-16  == 0.0  yes
+ alpha2[end]  6.206335382999999e-17   == 0.0  yes
  Knob    before  after          lower  upper
  beta1   10.0    33.98062452    -Inf   Inf
  alpha1  0.0     -2.501507724   -Inf   Inf

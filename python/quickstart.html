@@ -726,10 +726,10 @@ modes, which are horizontal-like and vertical-like (<code class="docutils litera
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>tw.q1 = 0.05489859401259565
+<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>tw.q1 = 0.05489859401259578
 tw.q2 = 0.05401330001000864
-tw.etac = 0.019165878242797245
-tw.alphac = 0.019165879048722943
+tw.etac = 0.01916587824279715
+tw.alphac = 0.01916587904872285
 </pre></div>
 </div>
 </div>
@@ -748,10 +748,10 @@ tw.alphac = 0.019165879048722943
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>10.129870326396501
-10.129754513094344
+<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>10.129870326396476
+10.129754513094305
 [10.12987033  9.91906626  9.91902817 10.12975451]
-9.91902817498379
+9.919028174983755
 [10.32276754 10.12987033]
 [13.41064349 13.41048035 12.92522013]
 </pre></div>
@@ -776,10 +776,10 @@ the columns returned) to exactly what you ask for, which can save computation ti
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Twiss:
 summ:
- q1     = 0.05489859401259565
+ q1     = 0.05489859401259578
  q2     = 0.05401330001000864
- etac   = 0.019165878242797245
- alphac = 0.019165879048722943
+ etac   = 0.01916587824279715
+ alphac = 0.01916587904872285
 
 df:
 11×7 DataFrame
@@ -837,10 +837,10 @@ is the second derivative w.r.t. δ.</p>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Twiss:
 summ:
- q1     = 0.05489859401259565 + 0.07905747898014202 δ
- q2     = 0.05401330001000864 - 0.00825315324032125 δ
- etac   = 0.019165878242797165 - 0.03645782324708619 δ
- alphac = 0.019165879048722932 - 0.036457825633970944 δ
+ q1     = 0.05489859401259578 + 0.0790574789801413 δ
+ q2     = 0.05401330001000864 - 0.008253153240321198 δ
+ etac   = 0.019165878242797155 - 0.036457823247086026 δ
+ alphac = 0.019165879048722922 - 0.03645782563397078 δ
 
 df:
 11×8 DataFrame
@@ -874,7 +874,7 @@ the energy deviation <code class="docutils literal notranslate"><span class="pre
 </div>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>AmplitudeDependentValue:
- 0.05401330001000864 - 0.00825315324032125 δ
+ 0.05401330001000864 - 0.008253153240321198 δ
 </pre></div>
 </div>
 </div>
@@ -892,7 +892,7 @@ linear chromaticity in <code class="docutils literal notranslate"><span class="p
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.00825315324032125
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.008253153240321198
 </pre></div>
 </div>
 </div>
@@ -906,7 +906,7 @@ linear chromaticity in <code class="docutils literal notranslate"><span class="p
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.00825315324032125
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.008253153240321198
 </pre></div>
 </div>
 </div>
@@ -928,10 +928,10 @@ coasting (without synchrotron oscillations, e.g. without RF cavities), we can ev
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Twiss:
 summ:
- q1     = 0.05489859401259562 + 0.079057478980142 δ
- q2     = 0.05401330001000863 - 0.008253153240321005 δ
- etac   = 0.019165878242797245 - 0.03645782324708643 δ
- alphac = 0.019165879048723012 - 0.03645782563397118 δ
+ q1     = 0.054898594012595774 + 0.07905747898014166 δ
+ q2     = 0.05401330001000863 - 0.00825315324032127 δ
+ etac   = 0.01916587824279715 - 0.03645782324708614 δ
+ alphac = 0.01916587904872292 - 0.03645782563397089 δ
 
 df:
 11×6 DataFrame
@@ -975,22 +975,22 @@ computation of the invariant spin field (as a Taylor series in the phase space c
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[TPS64{GTPSA.Dynamic}:
 Descriptor(NV=6, MO=2)
  COEFFICIENT             ORDER   EXPONENTS
- 5.1250107573735025E-15    1     0 1  0 0  0 0
+ 5.1250107573735001E-15    1     0 1  0 0  0 0
  2.8726619691324133E+00    1     0 0  1 0  0 0
  7.1359575554617916E-01    1     0 0  0 1  0 0
- 4.5945072601265647E-16    2     2 0  0 0  0 0
--6.0302080132287550E-15    2     1 1  0 0  0 0
- 3.2830643591428283E-14    2     0 2  0 0  0 0
--9.8609301475078297E+00    2     1 0  1 0  0 0
- 2.5979472292585228E+00    2     0 1  1 0  0 0
+ 4.5945072601265805E-16    2     2 0  0 0  0 0
+-6.0302080132287771E-15    2     1 1  0 0  0 0
+ 3.2830643591428523E-14    2     0 2  0 0  0 0
+-9.8609301475078244E+00    2     1 0  1 0  0 0
+ 2.5979472292585086E+00    2     0 1  1 0  0 0
 -2.6562252047002031E-15    2     0 0  2 0  0 0
- 4.6570660257458352E+00    2     1 0  0 1  0 0
- 5.5944457622852013E+01    2     0 1  0 1  0 0
--2.1118085537284523E-14    2     0 0  1 1  0 0
- 1.6585886635847223E-13    2     0 0  0 2  0 0
- 8.5340260066899683E-15    2     0 1  0 0  0 1
--1.6861654806572183E+01    2     0 0  1 0  0 1
- 1.6098131881371661E+01    2     0 0  0 1  0 1
+ 4.6570660257457783E+00    2     1 0  0 1  0 0
+ 5.5944457622852511E+01    2     0 1  0 1  0 0
+-2.1118085537284517E-14    2     0 0  1 1  0 0
+ 1.6585886635847233E-13    2     0 0  0 2  0 0
+ 8.5340260066899005E-15    2     0 1  0 0  0 1
+-1.6861654806572165E+01    2     0 0  1 0  0 1
+ 1.6098131881371618E+01    2     0 0  0 1  0 1
 ,
  TPS64{GTPSA.Dynamic}:
 Descriptor(NV=6, MO=2)
@@ -998,34 +998,34 @@ Descriptor(NV=6, MO=2)
 -1.0000000000000000E+00    0     0 0  0 0  0 0
 -4.3340880738064100E-16    1     0 0  1 0  0 0
  4.0335793467732975E-16    1     0 0  0 1  0 0
- 4.4404318084393344E-16    2     2 0  0 0  0 0
- 1.9152285975148361E-15    2     1 1  0 0  0 0
- 1.1368683772161603E-13    2     0 2  0 0  0 0
--2.3472790683701293E-15    2     1 0  1 0  0 0
- 2.0180567711926404E-14    2     0 1  1 0  0 0
+ 1.3322215965423567E-15    2     2 0  0 0  0 0
+-4.6691321737171163E-15    2     1 1  0 0  0 0
+ 5.6843418860808015E-14    2     0 2  0 0  0 0
+-2.3472790683701210E-15    2     1 0  1 0  0 0
+ 2.0180567711926394E-14    2     0 1  1 0  0 0
  1.0388536103165347E+01    2     0 0  2 0  0 0
- 4.6356876575452020E-16    2     1 0  0 1  0 0
- 5.3866363828945209E-15    2     0 1  0 1  0 0
+ 4.6356876575452799E-16    2     1 0  0 1  0 0
+ 5.3866363828944894E-15    2     0 1  0 1  0 0
 -9.6065394284489258E+00    2     0 0  1 1  0 0
  5.6787322122930846E+00    2     0 0  0 2  0 0
--3.2781182338784090E-15    2     0 0  1 0  0 1
+-3.2781182338784067E-15    2     0 0  1 0  0 1
 ,
  TPS64{GTPSA.Dynamic}:
 Descriptor(NV=6, MO=2)
  COEFFICIENT             ORDER   EXPONENTS
 -3.5390514855580975E+00    1     0 0  1 0  0 0
  3.2936674881130070E+00    1     0 0  0 1  0 0
--1.0723800234343515E-13    2     0 2  0 0  0 0
--1.9166988148381627E+01    2     1 0  1 0  0 0
+-1.0723800234343502E-13    2     0 2  0 0  0 0
+-1.9166988148381630E+01    2     1 0  1 0  0 0
  4.4569129822779999E+01    2     0 1  1 0  0 0
- 3.7853262347950154E+00    2     1 0  0 1  0 0
- 1.4122034700195961E+01    2     0 1  0 1  0 0
- 1.5625169331233869E-14    2     0 0  1 1  0 0
- 6.2685663855397663E-14    2     0 0  0 2  0 0
- 3.2102095240436754E-16    2     1 0  0 0  0 1
- 2.8940242719247457E-15    2     0 1  0 0  0 1
--2.6321860696720197E+01    2     0 0  1 0  0 1
- 3.8767879080216820E+00    2     0 0  0 1  0 1
+ 3.7853262347950651E+00    2     1 0  0 1  0 0
+ 1.4122034700195677E+01    2     0 1  0 1  0 0
+ 1.5625169331233882E-14    2     0 0  1 1  0 0
+ 6.2685663855397713E-14    2     0 0  0 2  0 0
+ 3.2102095240437045E-16    2     1 0  0 0  0 1
+ 2.8940242719247359E-15    2     0 1  0 0  0 1
+-2.6321860696720176E+01    2     0 0  1 0  0 1
+ 3.8767879080216807E+00    2     0 0  0 1  0 1
 ]
 </pre></div>
 </div>
@@ -1042,7 +1042,7 @@ the phase space variables <span class="math notranslate nohighlight">\((x,p_x,y,
 </div>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>AmplitudeDependentValue:
- -0.30946127794340533 - 0.3094612776559479 δ - 4.0542440047447167e-10 J₁ + 28.127501690102278 J₂ - 2.9509497322187363e-10 δ²
+ -0.30946127794340533 - 0.3094612776559473 δ - 4.0541450459357216e-10 J₁ + 28.127501690102296 J₂ - 2.950925701361143e-10 δ²
 </pre></div>
 </div>
 </div>
@@ -1061,8 +1061,8 @@ the phase space variables <span class="math notranslate nohighlight">\((x,p_x,y,
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>tw.dq1 = 0.07905747898014202
-tw.dq2 = -0.00825315324032125
+<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>tw.dq1 = 0.0790574789801413
+tw.dq2 = -0.008253153240321198
 </pre></div>
 </div>
 </div>
@@ -1122,7 +1122,7 @@ the optimization:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 1.59 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 1.28 s
  Target       value  goal    met
  q1[delta=1]  1.0    == 1.0  yes
  q2[delta=1]  1.0    == 1.0  yes
@@ -1143,28 +1143,28 @@ the optimization:</p>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Twiss:
 summ:
- q1     = 0.05489859401259572 + 0.9999999999999969 δ
- q2     = 0.054013300010008536 + 0.9999999999999996 δ
- etac   = 0.01916587824279715 - 0.674257178362959 δ
- alphac = 0.01916587904872292 - 0.6742571807498436 δ
+ q1     = 0.05489859401259578 + 1.0000000000000033 δ
+ q2     = 0.05401330001000864 + 1.0000000000000024 δ
+ etac   = 0.019165878242797155 - 0.6742571783629654 δ
+ alphac = 0.019165879048722922 - 0.6742571807498501 δ
 
 df:
 11×26 DataFrame
- Row │ index  name  kind        s        beta1     phi1        dx       x             beta2    phi ⋯
-     │                          [m]      [m]       [2π]        [m]      [m]           [m]      [2π ⋯
+ Row │ index  name  kind        s        beta1     phi1        dx       x    beta2    phi2         ⋯
+     │                          [m]      [m]       [2π]        [m]      [m]  [m]      [2π]         ⋯
 ─────┼──────────────────────────────────────────────────────────────────────────────────────────────
-   1 │     1  qf    Quadrupole  0.0      13.4106   0.0         1.72652  -1.66533e-17  10.2966  0.0 ⋯
-   2 │     2  sf    Sextupole   0.5      13.4105   0.00584419  1.72681  -2.10134e-17  10.2966  0.0
-   3 │     3  b     SBend       0.7      12.9252   0.00826202  1.69474  -2.23928e-17  10.6921  0.0
-   4 │     4  d     Drift       1.9      10.3228   0.0248246   1.51609  -3.1225e-17   13.3816  0.0
-   5 │     5  qd    Quadrupole  2.0      10.1299   0.026381    1.50236  -3.22659e-17  13.6302  0.0 ⋯
-   6 │     5  qd    Quadrupole  2.16667   9.91907  0.0290319   1.48716  -3.41695e-17  13.9105  0.0
-   7 │     5  qd    Quadrupole  2.33333   9.91903  0.0317109   1.48725  -3.64246e-17  13.9105  0.0
-   8 │     6  sd    Sextupole   2.5      10.1298   0.0343618   1.50264  -3.90545e-17  13.6302  0.0
-   9 │     7  b     SBend       2.7      10.5192   0.0374456   1.53034  -4.24455e-17  13.1367  0.0 ⋯
-  10 │     8  d     Drift       3.9      13.1662   0.0537008   1.71037  -6.41848e-17  10.4925  0.0
-  11 │    -1  END   ---         4.0      13.4106   0.0548986   1.72652  -6.66134e-17  10.2966  0.0
-                                                                                  17 columns omitted
+   1 │     1  qf    Quadrupole  0.0      13.4106   0.0         1.72652  0.0  10.2966  0.0          ⋯
+   2 │     2  sf    Sextupole   0.5      13.4105   0.00584419  1.72681  0.0  10.2966  0.00785137
+   3 │     3  b     SBend       0.7      12.9252   0.00826202  1.69474  0.0  10.6921  0.0108852
+   4 │     4  d     Drift       1.9      10.3228   0.0248246   1.51609  0.0  13.3816  0.0268789
+   5 │     5  qd    Quadrupole  2.0      10.1299   0.026381    1.50236  0.0  13.6302  0.0280573    ⋯
+   6 │     5  qd    Quadrupole  2.16667   9.91907  0.0290319   1.48716  0.0  13.9105  0.0299805
+   7 │     5  qd    Quadrupole  2.33333   9.91903  0.0317109   1.48725  0.0  13.9105  0.0318842
+   8 │     6  sd    Sextupole   2.5      10.1298   0.0343618   1.50264  0.0  13.6302  0.0338073
+   9 │     7  b     SBend       2.7      10.5192   0.0374456   1.53034  0.0  13.1367  0.0361862    ⋯
+  10 │     8  d     Drift       3.9      13.1662   0.0537008   1.71037  0.0  10.4925  0.0524821
+  11 │    -1  END   ---         4.0      13.4106   0.0548986   1.72652  0.0  10.2966  0.0540133
+                                                                                  16 columns omitted
 </pre></div>
 </div>
 </div>
@@ -1214,7 +1214,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 0.000392666 seconds
+elapsed_time = 0.000263308 seconds
 
 start = 1
 turns = 0:1:10
@@ -1242,12 +1242,12 @@ bunch                    the Bunch at the end of tracking
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[-1.10587920e-05 -2.85263875e-05 -2.35970054e-05 -5.67291394e-06
-  7.20318100e-06 -5.64661879e-06 -1.71568614e-06  1.16898348e-05
- -5.37848590e-06 -3.94665862e-05]
-[ 9.49644629e-06  3.61283899e-05  5.98265914e-05  7.77944313e-05
-  8.79095640e-05  8.89763126e-05  8.08682608e-05  6.45434694e-05
-  4.19303817e-05  1.56984078e-05 -1.10587920e-05]
+<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[-2.01637752e-05  1.02075550e-05 -1.27618729e-05  1.65271076e-06
+ -1.59151017e-05  3.30984941e-06 -2.53976977e-05  2.85249058e-06
+ -9.03676488e-06  8.23654116e-06]
+[ 5.25117080e-06  3.69066654e-05  6.50153693e-05  8.62606319e-05
+  9.81337529e-05  9.92320671e-05  8.94259063e-05  6.98739955e-05
+  4.28854159e-05  1.16450858e-05 -2.01637752e-05]
 </pre></div>
 </div>
 </div>

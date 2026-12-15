@@ -512,10 +512,10 @@ lattice (magnet strengths, lengths, etc) can also be computed.</p>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Twiss:
 summ:
- q1     = 0.1486522740866844
+ q1     = 0.1486522740866843
  q2     = 0.12741970246586906
- etac   = 0.1167873849217785
- alphac = 0.11678738572770418
+ etac   = 0.11678738492177858
+ alphac = 0.11678738572770425
 
 df:
 <span class=" -Color -Color-Bold">10×26 DataFrame</span>
@@ -558,7 +558,7 @@ functions at each location are computed from it.</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.1486522740866844, 0.12741970246586906)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.1486522740866843, 0.12741970246586906)
 </pre></div>
 </div>
 </div>
@@ -604,7 +604,7 @@ way as <code class="docutils literal notranslate"><span class="pre">TrackColumn<
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>14.558553433187601
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>14.558553433187598
 </pre></div>
 </div>
 </div>
@@ -715,7 +715,7 @@ vectors and ranges always give a vector, even if they match only one location.</
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>6.695347129538178
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>6.6953471295381854
 </pre></div>
 </div>
 </div>
@@ -731,7 +731,7 @@ values are computed:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.1486522740866844
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.1486522740866843
 </pre></div>
 </div>
 </div>
@@ -789,7 +789,7 @@ expansion to second order in δ, which the keyword argument <code class="docutil
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(-0.10506231945773513, -0.11802340827307965)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(-0.10506231945773506, -0.11802340827307965)
 </pre></div>
 </div>
 </div>
@@ -807,7 +807,7 @@ of <code class="docutils literal notranslate"><span class="pre">beta1</span></co
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(4.365559964845147, 0.7422943146852912)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(4.365559964845142, 0.7422943146852947)
 </pre></div>
 </div>
 </div>
@@ -832,7 +832,7 @@ them gives their derivatives:</p>
 </div>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>AmplitudeDependentValue:
- 0.14865227408668438 - 0.1050623194577349 δ + 1.6521679715922206 δ²
+ 0.1486522740866843 - 0.10506231945773549 δ + 1.6521679715922217 δ²
 </pre></div>
 </div>
 </div>
@@ -844,7 +844,7 @@ them gives their derivatives:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>3.3043359431844412
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>3.3043359431844435
 </pre></div>
 </div>
 </div>
@@ -862,7 +862,7 @@ measure the amplitudes of modes 1 and 2. Indexing gives a derivative:
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.6816882828855374
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.6816882828855385
 </pre></div>
 </div>
 </div>
@@ -918,7 +918,7 @@ strength: all of these quantities are then Taylor series in the parameters too, 
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.008711489063323334
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.008711489063323355
 </pre></div>
 </div>
 </div>
@@ -945,7 +945,7 @@ error. <code class="docutils literal notranslate"><span class="pre">twiss(fodorf
 </div>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>AmplitudeDependentValue:
- -0.042444434426474775 - 2.0424444326998836 δ
+ -0.042444434426474775 - 2.0424444326998796 δ
 </pre></div>
 </div>
 </div>
@@ -1002,8 +1002,8 @@ table, e.g. to continue the periodic lattice functions of a cell into a line tha
 summ:
  q1     = 0.054768420280691926
  q2     = 0.05929180410695168
- etac   = -8.059257018390056e-10
- alphac = 3.101927297073854e-25
+ etac   = -8.059257018390061e-10
+ alphac = -2.0679515313825692e-25
 
 df:
 <span class=" -Color -Color-Bold">7×8 DataFrame</span>
@@ -1041,8 +1041,8 @@ normalizing map at the start as <code class="docutils literal notranslate"><span
 summ:
  q1     = 0.054768420280691905
  q2     = 0.05929180410695168
- etac   = -8.059257018390056e-10
- alphac = 3.101927297073854e-25
+ etac   = -8.059257018390061e-10
+ alphac = -2.0679515313825692e-25
 
 df:
 <span class=" -Color -Color-Bold">7×8 DataFrame</span>
@@ -1075,7 +1075,7 @@ a single cell of a line of several cells, as a periodic beamline by itself:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.1486522740866844, 14.558553433187578)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.1486522740866843, 14.558553433187598)
 </pre></div>
 </div>
 </div>
