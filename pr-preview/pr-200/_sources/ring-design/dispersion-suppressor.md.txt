@@ -157,8 +157,8 @@ sb.optimize(vary=[sb.Knob(qff1, "Kn1"), sb.Knob(qdf1, "Kn1")],
             targets=[tw_dsf.dx[-1] == 0, tw_dsf.dpx[-1] == 0])
 ```
 
-   The dispersion and its derivative are now zero to within the tolerance of the targets
-   (`1e-8`), and the strengths of `qff1` and `qdf1` changed only by a little:
+   The dispersion and its derivative are now zero to round-off (2e-15 m and 2e-16), and the
+   strengths of `qff1` and `qdf1` changed only by a little:
 
 ```{code-cell} julia
 lines!(ax, value(tw_dsf.s[:]), value(tw_dsf.dx[:]), label="after")

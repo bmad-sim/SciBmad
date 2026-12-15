@@ -613,26 +613,26 @@ For more details, see <a class="reference internal" href="../element.html"><span
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Twiss:
 summ:
- q1     = 0.359444785563771
- q2     = 0.3597536991315495
- etac   = 0.000627421951546712
- alphac = 0.0006274227714175842
+ q1     = 0.3594447855637713
+ q2     = 0.3597536991315496
+ etac   = 0.0006274219515461549
+ alphac = 0.000627422771417027
 
 df:
 <span class=" -Color -Color-Bold">9×26 DataFrame</span>
-<span class=" -Color -Color-Bold"> Row </span>│<span class=" -Color -Color-Bold"> index  name  kind        s         beta1     phi1        dx        x            beta2     p</span> ⋯
-<span class=" -Color -Color-Bold">     </span>│                          [m]       [m]       [2π]        [m]       [m]          [m]       [ ⋯
+<span class=" -Color -Color-Bold"> Row </span>│<span class=" -Color -Color-Bold"> index  name  kind        s         beta1     phi1        dx        x    beta2     phi2     </span> ⋯
+<span class=" -Color -Color-Bold">     </span>│                          [m]       [m]       [2π]        [m]       [m]  [m]       [2π]      ⋯
 ─────┼──────────────────────────────────────────────────────────────────────────────────────────────
-   1 │     1  qf    Quadrupole   0.0      43.8974   0.0         0.384121  0.0           2.38487  0 ⋯
-   2 │     2  d1    Drift        0.5      43.8974   0.00178278  0.383709  0.0           2.38488  0
-   3 │     3  b     SBend        1.109    38.6861   0.00413489  0.359635  0.0           2.97825  0
-   4 │     4  d2    Drift        7.96916   3.9665   0.0975364   0.170101  1.38778e-17  33.6911   0
-   5 │     5  qd    Quadrupole   9.21016   2.3903   0.163559    0.150579  1.38778e-17  43.958    0 ⋯
-   6 │     6  d1    Drift        9.71016   2.3903   0.197669    0.150175  1.45775e-17  43.9581   0
-   7 │     7  b     SBend       10.3192    2.98364  0.234285    0.15876   1.62961e-17  38.7397   0
-   8 │     8  d2    Drift       17.1793   33.6451   0.354304    0.33709   4.16334e-17   3.96185  0
-   9 │    -1  END   ---         18.4203   43.8974   0.359445    0.384121  4.16334e-17   2.38487  0 ⋯
-<span class=" -Color -Color-Cyan">                                                                                  17 columns omitted</span>
+   1 │     1  qf    Quadrupole   0.0      43.8974   0.0         0.384121  0.0   2.38487  0.0       ⋯
+   2 │     2  d1    Drift        0.5      43.8974   0.00178278  0.383709  0.0   2.38488  0.0341888
+   3 │     3  b     SBend        1.109    38.6861   0.00413489  0.359635  0.0   2.97825  0.0708814
+   4 │     4  d2    Drift        7.96916   3.9665   0.0975364   0.170101  0.0  33.6911   0.190948
+   5 │     5  qd    Quadrupole   9.21016   2.3903   0.163559    0.150579  0.0  43.958    0.196081  ⋯
+   6 │     6  d1    Drift        9.71016   2.3903   0.197669    0.150175  0.0  43.9581   0.197861
+   7 │     7  b     SBend       10.3192    2.98364  0.234285    0.15876   0.0  38.7397   0.20021
+   8 │     8  d2    Drift       17.1793   33.6451   0.354304    0.33709   0.0   3.96185  0.293611
+   9 │    -1  END   ---         18.4203   43.8974   0.359445    0.384121  0.0   2.38487  0.359754  ⋯
+<span class=" -Color -Color-Cyan">                                                                                  16 columns omitted</span>
 </pre></div>
 </div>
 </div>
@@ -654,7 +654,7 @@ beamline. For example, at the end of the cell:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(43.89736698694267, -4.421086555611658, 0.3841212309718349, 0.359444785563771)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(43.89736698694263, -4.421086555611657, 0.3841212309718356, 0.3594447855637713)
 </pre></div>
 </div>
 </div>
@@ -668,8 +668,8 @@ beamline. For example, at the end of the cell:</p>
 </div>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>2-element Vector{Float64}:
- 43.89736698694232
-  2.390295769721322
+ 43.89736698694244
+  2.390295769721313
 </pre></div>
 </div>
 </div>
@@ -773,7 +773,7 @@ difference of the value of target <span class="math notranslate nohighlight">\(i
 <code class="docutils literal notranslate"><span class="pre">tw_af.q1</span></code> (computed from the lattice) minus 0.25. A target counts as met when <span class="math notranslate nohighlight">\(\delta D_i\)</span> is
 within its tolerance, <code class="docutils literal notranslate"><span class="pre">1e-8</span></code> by default. Weights and tolerances are set by writing a target as,
 e.g.,
-<code class="docutils literal notranslate"><span class="pre">Target(tw_af.q1,</span> <span class="pre">0.25;</span> <span class="pre">weight=10,</span> <span class="pre">tol=1e-10)</span></code>.
+<code class="docutils literal notranslate"><span class="pre">Target(tw_af.q1,</span> <span class="pre">0.25;</span> <span class="pre">weight=10,</span> <span class="pre">atol=1e-10)</span></code>.
 Weights can have a large effect on optimizations when the targets cannot all be met. Often the best
 way to choose them is by trial and error: is the optimization converging well or not?</p>
 <p>Now the match is run:</p>
@@ -784,13 +784,13 @@ way to choose them is by trial and error: is the optimization converging well or
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 6 iterations, 8 evaluations (2 with derivatives), 4.94 s
- Target  value         goal     met
- q1      0.2500000023  == 0.25  yes
- q2      0.2500000023  == 0.25  yes
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 10 iterations, 12 evaluations (2 with derivatives), 5.76 s
+ Target  value  goal     met
+ q1      0.25   == 0.25  yes
+ q2      0.25   == 0.25  yes
  Knob    before  after          lower  upper
- qf.Kn1  0.4     0.3128085768   -Inf   Inf
- qd.Kn1  -0.4    -0.3126434036  -Inf   Inf
+ qf.Kn1  0.4     0.3128085745   -Inf   Inf
+ qd.Kn1  -0.4    -0.3126434013  -Inf   Inf
 </pre></div>
 </div>
 </div>
@@ -804,7 +804,7 @@ goal, and the values of the knobs before and after. The knobs are now set to the
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.31280857675051804, -0.3126434035781647)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.3128085744671634, -0.3126434012938188)
 </pre></div>
 </div>
 </div>
@@ -818,7 +818,7 @@ goal, and the values of the knobs before and after. The knobs are now set to the
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.25000000232199204, 0.2500000023234321)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.2500000000000011, 0.2500000000000011)
 </pre></div>
 </div>
 </div>

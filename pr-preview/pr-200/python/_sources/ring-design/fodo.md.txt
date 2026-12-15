@@ -291,7 +291,7 @@ difference of the value of target $i$ from its goal. For `tw_af.q1 == 0.25`, thi
 `tw_af.q1` (computed from the lattice) minus 0.25. A target counts as met when $\delta D_i$ is
 within its tolerance, `1e-8` by default. Weights and tolerances are set by writing a target as,
 e.g.,
-{jl}`Target(tw_af.q1, 0.25; weight=10, tol=1e-10)`{py}`sb.Target(tw_af.q1, 0.25, weight=10, tol=1e-10)`.
+{jl}`Target(tw_af.q1, 0.25; weight=10, atol=1e-10)`{py}`sb.Target(tw_af.q1, 0.25, weight=10, atol=1e-10)`.
 Weights can have a large effect on optimizations when the targets cannot all be met. Often the best
 way to choose them is by trial and error: is the optimization converging well or not?
 
