@@ -128,25 +128,28 @@ ring = sb.Beamline(sextant1 + sextant3 + sextant5 + sextant7 + sextant9 + sextan
                    species_ref=electron, pc_ref=pc_ref)
 ```
 
-4. The targets need three lazy twisses: of the new straight section cell (its periodic Twiss
-   parameters), of the line from the arc into the new straight section (the first half of the tune
-   cell), and of the ring (its tunes):
+4. The targets need three lazy twisses of the ring: the first cell of the new straight section
+   (its periodic Twiss parameters), the line from the arc into the new straight section (the
+   first half of the tune cell), and the whole ring (its tunes). The first two are parts of the
+   ring, given with `start` and `stop` as in [chapter 6](interaction-region.md).
+   `ring[[qfss_2]]` is the vector of all placements of `qfss_2` in the ring. The first cell of
+   the new straight section goes from the first placement to the second. The line from the arc
+   starts {jl}`length(arc_to_ssf_2)`{py}`len(arc_to_ssf_2)` elements before it, with the
+   periodic lattice functions of the arc cell:
 
 ```{code-cell} julia
-cell_ss2 = Beamline(fodossf_2, species_ref=electron, pc_ref=pc_ref)
-line_2 = Beamline(arc_to_ssf_2, species_ref=electron, pc_ref=pc_ref)
-
-tw_ss2 = lazy_twiss(cell_ss2)
-tw_2 = lazy_twiss(line_2, a_initial=tw_af.a[end])
+ss2 = ring[[qfss_2]]
+tw_ss2 = lazy_twiss(ring, start=ss2[1], stop=ss2[2])
+tw_2 = lazy_twiss(ring, start=ss2[1].beamline_index - length(arc_to_ssf_2), stop=ss2[1],
+                  a_initial=tw_af.a[end])
 tw_ring = lazy_twiss(ring)
 ```
 
 ```{code-cell} python
-cell_ss2 = sb.Beamline(fodossf_2, species_ref=electron, pc_ref=pc_ref)
-line_2 = sb.Beamline(arc_to_ssf_2, species_ref=electron, pc_ref=pc_ref)
-
-tw_ss2 = sb.lazy_twiss(cell_ss2)
-tw_2 = sb.lazy_twiss(line_2, a_initial=tw_af.a[-1])
+ss2 = ring[[qfss_2]]
+tw_ss2 = sb.lazy_twiss(ring, start=ss2[0], stop=ss2[1])
+tw_2 = sb.lazy_twiss(ring, start=ss2[0].beamline_index - len(arc_to_ssf_2), stop=ss2[0],
+                     a_initial=tw_af.a[-1])
 tw_ring = sb.lazy_twiss(ring)
 ```
 
@@ -208,8 +211,7 @@ fig
 1. **Periodicity inside the tune cell:** In the Bmad version of this tutorial, the periodicity of
    the Twiss parameters inside the tune cell was a target of its own: the Twiss parameters at the
    fourth `qfss_2` of the ring must be equal to those at the fifth. Write these targets with
-   `tw_ring` only. Hint: `ring[[qfss_2]]` is the vector of all placements of `qfss_2` in the
-   ring, and each of them is a location by itself.
+   `tw_ring` only. Hint: each placement in `ss2` is a location by itself.
 
 2. **Other tunes:** Change the tunes to 54.12 and 54.18. How much do the quadrupole strengths of the
    tune cell change? Which tunes can the tune cell reach?

@@ -547,7 +547,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 0.000130273 seconds
+elapsed_time = 0.000147494 seconds
 
 start = 1
 turns = 0:1:10
@@ -587,7 +587,7 @@ arrays.</p>
 </div>
 <div class="cell_output docutils container">
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[-0.00050338  0.00030975]
--0.0005033780266342114
+-0.000503378026634194
 [-5.03378027e-04 -1.54376717e-04  0.00000000e+00  0.00000000e+00
  -3.18775667e-05  0.00000000e+00]
 </pre></div>
@@ -807,7 +807,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 6.3343e-5 seconds
+elapsed_time = 8.0997e-5 seconds
 
 start = 1
 turns = 0:1:10
@@ -929,7 +929,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 0.000152235 seconds
+elapsed_time = 0.000171544 seconds
 
 start = 1
 turns = 0:1:10
@@ -1080,7 +1080,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 3.5773e-5 seconds
+elapsed_time = 4.874e-5 seconds
 
 start = 1
 turns = [0, 1, 2, 3, 4, 5]
@@ -1118,7 +1118,9 @@ flag indicating the particle status (e.g. <code class="docutils literal notransl
 particles alive.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">spin::Bool=false</span></code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, allocate identity quaternions for spin tracking.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">q</span></code>: Matrix of spin quaternions with shape <code class="docutils literal notranslate"><span class="pre">(N,</span> <span class="pre">4)</span></code>, where each row is a
-unit quaternion <code class="docutils literal notranslate"><span class="pre">[q0</span> <span class="pre">q1</span> <span class="pre">q2</span> <span class="pre">q3]</span></code>. Element type must match that of <code class="docutils literal notranslate"><span class="pre">v</span></code>.</p></li>
+unit quaternion <code class="docutils literal notranslate"><span class="pre">[q0</span> <span class="pre">q1</span> <span class="pre">q2</span> <span class="pre">q3]</span></code> (in Float32 and Float16, also in Duals of them, each rotation
+renormalizes it to 1).
+Element type must match that of <code class="docutils literal notranslate"><span class="pre">v</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">weight</span></code>: Array of particle weights with length <code class="docutils literal notranslate"><span class="pre">N</span></code>, or <code class="docutils literal notranslate"><span class="pre">nothing</span></code> if
 even weights for all particles. Defaults to <code class="docutils literal notranslate"><span class="pre">nothing</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">callbacks</span></code>: Tuple of functions to evaluate inside tracking kernels at each integration
@@ -1132,7 +1134,9 @@ reference time, step, …; see <code class="docutils literal notranslate"><span 
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">p_over_q_ref</span></code>: Reference momentum-over-charge defining the normalization
 of the phase space coordinates.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">t_ref=0.</span></code>: Reference time.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">t_ref=0.0</span></code>: Reference time, a <code class="docutils literal notranslate"><span class="pre">Float64</span></code> also for <code class="docutils literal notranslate"><span class="pre">Float32</span></code>/<code class="docutils literal notranslate"><span class="pre">Float16</span></code> coordinates: it is summed
+over every element and turn, and the kernels get it rounded to the coordinates’ type (<code class="docutils literal notranslate"><span class="pre">s</span></code> has
+its type; a <code class="docutils literal notranslate"><span class="pre">Float32</span></code> <code class="docutils literal notranslate"><span class="pre">t_ref</span></code> is summed in <code class="docutils literal notranslate"><span class="pre">Float32</span></code>).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">species=Species()</span></code>: Particle species.</p></li>
 </ul>
 <p>The <code class="docutils literal notranslate"><span class="pre">Bunch</span></code> also holds the position of its reference particle in the <code class="docutils literal notranslate"><span class="pre">Beamline</span></code>, <code class="docutils literal notranslate"><span class="pre">s</span></code> and <code class="docutils literal notranslate"><span class="pre">step</span></code>
@@ -1289,7 +1293,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 7.3709e-5 seconds
+elapsed_time = 9.8411e-5 seconds
 
 start = 1
 turns = [0, 1]

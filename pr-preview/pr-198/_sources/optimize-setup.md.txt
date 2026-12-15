@@ -83,16 +83,24 @@ sb.maximum(tw.beta1[:]) <= 100    # everywhere
 ```
 
 An inequality only acts while it is violated. A target counts as met when it is within its
-tolerance, which is `1e-8` unless you set it with {jl}`Target`{py}`sb.Target`. A `weight` makes a
-target count more or less than the others while they cannot all be met:
+tolerance. The tolerance only decides whether the result is accepted: `GN` and `LM` go on after
+the targets are met, as long as their steps still improve the result by a large factor, which
+normally takes it to round-off. By default it is `1e-8`, in the units of the quantity.
+{jl}`Target`{py}`sb.Target` sets it with `atol` (absolute) and `rtol` (relative to the goal): the
+target is met within `max(atol, rtol*|goal|)`. Large goals need `rtol`: round-off alone makes a β
+of 700 m uncertain by more than 1e-13 m, so `atol=1e-13` could never be met there, while
+`rtol=1e-12` allows 7e-10 m. A `weight` makes a target count more or less than the others while
+they cannot all be met:
 
 ```julia
-Target(tw.q1, 0.25; tol=1e-6)
+Target(tw.q1, 0.25; atol=1e-6)
+Target(maximum(tw.beta1[:]), 700; rtol=1e-12)
 Target(tw.beta1[qd]; lower=5, upper=30, weight=0.1)
 ```
 
 ```python
-sb.Target(tw.q1, 0.25, tol=1e-6)
+sb.Target(tw.q1, 0.25, atol=1e-6)
+sb.Target(sb.maximum(tw.beta1[:]), 700, rtol=1e-12)
 sb.Target(tw.beta1[qd], lower=5, upper=30, weight=0.1)
 ```
 
@@ -125,8 +133,8 @@ the list):
 ```julia
 twc = lazy_twiss(ring; rf_on=false)
 optimize!(vary = [@knob(s1.Kn2), @knob(s2.Kn2), @knob(s3.Kn2), @knob(s4.Kn2)],
-          targets = [Target(twc.dq1, 1; weight=100, tol=1e-4),
-                     Target(twc.dq2, 1; weight=100, tol=1e-4)],
+          targets = [Target(twc.dq1, 1; weight=100, atol=1e-4),
+                     Target(twc.dq2, 1; weight=100, atol=1e-4)],
           minimize = sum(abs2, [reim(twc.h3000[1])..., reim(twc.h2100[1])...,
                                 reim(twc.h1020[1])...]))
 ```
@@ -134,8 +142,8 @@ optimize!(vary = [@knob(s1.Kn2), @knob(s2.Kn2), @knob(s3.Kn2), @knob(s4.Kn2)],
 ```python
 twc = sb.lazy_twiss(ring, rf_on=False)
 sb.optimize(vary=[sb.Knob(s, "Kn2") for s in (s1, s2, s3, s4)],
-            targets=[sb.Target(twc.dq1, 1, weight=100, tol=1e-4),
-                     sb.Target(twc.dq2, 1, weight=100, tol=1e-4)],
+            targets=[sb.Target(twc.dq1, 1, weight=100, atol=1e-4),
+                     sb.Target(twc.dq2, 1, weight=100, atol=1e-4)],
             minimize=sb.sum(sb.abs2, [*sb.reim(twc.h3000[1]), *sb.reim(twc.h2100[1]),
                                       *sb.reim(twc.h1020[1])]))
 ```
