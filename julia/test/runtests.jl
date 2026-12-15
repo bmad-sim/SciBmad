@@ -2035,6 +2035,32 @@ using Test
     @test grad(twp.q1)[1] ≈ (tp.q1 - tm.q1)/(2h) rtol=1e-9
     @test [grad(b)[1] for b in twp.beta1] ≈ (tp.beta1 .- tm.beta1)./(2h) rtol=1e-8
     @test scalar.(twp.s) == twiss(mk(1.2); cols=["beta1"]).s
+    # The de Moivre matrices: B_k = a1 J_k a1^-1, so B_k^2 = -H_k (H_k from a1 and the rows of
+    # a1^-1), and E_k = -B_k J. Where they are matrices (order 1, synchrotron motion), B_k used
+    # the columns of a1^-1 (in one plane [0 β; -1/β -α-α/β]); where they are maps (order 2), E_k
+    # used undefined variables (UndefVarError). Orders 1 and 2 agree
+    te = twiss(cell(); order=2, cols=["B1", "B2", "E1", "E2"], at=[1, 3])
+    t1e = twiss(cell(); cols=["B1", "B2", "E1", "E2", "H1", "H2"], at=[1, 3])
+    Jm(n) = [isodd(i) && k == i + 1 ? 1.0 : iseven(i) && k == i - 1 ? -1.0 : 0.0
+             for i in 1:n, k in 1:n]
+    for r in (1, 3), k in 1:2
+      B, E = getproperty(te, Symbol("B", k))[r], getproperty(te, Symbol("E", k))[r]
+      B1, E1 = getproperty(t1e, Symbol("B", k))[r], getproperty(t1e, Symbol("E", k))[r]
+      @test E ≈ -B*Jm(size(B, 1)) atol=1e-14
+      @test E1 ≈ -B1*Jm(size(B1, 1)) atol=1e-14
+      @test B1^2 ≈ -getproperty(t1e, Symbol("H", k))[r] atol=1e-12
+      @test B ≈ B1 atol=1e-12
+    end
+    rf = RFCavity(L=0.1, voltage=1e6, rf_frequency=5*299792458.0/3.6,
+                  zero_phase=PhaseRef.AboveTransition)
+    ring6 = Beamline([Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/132), Drift(L=0.1),
+        Quadrupole(Kn1=-0.36, L=0.5, tilt=0.05), SBend(L=1.2, angle=pi/132), rf];
+        species_ref=e, pc_ref=1e9)
+    t6 = twiss(ring6; cols=["B1", "B2", "B3", "H1", "H2", "H3"], at=[1, 4])
+    for r in (1, 4), k in 1:3
+      B, H = getproperty(t6, Symbol("B", k))[r], getproperty(t6, Symbol("H", k))[r]
+      @test B^2 ≈ -H atol=1e-12
+    end
   end
 
   @testset "ESR Chromatic Functions vs Tao/Bmad" begin
@@ -2204,6 +2230,15 @@ using Test
     @test xf[1:5] ≈ x && yf[1:5] ≈ y && xf[9] ≈ xf[1]
     da32 = dynamic_aperture(bl; kw..., n_theta=5, deltas=[0.0], coordinates_number_type=Float32)
     @test da32.x ≈ x && da32.y ≈ y && da32.lost == da.lost
+      # (Float32 coordinates are tracked with the default t_ref of a Bunch, Float64 after
+      # BeamTracking 0.10.5: the kernel chains of the check for BatchParams are built with it too,
+      # not with a Float32 one, which cost 126 more MethodInstances in the first Float32 DA)
+    t_refs = Set(fieldtype(B, :t_ref) for m in methods(SciBmad.BTBL._track!)
+                 for mi in Base.specializations(m) if mi isa Core.MethodInstance
+                 for B in Base.unwrap_unionall(mi.specTypes).parameters
+                 if B isa DataType && B <: Bunch && isconcretetype(B) &&
+                    eltype(fieldtype(fieldtype(B, :coords), :v)) == Float32)
+    @test t_refs == Set([typeof(Bunch(zeros(Float32, 1, 6)).t_ref)])
     out = mktemp() do path, io
       redirect_stdout(io) do
         dynamic_aperture(bl; kw..., n_theta=3, deltas=[0.0])

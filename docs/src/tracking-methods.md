@@ -31,7 +31,8 @@ sb.options.display_height = 30
 Every element has a `tracking_method`, which sets how particles are pushed through it. When
 you construct an element with one of the element kinds, a default tracking method is chosen
 for you (see the table of [Element Kinds](#element.kinds)), for example `MatrixKick()` for a
-`Quadrupole` and `BendKick()` for an `SBend`. Any element with `L = 0` uses `Exact()`.
+`Quadrupole` and `BendKick()` for an `SBend`. Any element with `L = 0` uses `Exact()`. The ends
+of a magnet are tracked with its fringe field models instead (see [Fringe Tracking](#track.fringe)).
 
 A bare `LatElement()` has no tracking method, so you must set one yourself before tracking. The default can always be overridden, either during construction or afterwards:
 
@@ -86,8 +87,9 @@ and a few other settings, are set in the element's `UniversalParams`:
   integration steps. Collective effects (see [Collective Effects](collective.md)) and a
   ramping reference energy are recomputed and applied once per slice. If you only need more
   accuracy, increase `n_steps` instead, which is faster.
-- `fringe_at`: which ends of the element include fringe fields. Fringe fields are only
-  included at the ends of the whole element, not between its slices.
+- `fringe_at`: which ends of the element include fringe fields (see
+  [Fringe Tracking](#track.fringe)). Fringe fields are only included at the ends of the whole
+  element, not between its slices.
 - `rad_damping`: `true` if tracking should include the deterministic damping effect of radiation
 - `rad_fluctuations`: `true` if tracking should include the stochastic kicks of radiation
 
@@ -104,7 +106,12 @@ whose kicks are set by `n_cells`) are always tracked in one step, so `n_steps` m
 them. Elements with a patch or a map, and presently elements tracked with `SaganCavity`, also
 cannot be sliced.
 
-## Symplectic Integrators
+(track.body)=
+## Body Tracking
+
+The tracking methods below track the body of an element, between its ends.
+
+### Symplectic Integrators
 
 `DriftKick`, `MatrixKick`, `BendKick`, `SolenoidKick`, and `Implicit` are the various symplectic
 integrators provided in SciBmad. The first four split the motion through the element into a simple part that can be solved directly, and "kicks" with the rest in between. They differ in how the motion is split:
@@ -145,7 +152,7 @@ radiation is included, because the radiation is applied at each integration step
 are still taken in any case, so [callbacks](#track.callbacks) (e.g. used by `twiss` to
 compute its results inside elements) are executed at every step.
 
-## Exact
+### Exact
 
 ```{docstring} Exact
 ```
@@ -156,7 +163,7 @@ with no field (a drift), only a solenoid field, only a dipole field (also in a b
 an electric dipole field (`EMultipoleParams`). Setting the length of an element to zero
 switches its tracking method to `Exact` automatically.
 
-## Runge Kutta
+### Runge Kutta
 
 ```{docstring} RK4
 ```
@@ -167,10 +174,89 @@ together with any multipoles and bend in the element. It is not symplectic, and 
 support spin tracking at the moment.
 
 (track.sagan)=
-## Sagan Cavity
+### Sagan Cavity
 
 ```{docstring} SaganCavity
 ```
 
 See [SaganCavity Tracking](sagancavity-tracking.md) for how to use it, and
 [SaganCavity Physics](sagancavity-physics.md) for the model.
+
+(track.fringe)=
+## Fringe Tracking
+
+At the ends of a magnet, the field changes between zero and its value in the body. The two ends
+are tracked with the element's fringe field models: `fringe_in` at the entrance and `fringe_out`
+at the exit. Every element kind sets a default model for both ends, for example for the
+quadrupole `qf` from the beginning of this page:
+
+```{code-cell} julia
+qf.fringe_in
+```
+
+```{code-cell} python
+qf.fringe_in
+```
+
+At present the only model is `HardEdge`, the limit of a fringe field of zero length. Its
+`max_bmultipole` is the highest multipole with an edge (2: up to the sextupole), and
+`cylindrical_dipole` chooses the edge of a dipole field. For an `SBend` it is `false` by
+default; the docstring below describes both settings in full.
+
+The edges of a bend with face angles focus the beam. In this FODO cell the bends are rectangular:
+their face angles `e1` and `e2` are each half the bend angle.
+
+```{code-cell} julia
+@elements begin
+  qa = Quadrupole(Kn1=0.36, L=0.5)
+  qb = Quadrupole(Kn1=-0.36, L=0.5)
+  dc = Drift(L=1.0)
+  br = SBend(L=2.0, angle=pi/20, e1=pi/40, e2=pi/40)
+end
+cell = Beamline([qa, dc, br, dc, qb, dc, br, dc], species_ref=Species("electron"), pc_ref=18e9)
+tw = twiss(cell)
+tw.q1, tw.q2 # (0.1272, 0.1489)
+```
+
+```{code-cell} python
+with sb.elements():
+    qa = sb.Quadrupole(Kn1=0.36, L=0.5)
+    qb = sb.Quadrupole(Kn1=-0.36, L=0.5)
+    dc = sb.Drift(L=1.0)
+    br = sb.SBend(L=2.0, angle=np.pi/20, e1=np.pi/40, e2=np.pi/40)
+cell = sb.Beamline([qa, dc, br, dc, qb, dc, br, dc], species_ref=sb.Species("electron"),
+                   pc_ref=18e9)
+tw = sb.twiss(cell)
+tw.q1, tw.q2  # (0.1272, 0.1489)
+```
+
+Without the face angles, the tunes would be (0.1487, 0.1274). The horizontal edge focusing comes
+from the face angles, and the vertical edge focusing from the fringe field of the dipole. With
+`max_bmultipole = -1`, only a solenoid field keeps its edge, so the bends have no dipole edge. The
+vertical edge focusing is then gone, and the horizontal edge focusing stays:
+
+```{code-cell} julia
+br.fringe_in = HardEdge(max_bmultipole=-1)
+br.fringe_out = HardEdge(max_bmultipole=-1)
+twm = twiss(cell)
+twm.q1, twm.q2 # (0.1272, 0.1274)
+```
+
+```{code-cell} python
+br.fringe_in = sb.HardEdge(max_bmultipole=-1)
+br.fringe_out = sb.HardEdge(max_bmultipole=-1)
+twm = sb.twiss(cell)
+twm.q1, twm.q2  # (0.1272, 0.1274)
+```
+
+These models have `cylindrical_dipole = true`, the default of `HardEdge`, unlike the default model
+of an `SBend`. Without a dipole edge this makes no difference here, but with `max_bmultipole` of 0
+or more it would change the dipole edge: give `cylindrical_dipole = false` as well to keep the
+dipole edge of an `SBend`.
+
+An end has no fringe field at all if `fringe_at` leaves it out, or if its model is `nothing`.
+The field then ends at the plane of the element's end, so the face angle of that end has no
+effect either.
+
+```{docstring} HardEdge
+```

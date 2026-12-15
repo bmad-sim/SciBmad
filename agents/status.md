@@ -1,7 +1,9 @@
 # Status, history and measured facts
 
 Part of the SciBmad agent guide: `AGENTS.md` at the top of the repository is the core (rules,
-environment, verification) that every session loads; this file is read when working on tracking, `track`, closed orbit, dynamic aperture, contexts, the precompile workload, performance history, comparisons with other codes, or anything not covered by another file.
+environment, verification) that every session loads; this file is read when working on tracking,
+`track`, closed orbit, dynamic aperture, contexts, the precompile workload, performance history,
+or anything not covered by another file.
 Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in another file of
 `agents/`.
 
@@ -16,7 +18,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   remainder and Duals one by one. `track_spin!` does the same with `_rotate_spin!`. Why: KA 0.10
   compiles CPU kernels with POCL/GPUCompiler. On Julia 1.10 a CPU kernel in the precompile
   workload left device symbols in SciBmad's image, which Windows can't link (fixed in 0.7.1 by
-  broadcasts on Windows only; upstream reproducer `~/scibmad-release/windows-lts-issue.md`), and
+  broadcasts on Windows only), and
   in the distribution 0.9.1 build 1 every CPU kernel (`twiss`) failed to load PoCL from the build
   machine's path (KA's `const libopencl`; patched in `distribution/meta/patches`). Bitwise equal
   to the kernels (30 cases: coasting and 6D, radiation, batches of 1-37 particles, BatchParams,
@@ -47,6 +49,25 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   lowered either, so the defaults are `0.0`), and Metal cannot compile Float64. Equal to the old
   code for Float64 (bitwise over 10^6 phases and through the ESR's trombones), SIMD `Vec`s, TPS,
   `Dual`s; `2*(pi*p)` fails for a SIMD `Vec` (no `Irrational * Vec`). A test is still missing.
+- `track`'s turn loop (Dec 14 2026) is one prepared `track!(b, chains; n_turns, before_turn)`
+  call (two when `step_start > 0`: the first turn from `first_chain` by itself), so the threads of
+  `use_cpu_multithreading` are started once per call (BeamTracking's `agents/kernels.md`, "Kernel
+  chains and prepared tracking": chunks of a multiple of 16 Float64 (32 Float32) rows, about one
+  per thread, each through all turns by one task; from about 100 particles on ESR it pays; with
+  IBS and several chunks each launch threaded as before; TPS serially; on GPUs and through
+  KernelAbstractions nothing changes).
+  `before_turn` saves the rows of its chunk at the turn's start location and sets `slot`, the
+  saved turn's slot, now one entry per particle (chunks are in different turns); the callback
+  reads `slot[_first_particle(i)]` (a chunk is a multiple of the SIMD lanes); the reference time
+  and beta_gamma are written with the first particle. `dynamic_aperture` tracks through `track`.
+  Bitwise against the previous `track`, serial and threaded (-t 4) against serial: 20 cases (ESR
+  and FODO, Float32, spin, `step_start`, `save_every`, `at`, a `BatchParam` reference; rerun
+  with 301 particles, 4 chunks of 80/80/80/61 rows on 4 threads: threaded equal to serial).
+  Chunks of 128 particles were tried and not kept (slower up to 1000 ESR particles on 10
+  threads; BeamTracking's `agents/kernels.md`).
+  Speedups (prototype of the BeamTracking design, ESR Float64, Apple M4, per turn, serial /
+  threads per launch / chunks): 100 particles 7.41 / 28.5 / 2.85 ms, 10^4 699 / 147 / 73 ms;
+  `track` itself: to be measured.
 
 ### Contexts (Beamlines 0.13, Nov 2026)
 
@@ -69,27 +90,13 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   `f() = error()`; also without `return`; 1.10 is fine). A function called from `finally` that
   runs the loop works: `withvalues` uses `_pop_to!`. Don't write loops in `finally` blocks.
 
-### Comparison with other codes
+### ESR tracking time
 
-ESR (SciBmad's, 6,271 elements) without radiation against Xsuite (xtrack 0.118.7) and MAD-NG (1.1.15, a native arm64 build in
-`~/madng-arm64`), each converged to the same 1000-turn error with its cheapest settings (integrator
-order and steps per element kind), one thread, Apple M4. Scripts, the settings that make the codes
-compute the same physics (exact Hamiltonian everywhere, hard-edge fringes, MAD-NG `frngmax = 3` on
-each sextupole, sub-1e-10 m drifts removed for MAD-NG's `minlen`) and the method are in
-`~/scibmad-benchmarks/esr-codes/` (README). The converged codes agree to ~3e-10 (round-off floor
-~3e-9 of the metric). Nov 2026, ms per turn at a 1000-turn error ≤ 1e-7 (SciBmad: quads MatrixKick
-order 6 Yoshida x4, sextupoles DriftKick order 6):
-
-| Particles | SciBmad | Xsuite | MAD-NG (best of 5 processes) |
-|---|---|---|---|
-| 1 | 1.31 | 1.02 | 5.58 |
-| 10 | 4.92 | 7.67 | 6.89 |
-| 100 | 40.3 | 77.5 | 39.1 |
-| 1000 | 387 | 776 | 676 |
-
-At 1e-5 and 1e-8 the pattern is the same (SciBmad fastest at 10 and 1000 particles, level with
-MAD-NG at 100, 1.3-1.5x behind Xsuite for one particle). Rerun SciBmad's side after tracking
-changes (`time_sci.jl`, `tN_sci.jl`; settings may need re-selecting with `pareto.py`).
+ESR (SciBmad's, 6,271 elements) without radiation, at the cheapest settings that converge to a
+1000-turn error ≤ 1e-7 (quads MatrixKick order 6 Yoshida x4, sextupoles DriftKick order 6;
+exact Hamiltonian everywhere, hard-edge fringes), one thread, Apple M4, Nov 2026, ms per turn:
+1.31 (1 particle), 4.92 (10), 40.3 (100), 387 (1000). Rerun after tracking changes; the converged
+settings may need re-selecting.
 
 ### Status (Nov 2026)
 
@@ -316,7 +323,11 @@ Open items:
   now half the time); `theta_lims` beyond π failed the sanity check (angles now compared modulo
   2π); `verbose=false` still printed; `BatchParam`s in the lattice gave a meaningless result
   silently (each grid particle saw another entry), now an error (`_has_batches`: the prepared
-  chains' arguments and reference, ~60 ms on ESR, first call 4.62 -> 4.78 s). Default results
+  chains' arguments and reference, ~60 ms on ESR, first call 4.62 -> 4.78 s; its Bunch has the
+  default `t_ref` (Float64 also for Float32 coordinates in BeamTracking after 0.10.5),
+  like the tracked one: with `t_ref=zero(T)` the first Float32 DA compiled 1170 instead of 1044
+  MethodInstances of BeamTracking, Beamlines and SciBmad, 105 of them for a Float32-`t_ref`
+  Bunch; results bitwise the same, test in "dynamic_aperture"). Default results
   bitwise unchanged (coasting, 6D, limited angles). With `delta_dependent_orbits` forced on a ring
   with RF, the orbits are computed without RF but tracking runs with RF on unless `rf_on=false` is
   passed: intentional (maintainer, Nov 2026; documented). A ramped reference energy fails in the
@@ -333,9 +344,8 @@ Open items:
   with `batch_index` fails for batched lengths (it would need each length's `batch_index` entry
   for `s`) and for batched reference energies (`Cannot convert BatchParam to Float64`); batched
   element strengths work.
-  `batch_dynamic_aperture(ring, names, X; ...)` (Dec 1 2026, `src/dynamic_aperture.jl`, from
-  the prototype in `~/Documents/ESR/v7.0.0/18GeV/cpu-errors/da-tools.jl`): versions of the ring
-  as the rows of `X` and the first index of the results (column `j` of `X`: the batch of
+  `batch_dynamic_aperture(ring, names, X; ...)` (Dec 1 2026, `src/dynamic_aperture.jl`): versions
+  of the ring as the rows of `X` and the first index of the results (column `j` of `X`: the batch of
   `names[j]`, as a Bunch's `v[particle, coord]`; maintainer, Dec 1 2026), values of the context
   variables `names`, set as `BatchParam`s (with
   `withvalues`, so restored); one batched closed orbit (per version, or per version and δ with
@@ -431,17 +441,14 @@ Open items:
 - Docs (`docs/`) were updated page by page in TOC order (`docs/toctree.md`, see "Writing docs"); 
   all pages are done (README, `lattices/RCSV5S0.jl` too). A second review in the settled style
   (Nov 22 2026) went through every page (twiss, parametric-nf, optimize, fma rewritten; physics
-  pages checked against the kernels); Sphinx builds without warnings. Release texts for 0.8:
-  `~/scibmad-release/scibmad-0.8-release-notes.md`, `scibmad-0.8-pr.md` (the whole branch),
-  `slack-0.8.md`. `coordinates.md` no longer describes 
-  what SciBmad does not have (floor coordinates, `FloorParams`, `Girder`, `Fork`, reversed 
+  pages checked against the kernels); Sphinx builds without warnings. `coordinates.md` no longer
+  describes what SciBmad does not have (floor coordinates, `FloorParams`, `Girder`, `Fork`, reversed 
   elements, reflection patches); it keeps the frame math the misalignment sections use. 
   `twiss.md` has an open-lattice example (`initial` and `a_initial`, tested in "Open-lattice Twiss"
   and "Open-line Twiss from initial Twiss parameters").
   Open for the maintainer:
   - A showcase draft (README gallery, first-look example, Speed section, a Performance page with
-    figures) is on the local branch `docs-showcase`, not for release; figure data and scripts in
-    `~/scibmad-benchmarks/docs-figures/`.
+    figures) is on the local branch `docs-showcase`, not for release.
   - SaganCavity: an element with `dE_ref` carries `InitialBeamlineParams`, so it must be the first
     element of a `Beamline` (a `Branch` splits there; BeamTracking's tests use `Branch`). On crest
     (default `zero_phase`), 1 MV gives an electron 1 MeV: `dE_ref = 1e6` leaves pz at 5e-17
@@ -463,23 +470,23 @@ Open items:
   `tw.beta1(qd, "exit")` call it, translating a name for `end`, `slice(None)`/"all" to a Julia
   colon, Python ranges/lists to Julia vectors, strings like "exit" to symbols.
 - Notebooks (`examples/julia`) are rerun with `jupyter nbconvert --to notebook --execute --inplace` 
-  (condamatt env) and `JUPYTER_PATH=<scratch>/jupyter`, holding a kernelspec with the notebooks' 
+  and `JUPYTER_PATH=<scratch>/jupyter`, holding a kernelspec with the notebooks' 
   kernel name that runs a scratch environment (plus Plots, CairoMakie, LaTeXStrings, Metal, IJulia),
-  so the notebook metadata and `~/Library/Jupyter` stay unchanged. Check every number quoted in 
-  the markdown against the new output (orbit-response quoted a stale dy/dtilt, 3% off).
+  so the notebook metadata and the user's kernelspecs stay unchanged. Check every number quoted
+  in the markdown against the new output (orbit-response quoted a stale dy/dtilt, 3% off).
   The kernelspec needs `--color=yes` in its `argv` (as IJulia's `installkernel` writes it):
   without it `Base.have_color` is `nothing`, IJulia passes that as `:color` of its stderr, and
   GPUCompiler's `__init__` fails ("Cannot convert Nothing to Bool") on `using SciBmad`. Execute into
   the scratch directory first (`--output-dir`), compare the outputs with the committed notebook,
   then copy it back. nbconvert stores every `\r` progress update (`dynamic_aperture`'s "Finished
   turn ...") as its own output; merge consecutive stream outputs and keep the text after the last
-  `\r` per line, as the committed notebooks have it. The login shell sets
-  `PYTHON_JULIACALL_PROJECT` and `PYTHON_JULIACALL_EXE` to empty strings, which juliacall rejects:
-  set them (to the scratch environment and its Julia) along with the `PYTHON_JULIAPKG_*` ones.
+  `\r` per line, as the committed notebooks have it. juliacall rejects `PYTHON_JULIACALL_PROJECT`
+  and `PYTHON_JULIACALL_EXE` set to empty strings (as a login shell may set them): set them (to
+  the scratch environment and its Julia) along with the `PYTHON_JULIAPKG_*` ones.
   Last run Nov 22 2026, all six notebooks: outputs identical to the committed ones except
   `ags-spin-ramp` (Julia: the `TrackResult` display and the elapsed time; committed).
   IJulia ≥ 1.34 has no `src/kernel.jl`: the kernelspec runs `-e "import IJulia;
   IJulia.run_kernel()" {connection_file}`. The Python notebooks run through juliacall with
   `PYTHON_JULIAPKG_PROJECT=<env>`, `PYTHON_JULIAPKG_OFFLINE=yes`, `PYTHON_JULIAPKG_EXE=<julia>`;
-  PythonCall in that env must be juliacall's version (0.9.31 for condamatt's juliacall; with a
+  PythonCall in that env must be juliacall's version (e.g. 0.9.31; with a
   newer one Python fails to start: "initialization of math did not return an extension module").

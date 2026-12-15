@@ -159,8 +159,6 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     end
     res = track(fodo_rad, v0=rand(4, 6) .* 1e-5)
     tw = twiss(fodo_rad)
-    # 32-bit coordinates
-    res = track(fodo, v0=Float32.(rand(4, 6) .* 1e-5))
     # twiss
     # first order and second order
     tw = twiss(fodo)

@@ -117,8 +117,7 @@ plainly what was not verified and what could be wrong. Never present unverified 
 - **PR descriptions** (when asked): a Markdown file outside the repository covering everything on the 
   branch relative to `main` (`git log main..HEAD` plus uncommitted changes), with the sections Summary, 
   Breaking/Behavior changes (each quantified), Fixes, Internal changes, Tests, Verification, Open. 
-  Only claim test runs that have finished. The current release texts (PR descriptions, release notes,
-  Slack message for SciBmad, BeamTracking and Beamlines) are in `~/scibmad-release/`.
+  Only claim test runs that have finished.
 
 ### Environment
 
@@ -129,6 +128,11 @@ plainly what was not verified and what could be wrong. Never present unverified 
   NonlinearNormalForm, TPSAInterface) and add BenchmarkTools, Profile, Test, DelimitedFiles (for 
   BeamTracking's own tests, its test dependencies: see `BeamTracking/AGENTS.md`). One environment 
   per Julia version.
+- **Work in a `git worktree`** (outside the repositories) of the branch the work lands on (the
+  open PR branch, or the release branch), with its own scratch environment developing it; for
+  local commits, a new local branch (the PR branch may be checked out elsewhere). The clones in
+  `~/.julia/dev` are shared with other sessions and may be on other branches or hold their
+  uncommitted work: don't change their branches or files.
 - **Precompilation of SciBmad's workload is off in scratch environments** (it takes very long): 
   put `[SciBmad]` / `precompile_workload = false` in the environment's `LocalPreferences.toml`, and 
   run Pkg operations with `JULIA_PKG_PRECOMPILE_AUTO=0`. The dependencies keep their caches; 
@@ -147,10 +151,11 @@ plainly what was not verified and what could be wrong. Never present unverified 
 - Julia versions (`juliaup`): `+lts` (1.10, aarch64), `+release` (1.13), `+1.10.13~x64` (x86-64 
   under Rosetta, for x86 `code_native`; no substitute for x86 CI). CI of SciBmad and BeamTracking 
   runs `lts` and `1`; check both when allocations, inference or timings matter.
-- Bmad/Tao for comparisons: `~/miniconda3/envs/condamatt/bin/tao -lat <file.bmad> -noplot 
-  -command "show universe; quit"` (tunes, chromaticities, `Alpha_p` momentum compaction, `Eta_p` 
-  slip factor, ...); `show lat -pipe ...` for tables (see the header of `test/runtests.jl`). Write 
-  the Bmad lattice to match the SciBmad one exactly (Bmad `k1` is `Kn1`).
+- Bmad/Tao for comparisons: `tao` from the Bmad distribution (e.g. its conda package),
+  `tao -lat <file.bmad> -noplot -command "show universe; quit"` (tunes, chromaticities, `Alpha_p`
+  momentum compaction, `Eta_p` slip factor, ...); `show lat -pipe ...` for tables (see the
+  header of `test/runtests.jl`). Write the Bmad lattice to match the SciBmad one exactly (Bmad
+  `k1` is `Kn1`).
 - One SciBmad testset alone: copy the `@testset` block from `test/runtests.jl` into a script 
   starting with `using SciBmad, GTPSA, Test` and run it (the full file takes minutes). For a 
   negative control, run the same script with the fix stashed (`git stash push -- <files>`, then 
@@ -209,9 +214,10 @@ plainly what was not verified and what could be wrong. Never present unverified 
 - `src/closed_orbit.jl`: `find_closed_orbit` (BatchSolve Newton over `track!`), `coast_check`;
   its kernels run as loops on the CPU (why: `agents/status.md`, "Source details").
 - `src/track.jl`: `track`, `TrackConfig`, `TrackResult`, `track_spin`. `track` and 
-  `dynamic_aperture` build the kernel chains once per call (`BTBL.prepare`) and run them every 
-  turn with `track!(bunch, chains; <launch keywords>)` (bitwise equal to `track!` per turn); 
-  `track`'s `elapsed_time` excludes building them (about one turn of one particle).
+  `dynamic_aperture` build the kernel chains once per call (`BTBL.prepare`) and run all turns in 
+  one `track!(bunch, chains; n_turns, before_turn, <launch keywords>)` call (two when 
+  `step_start > 0`; bitwise equal to `track!` per turn); `track`'s `elapsed_time` excludes 
+  building them (about one turn of one particle).
 - `src/locations.jl`: the locations of a Beamline for `twiss`, `track`, their results and
   `TwissExpr` (see "Locations" under "Matching" below).
 - `src/twiss/`: `twiss.jl` (`twiss` and its phases), `twiss_operators.jl` (one function per 
@@ -266,6 +272,9 @@ the cost of a subagent is (its start context + its output) x (its tool calls). K
   instructions (Claude Code's Explore).
 - Workers keep their context small (logs to files, `tail`/`grep`, several steps per call) and
   return structured results; the lead keeps the record (handoff file, topic file).
+- Never message a running agent of a workflow (Claude Code's `SendMessage`): it starts a second
+  copy that edits the same files. Message an agent only after it has stopped; unfinished agents
+  of a workflow that were never messaged restart from their saved state when it is resumed.
 
 ## Topic files (`agents/`)
 
@@ -273,7 +282,7 @@ the cost of a subagent is (its start context + its output) x (its tool calls). K
 |---|---|
 | `agents/twiss.md` | `twiss` (phases, orders, fixed point, `initial`, `r`/`m` columns, table), columns and their physics, NonlinearNormalForm |
 | `agents/matching.md` | `src/match/`: `optimize!`, lazy sources, GN/LM/CMAES, knobs, the engine, tolerances |
-| `agents/status.md` | tracking, `track`, closed orbit, dynamic aperture, contexts, trombones, precompile workload, measured performance and history, other codes, open items |
+| `agents/status.md` | tracking, `track`, closed orbit, dynamic aperture, contexts, trombones, precompile workload, measured performance and history, open items |
 | `agents/performance.md` | refactors meant to cost nothing, compile cost, package image size |
 | `agents/docs.md` | documentation pages, docstrings, notebooks, the Julia and Python versions of the pages |
 | `agents/python.md` | PySciBmad (`python/`) |
