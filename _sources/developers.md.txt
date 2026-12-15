@@ -258,7 +258,8 @@ How to build the documentation, also without running its code, is described in i
 | `Benchmark.yml` | PRs into `main` | `julia/benchmark/benchmarks.jl` with SciBmad of the PR and of `main`, in the job summary |
 | `Release.yml` | release tags, PRs that change `distribution/`, by hand | builds the distribution and checks that GPU packages can be added to it; for a release publishes it and the Python package (below) |
 | `GPU.yml` | weekly, by hand | installs the two newest releases of pyscibmad with `pip` and adds the GPU packages from Python, as users do; a failed weekly run opens an issue |
-| `TagBot.yml`, `CompatHelper.yml` | after a registration, daily | tags releases, proposes compat updates for `julia/` |
+| `TagBot.yml` | after a registration | tags releases |
+| Dependabot (`.github/dependabot.yml`) | weekly | proposes compat updates for `julia/` and updates of the GitHub Actions used |
 | `docs-preview-cleanup.yml` | a PR is closed | removes the PR's docs preview |
 
 ## Making a Release

@@ -842,11 +842,15 @@ belong on this page.</p></li>
 <td><p>weekly, by hand</p></td>
 <td><p>installs the two newest releases of pyscibmad with <code class="docutils literal notranslate"><span class="pre">pip</span></code> and adds the GPU packages from Python, as users do; a failed weekly run opens an issue</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">TagBot.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">CompatHelper.yml</span></code></p></td>
-<td><p>after a registration, daily</p></td>
-<td><p>tags releases, proposes compat updates for <code class="docutils literal notranslate"><span class="pre">julia/</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">TagBot.yml</span></code></p></td>
+<td><p>after a registration</p></td>
+<td><p>tags releases</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">docs-preview-cleanup.yml</span></code></p></td>
+<tr class="row-even"><td><p>Dependabot (<code class="docutils literal notranslate"><span class="pre">.github/dependabot.yml</span></code>)</p></td>
+<td><p>weekly</p></td>
+<td><p>proposes compat updates for <code class="docutils literal notranslate"><span class="pre">julia/</span></code> and updates of the GitHub Actions used</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">docs-preview-cleanup.yml</span></code></p></td>
 <td><p>a PR is closed</p></td>
 <td><p>removes the PR’s docs preview</p></td>
 </tr>
