@@ -331,7 +331,7 @@ jobs:
           rm -rf "$USER_DATA"; mkdir -p "$USER_DATA"
           build/conda/payload/bin/julia meta/test_gpu_packages.jl
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: conda-${{ matrix.os }}-${{ matrix.arch }}
           path: distribution/build/conda/pkg/**/*.conda
