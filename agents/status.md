@@ -323,7 +323,11 @@ Open items:
   now half the time); `theta_lims` beyond π failed the sanity check (angles now compared modulo
   2π); `verbose=false` still printed; `BatchParam`s in the lattice gave a meaningless result
   silently (each grid particle saw another entry), now an error (`_has_batches`: the prepared
-  chains' arguments and reference, ~60 ms on ESR, first call 4.62 -> 4.78 s). Default results
+  chains' arguments and reference, ~60 ms on ESR, first call 4.62 -> 4.78 s; its Bunch has the
+  default `t_ref` (Float64 also for Float32 coordinates in BeamTracking after 0.10.5),
+  like the tracked one: with `t_ref=zero(T)` the first Float32 DA compiled 1170 instead of 1044
+  MethodInstances of BeamTracking, Beamlines and SciBmad, 105 of them for a Float32-`t_ref`
+  Bunch; results bitwise the same, test in "dynamic_aperture"). Default results
   bitwise unchanged (coasting, 6D, limited angles). With `delta_dependent_orbits` forced on a ring
   with RF, the orbits are computed without RF but tracking runs with RF on unless `rf_on=false` is
   passed: intentional (maintainer, Nov 2026; documented). A ramped reference energy fails in the

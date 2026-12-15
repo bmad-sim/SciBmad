@@ -2230,6 +2230,15 @@ using Test
     @test xf[1:5] ≈ x && yf[1:5] ≈ y && xf[9] ≈ xf[1]
     da32 = dynamic_aperture(bl; kw..., n_theta=5, deltas=[0.0], coordinates_number_type=Float32)
     @test da32.x ≈ x && da32.y ≈ y && da32.lost == da.lost
+      # (Float32 coordinates are tracked with the default t_ref of a Bunch, Float64 after
+      # BeamTracking 0.10.5: the kernel chains of the check for BatchParams are built with it too,
+      # not with a Float32 one, which cost 126 more MethodInstances in the first Float32 DA)
+    t_refs = Set(fieldtype(B, :t_ref) for m in methods(SciBmad.BTBL._track!)
+                 for mi in Base.specializations(m) if mi isa Core.MethodInstance
+                 for B in Base.unwrap_unionall(mi.specTypes).parameters
+                 if B isa DataType && B <: Bunch && isconcretetype(B) &&
+                    eltype(fieldtype(fieldtype(B, :coords), :v)) == Float32)
+    @test t_refs == Set([typeof(Bunch(zeros(Float32, 1, 6)).t_ref)])
     out = mktemp() do path, io
       redirect_stdout(io) do
         dynamic_aperture(bl; kw..., n_theta=3, deltas=[0.0])
