@@ -25,6 +25,9 @@ SciBmad development is progressing rapidly. Features included in the current sta
 - 6D symplectic particle tracking with spin and radiation
 - A choice of tracking method for each element: drift-kick, matrix-kick, bend-kick,
   solenoid-kick, and implicit symplectic integrators (arbitrary electromagnetic fields) of order 2 to 10 (tested against PTC), exact maps, and Runge-Kutta
+- Hard-edge fringe fields at the ends of elements for every tracking method, with a model chosen
+  for each end: the exact bend edge with face angles, and multipole edges of any order and
+  solenoid edges
 - Exact electric dipole tracking
 - Intrabeam scattering (IBS), with elements split into slices to apply it several times inside an
   element
@@ -65,7 +68,8 @@ SciBmad development is progressing rapidly. Features included in the current sta
 - Parallel on CPUs and GPUs (NVIDIA, AMD, Intel and Apple): tracking, closed orbits, dynamic
   aperture, IBS, NAFF, and Newton and Levenberg-Marquardt solvers
 - CPU/GPU parallelized over both particles _and lattices_ via `BatchParam`
-- Also supports 32-bit precision on CPUs and GPUs (including Apple Metal), including with time-dependent and batch parameters
+- Also supports 32-bit precision on CPUs and GPUs (including Apple Metal), including with time-dependent and batch parameters,
+  with tunes and the spin length accurate over many turns
 
 **Ease of use**
 - One way to read results: Twiss columns, tracking results and matching targets are all read at
