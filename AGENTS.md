@@ -275,13 +275,23 @@ the cost of a subagent is (its start context + its output) x (its tool calls). K
   Serial work (timing on a quiet machine, a fix, commits) stays with the lead or one worker.
 - A brief is self-contained and short (goal, exact paths and commands, pass criteria, what to
   report). It names the one topic file the step needs; it never says "read the handoff and the
-  AGENTS.md files first".
+  AGENTS.md files first". Check every fact in a brief (variants, file versions, what earlier rounds
+  measured) against the record before sending it: workers inherit the lead's mistakes.
+- Before fanning out: check the preconditions (cluster maintenance, quotas and concurrency limits
+  of CI runners, permission for every remote step, load on a shared machine), build the
+  infrastructure and any shared harness serially and pass one small pilot run, then submit in
+  priority order (the blocking items first).
+- Outward-facing actions (pushing, publishing, creating repositories) belong to the lead, with the
+  maintainer's approval; a brief may use only a channel the maintainer approved for agents, named
+  with its limits.
 - Choose the model and effort per step: running briefed scripts and reporting numbers (a cheaper
   model, low effort); implementing or analyzing (the lead's model, medium effort); adversarial
   review of physics claims (high effort). Read-only searches: an agent type without project
   instructions (Claude Code's Explore).
 - Workers keep their context small (logs to files, `tail`/`grep`, several steps per call) and
-  return structured results; the lead keeps the record (handoff file, topic file).
+  return structured results; the lead keeps the record (handoff file, topic file). One writer per
+  file: never two concurrent agents or workflows editing the same file. Subagents return their
+  reports as text; the lead saves them.
 - Never message a running agent of a workflow (Claude Code's `SendMessage`): it starts a second
   copy that edits the same files. Message an agent only after it has stopped; unfinished agents
   of a workflow that were never messaged restart from their saved state when it is resumed.
