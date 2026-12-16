@@ -188,10 +188,20 @@ plainly what was not verified and what could be wrong. Never present unverified 
   the physics they encode was wrong, and then from an independent calculation, saying so to the 
   maintainer.
 - **Performance:** alternate A/B runs in fresh processes at least twice and use the minimum 
-  (`@belapsed … samples=7 evals=1`). Break a slow function into its phases and time each before 
-  optimizing. In profiles, garbage collection is attributed to whichever line allocates, so per-line 
-  shares of allocating code mislead: confirm with BenchmarkTools on the individual pieces, and 
-  measure the GC share with `@timed`.
+  (`@belapsed … samples=7 evals=1`) for code that does not allocate (the tracking kernels). For
+  allocating code (`twiss`, TPS) the minimum after a garbage collection depends on the live heap
+  of the process, not on the code: a process that compiled more at run time collects less often
+  inside the timed call (a `twiss` "1.36x slower from package images" was this, Dec 2026). Time
+  such code in steady state (many calls back to back, collections included), report the GC time
+  and the number of pauses with the times, and compare processes with similar heaps. Break a slow
+  function into its phases and time each before optimizing. In profiles, garbage collection is
+  attributed to whichever line allocates, so per-line shares of allocating code mislead: confirm
+  with BenchmarkTools on the individual pieces, and measure the GC share with `@timed`.
+- **A slowdown needs a mechanism before it is reported:** instruction counts (`perf stat` on
+  Linux), allocations, GC time and pauses, run-time compilation (`--trace-compile`). Equal
+  instruction counts with different times point to the environment (heap, GC, node), not the
+  code. Settle a cause with a control that changes only it (e.g. a large unused array raises the
+  live heap without changing any code).
 - **Changes meant to cost nothing (refactors, image size): compare the machine code first, time
   second.** Timings cannot show a cost of 1-2%. The recipe (instruction mix per compiled method
   instance, its noise, GC frames), merging type variants and what a package image is made of:
