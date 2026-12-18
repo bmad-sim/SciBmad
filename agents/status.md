@@ -193,6 +193,9 @@ LLVM fuses less in the image (Julia 1.10 builds image code with `CodeGenOpt::Agg
 `aotcompile.cpp`; the JIT with the `-O` level, `Default` at -O2; untested). Consequence for
 bitwise checks: compare runs that compile the same kernels the same way (a workload change moves
 kernels between image and JIT).
+Dec 2026 (BeamTracking 0.10.6, its own vector math `VecMath` instead of SIMDMathFunctions): no
+`contract` flags. Image = JIT on 472 of 472 probe cases (Neoverse-N2, Apple M1, macOS Intel, x86
+Linux); on x86 with Julia 1.13, 4 `ibs_gauss` cases differ by ~5e-20 (open).
 
 Open items:
 - GTPSA aborts the Julia process (no exception) when two Descriptors are mixed or an invalid
