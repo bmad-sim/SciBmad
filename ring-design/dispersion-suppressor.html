@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -585,7 +583,7 @@ twiss. <code class="docutils literal notranslate"><span class="pre">tw_af</span>
 </ol>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">tw_dsf</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ds_f</span><span class="p">,</span><span class="w"> </span><span class="n">a_initial</span><span class="o">=</span><span class="n">tw_af</span><span class="o">.</span><span class="n">a</span><span class="p">[</span><span class="k">end</span><span class="p">])</span>
+<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">tw_dsf</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">ds_f</span><span class="p">,</span><span class="w"> </span><span class="n">a_initial</span><span class="o">=</span><span class="n">tw_af</span><span class="o">.</span><span class="n">a</span><span class="p">[</span><span class="k">end</span><span class="p">])</span>
 </pre></div>
 </div>
 </div>
@@ -641,7 +639,7 @@ it at every location, <code class="docutils literal notranslate"><span class="pr
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 21 iterations, 22 evaluations (1 with derivatives), 1.46 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 21 iterations, 22 evaluations (1 with derivatives), 1.74 s
  Target    value                    goal    met
  dx[end]   -4.3282565029999998e-16  == 0.0  yes
  dpx[end]  -4.6837533849999996e-17  == 0.0  yes

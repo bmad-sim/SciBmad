@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -641,7 +639,7 @@ field <code class="docutils literal notranslate"><span class="pre">Kn0L</span></
 </ol>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">tw_orbit</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">)</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">tw_orbit</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">)</span>
 <span class="n">res</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">optimize</span><span class="p">(</span><span class="n">vary</span><span class="o">=</span><span class="p">[</span><span class="n">sb</span><span class="o">.</span><span class="n">Knob</span><span class="p">(</span><span class="n">kicker</span><span class="p">,</span> <span class="s2">"Kn0L"</span><span class="p">)</span> <span class="k">for</span> <span class="n">kicker</span> <span class="ow">in</span> <span class="n">hkickers</span><span class="p">],</span>
                   <span class="n">minimize</span><span class="o">=</span><span class="n">sb</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">sb</span><span class="o">.</span><span class="n">abs2</span><span class="p">,</span> <span class="n">tw_orbit</span><span class="o">.</span><span class="n">x</span><span class="p">[[</span><span class="n">bpm</span><span class="p">]]))</span>
 <span class="n">res</span><span class="o">.</span><span class="n">converged</span><span class="p">,</span> <span class="n">res</span><span class="o">.</span><span class="n">iterations</span>
@@ -702,7 +700,7 @@ with its parameters (including deferred expressions). The copy keeps the context
     <span class="k">while</span> <span class="nb">abs</span><span class="p">(</span><span class="n">dx</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mf">3e-5</span><span class="p">:</span>
         <span class="n">dx</span> <span class="o">=</span> <span class="mf">1e-5</span><span class="o">*</span><span class="n">rng</span><span class="o">.</span><span class="n">standard_normal</span><span class="p">()</span>
     <span class="n">q</span><span class="o">.</span><span class="n">x_offset</span> <span class="o">=</span> <span class="n">dx</span>
-<span class="n">tw_err</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring_err</span><span class="p">)</span>
+<span class="n">tw_err</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">ring_err</span><span class="p">)</span>
 <span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">sb</span><span class="o">.</span><span class="n">value</span><span class="p">(</span><span class="n">tw_err</span><span class="o">.</span><span class="n">x</span><span class="p">[</span><span class="s2">"bpm"</span><span class="p">])))</span>  <span class="c1"># The largest BPM reading [m]</span>
 </pre></div>
 </div>

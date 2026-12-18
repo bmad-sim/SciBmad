@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -594,7 +592,7 @@
 <span class="cm">  Adjust the sextupoles to make chromaticities to be +1 </span>
 <span class="cm">  using SciBmad's autodiff + parametric normal form</span>
 <span class="cm">=#</span>
-<span class="n">te</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
+<span class="n">te</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
 <span class="n">sol</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">optimize!</span><span class="p">(</span><span class="n">vary</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="nd">@knob</span><span class="p">(</span><span class="n">sf</span><span class="o">.</span><span class="n">Kn2</span><span class="p">),</span><span class="w"> </span><span class="nd">@knob</span><span class="p">(</span><span class="n">sd</span><span class="o">.</span><span class="n">Kn2</span><span class="p">)],</span>
 <span class="w">                </span><span class="n">targets</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="n">te</span><span class="o">.</span><span class="n">dq1</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">te</span><span class="o">.</span><span class="n">dq2</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">1</span><span class="p">])</span>
 
@@ -1111,10 +1109,10 @@ tw.dq2 = -0.008253153240321198
 </div>
 </div>
 </div>
-<p>We want to adjust the sextupoles <code class="docutils literal notranslate"><span class="pre">sf</span></code> and <code class="docutils literal notranslate"><span class="pre">sd</span></code> so that these values are both <code class="docutils literal notranslate"><span class="pre">+1</span></code>. To do this, we first form a lazy twiss of our Beamline with <code class="docutils literal notranslate"><span class="pre">lazy_twiss</span></code> - this allows us to form mathematical expressions for <em>any</em> output of regular <code class="docutils literal notranslate"><span class="pre">twiss</span></code>, which we can then use in optimizations.</p>
+<p>We want to adjust the sextupoles <code class="docutils literal notranslate"><span class="pre">sf</span></code> and <code class="docutils literal notranslate"><span class="pre">sd</span></code> so that these values are both <code class="docutils literal notranslate"><span class="pre">+1</span></code>. To do this, we first form a lazy twiss of our Beamline with <code class="docutils literal notranslate"><span class="pre">lz_twiss</span></code> - this allows us to form mathematical expressions for <em>any</em> output of regular <code class="docutils literal notranslate"><span class="pre">twiss</span></code>, which we can then use in optimizations.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">te</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
+<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">te</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -1161,14 +1159,14 @@ is done using <code class="docutils literal notranslate"><span class="pre">&#64;
 the optimization:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">te</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
+<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">te</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
 <span class="n">sol</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">optimize!</span><span class="p">(</span><span class="n">vary</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="nd">@knob</span><span class="p">(</span><span class="n">sf</span><span class="o">.</span><span class="n">Kn2</span><span class="p">),</span><span class="w"> </span><span class="nd">@knob</span><span class="p">(</span><span class="n">sd</span><span class="o">.</span><span class="n">Kn2</span><span class="p">)],</span>
 <span class="w">                </span><span class="n">targets</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="n">te</span><span class="o">.</span><span class="n">dq1</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">te</span><span class="o">.</span><span class="n">dq2</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">1</span><span class="p">])</span>
 </pre></div>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 0.601 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 0.861 s
  Target       value  goal    met
  q1[delta=1]  1.0    == 1.0  yes
  q2[delta=1]  1.0    == 1.0  yes
@@ -1217,7 +1215,7 @@ df:
 </div>
 <p>Under the hood, <code class="docutils literal notranslate"><span class="pre">optimize!</span></code> uses SciBmad’s automatic differentiation and
 parametric normal form to achieve an exact, and fast, match.</p>
-<p><code class="docutils literal notranslate"><span class="pre">lazy_twiss</span></code> enables powerful accelerator lattice design and optimization workflows. Outputs of a lazy twiss (such as the optics functions) can be passed into other lazy twisses as initial conditions. For example, after matching arc FODO cells, one can pass the output values easily into another lazy twiss that is then used to match the arc FODO cells to a straight section. Derivatives of various quantities including w.r.t. knobs can also be matched through the same interface, for example as done in the Linear Optics from Closed Orbits (LOCO) algorithm. For all details, see the <a class="reference internal" href="optimize.html"><span class="std std-doc">Matching and Optimization</span></a> section of the documentation.</p>
+<p><code class="docutils literal notranslate"><span class="pre">lz_twiss</span></code> enables powerful accelerator lattice design and optimization workflows. Outputs of a lazy twiss (such as the optics functions) can be passed into other lazy twisses as initial conditions. For example, after matching arc FODO cells, one can pass the output values easily into another lazy twiss that is then used to match the arc FODO cells to a straight section. Derivatives of various quantities including w.r.t. knobs can also be matched through the same interface, for example as done in the Linear Optics from Closed Orbits (LOCO) algorithm. For all details, see the <a class="reference internal" href="optimize.html"><span class="std std-doc">Matching and Optimization</span></a> section of the documentation.</p>
 </section>
 <section id="track">
 <h3>Track<a class="headerlink" href="#track" title="Link to this heading">¶</a></h3>
@@ -1261,7 +1259,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 0.000220143 seconds
+elapsed_time = 0.000336802 seconds
 
 start = 1
 turns = 0:1:10
@@ -1290,17 +1288,17 @@ bunch                    the Bunch at the end of tracking
 </div>
 <div class="cell_output docutils container">
 <div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>11-element Vector{Float64}:
-  6.016368034784519e-6
-  3.678199842022518e-5
-  6.362179717499363e-5
-  8.336937173443485e-5
-  9.369356117557461e-5
-  9.337517340548434e-5
-  8.245192016535591e-5
-  6.221388232967485e-5
-  3.5050081769351664e-5
-  4.164892560197859e-6
- -2.68013278296323e-5
+ 9.58626303869587e-6
+ 1.790154097645194e-5
+ 2.5685603872971422e-5
+ 3.2020405052035785e-5
+ 3.615848781335143e-5
+ 3.761149679523825e-5
+ 3.6208050007049726e-5
+ 3.2114006405927124e-5
+ 2.5812708169946695e-5
+ 1.8047621112137364e-5
+ 9.734312734769891e-6
 </pre></div>
 </div>
 </div>

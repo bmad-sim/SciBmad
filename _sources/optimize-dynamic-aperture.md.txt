@@ -85,22 +85,22 @@ tw0 = sb.twiss(cells, chrom=2, at=[])
 tw0.dq1, tw0.dq2
 ```
 
-{jl}`lazy_dynamic_aperture`{py}`sb.lazy_dynamic_aperture` gives the quantities of `dynamic_aperture`
-as expressions, as {jl}`lazy_twiss`{py}`sb.lazy_twiss` does for `twiss` (see [Matching and
+{jl}`lz_dynamic_aperture`{py}`sb.lz_dynamic_aperture` gives the quantities of `dynamic_aperture`
+as expressions, as {jl}`lz_twiss`{py}`sb.lz_twiss` does for `twiss` (see [Matching and
 Optimization](optimize.md)). They are read in the same way as the result of `dynamic_aperture`, and
 nothing is computed until a value is needed:
 
 ```{code-cell} julia
 settings = (n_turns=50, emit_1=1e-6, emit_2=1e-7, n_r=11, n_theta=5, max_sig_x=80,
             max_sig_y=500, deltas=[0.0, 0.01, 0.02], min_area=0.1)
-lda = lazy_dynamic_aperture(cells; settings...)
+lda = lz_dynamic_aperture(cells; settings...)
 value(lda.area[:]) # the areas at δ = 0, 1% and 2%
 ```
 
 ```{code-cell} python
 settings = dict(n_turns=50, emit_1=1e-6, emit_2=1e-7, n_r=11, n_theta=5, max_sig_x=80,
                 max_sig_y=500, deltas=[0.0, 0.01, 0.02], min_area=0.1)
-lda = sb.lazy_dynamic_aperture(cells, **settings)
+lda = sb.lz_dynamic_aperture(cells, **settings)
 sb.value(lda.area[:])  # the areas at δ = 0, 1% and 2%
 ```
 
@@ -120,7 +120,7 @@ The dynamic aperture has no derivatives, so it needs an optimizer that does not 
 ```{code-cell} julia
 using Random
 
-tw = lazy_twiss(cells)
+tw = lz_twiss(cells)
 knobs = [@knob(cells.context.ksf1, lower=-12, upper=12),
          @knob(cells.context.ksd1, lower=-18, upper=18),
          @knob(cells.context.ksf2, lower=-12, upper=12),
@@ -134,7 +134,7 @@ res = optimize!(vary = knobs,
 ```{code-cell} python
 Random = sb.julia.package("Random")
 
-tw = sb.lazy_twiss(cells)
+tw = sb.lz_twiss(cells)
 knobs = [sb.Knob(cells.context, "ksf1", lower=-12, upper=12),
          sb.Knob(cells.context, "ksd1", lower=-18, upper=18),
          sb.Knob(cells.context, "ksf2", lower=-12, upper=12),
@@ -453,5 +453,5 @@ res = sb.optimize(vary=knobs,
 
 `maxiter` counts the generations of this call.
 
-```{docstring} lazy_dynamic_aperture
+```{docstring} lz_dynamic_aperture
 ```

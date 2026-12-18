@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -504,7 +502,7 @@
 </section>
 <section id="project-status">
 <h2>Project Status<a class="headerlink" href="#project-status" title="Link to this heading">¶</a></h2>
-<p>SciBmad development is progressing rapidly. Features included in the current state of the project (0.9.2) and currently being planned for later releases are:</p>
+<p>SciBmad development is progressing rapidly. Features included in the current state of the project (0.9.3) and currently being planned for later releases are:</p>
 <section id="current-release-0-9">
 <span id="current-release-09"></span><h3>Current Release 0.9<a class="headerlink" href="#current-release-0-9" title="Link to this heading">¶</a></h3>
 <p><strong>Tracking (all CPU/GPU parallelized)</strong></p>
@@ -512,6 +510,9 @@
 <li><p>6D symplectic particle tracking with spin and radiation</p></li>
 <li><p>A choice of tracking method for each element: drift-kick, matrix-kick, bend-kick,
 solenoid-kick, and implicit symplectic integrators (arbitrary electromagnetic fields) of order 2 to 10 (tested against PTC), exact maps, and Runge-Kutta</p></li>
+<li><p>Hard-edge fringe fields at the ends of elements for every tracking method, with a model chosen
+for each end: the exact bend edge with face angles, and multipole edges of any order and
+solenoid edges</p></li>
 <li><p>Exact electric dipole tracking</p></li>
 <li><p>Intrabeam scattering (IBS), with elements split into slices to apply it several times inside an
 element</p></li>
@@ -556,7 +557,8 @@ contexts in which values can be tried and restored</p></li>
 <li><p>Parallel on CPUs and GPUs (NVIDIA, AMD, Intel and Apple): tracking, closed orbits, dynamic
 aperture, IBS, NAFF, and Newton and Levenberg-Marquardt solvers</p></li>
 <li><p>CPU/GPU parallelized over both particles <em>and lattices</em> via <code class="docutils literal notranslate"><span class="pre">BatchParam</span></code></p></li>
-<li><p>Also supports 32-bit precision on CPUs and GPUs (including Apple Metal), including with time-dependent and batch parameters</p></li>
+<li><p>Also supports 32-bit precision on CPUs and GPUs (including Apple Metal), including with time-dependent and batch parameters,
+with tunes and the spin length accurate over many turns</p></li>
 </ul>
 <p><strong>Ease of use</strong></p>
 <ul class="simple">

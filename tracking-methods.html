@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 current has-children current-page"><a class="current reference internal" href="#">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" checked="" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -491,7 +489,8 @@
 <p>Every element has a <code class="docutils literal notranslate"><span class="pre">tracking_method</span></code>, which sets how particles are pushed through it. When
 you construct an element with one of the element kinds, a default tracking method is chosen
 for you (see the table of <a class="reference internal" href="element.html#element-kinds"><span class="std std-ref">Element Kinds</span></a>), for example <code class="docutils literal notranslate"><span class="pre">MatrixKick()</span></code> for a
-<code class="docutils literal notranslate"><span class="pre">Quadrupole</span></code> and <code class="docutils literal notranslate"><span class="pre">BendKick()</span></code> for an <code class="docutils literal notranslate"><span class="pre">SBend</span></code>. Any element with <code class="docutils literal notranslate"><span class="pre">L</span> <span class="pre">=</span> <span class="pre">0</span></code> uses <code class="docutils literal notranslate"><span class="pre">Exact()</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">Quadrupole</span></code> and <code class="docutils literal notranslate"><span class="pre">BendKick()</span></code> for an <code class="docutils literal notranslate"><span class="pre">SBend</span></code>. Any element with <code class="docutils literal notranslate"><span class="pre">L</span> <span class="pre">=</span> <span class="pre">0</span></code> uses <code class="docutils literal notranslate"><span class="pre">Exact()</span></code>. The ends
+of a magnet are tracked with its fringe field models instead (see <a class="reference internal" href="#track-fringe">Fringe Tracking</a>).</p>
 <p>A bare <code class="docutils literal notranslate"><span class="pre">LatElement()</span></code> has no tracking method, so you must set one yourself before tracking. The default can always be overridden, either during construction or afterwards:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
@@ -538,9 +537,9 @@ method to use instead. For example, <code class="docutils literal notranslate"><
   <span class="p">[</span><span class="mi">8</span><span class="p">]</span> <span class="n">prepare</span>
     <span class="o">@</span> <span class="o">~/.</span><span class="n">julia</span><span class="o">/</span><span class="n">packages</span><span class="o">/</span><span class="n">BeamTracking</span><span class="o">/</span><span class="n">euSO2</span><span class="o">/</span><span class="n">ext</span><span class="o">/</span><span class="n">BeamTrackingBeamlinesExt</span><span class="o">/</span><span class="n">prepared_bl</span><span class="o">.</span><span class="n">jl</span><span class="p">:</span><span class="mi">176</span> <span class="p">[</span><span class="n">inlined</span><span class="p">]</span>
   <span class="p">[</span><span class="mi">9</span><span class="p">]</span> <span class="n">_track</span><span class="p">(</span><span class="n">bl</span><span class="p">::</span><span class="n">Beamline</span><span class="p">,</span> <span class="n">bunch</span><span class="p">::</span><span class="n">Bunch</span><span class="p">{</span><span class="err">…</span><span class="p">},</span> <span class="n">config</span><span class="p">::</span><span class="n">TrackConfig</span><span class="p">,</span> <span class="n">groupsize</span><span class="p">::</span><span class="n">Nothing</span><span class="p">,</span> <span class="n">step_start</span><span class="p">::</span><span class="n">Int64</span><span class="p">,</span> <span class="n">locations</span><span class="p">::</span><span class="n">Tuple</span><span class="p">{</span><span class="err">…</span><span class="p">},</span> <span class="n">loc_steps</span><span class="p">::</span><span class="n">Vector</span><span class="p">{</span><span class="err">…</span><span class="p">},</span> <span class="n">n_steps_turn</span><span class="p">::</span><span class="n">Int64</span><span class="p">,</span> <span class="p">::</span><span class="n">Val</span><span class="p">{</span><span class="err">…</span><span class="p">},</span> <span class="n">_start</span><span class="p">::</span><span class="n">Int64</span><span class="p">)</span>
-    <span class="o">@</span> <span class="n">SciBmad</span> <span class="o">~/</span><span class="n">work</span><span class="o">/</span><span class="n">SciBmad</span><span class="o">/</span><span class="n">SciBmad</span><span class="o">/</span><span class="n">julia</span><span class="o">/</span><span class="n">src</span><span class="o">/</span><span class="n">track</span><span class="o">.</span><span class="n">jl</span><span class="p">:</span><span class="mi">532</span>
+    <span class="o">@</span> <span class="n">SciBmad</span> <span class="o">~/</span><span class="n">work</span><span class="o">/</span><span class="n">SciBmad</span><span class="o">/</span><span class="n">SciBmad</span><span class="o">/</span><span class="n">julia</span><span class="o">/</span><span class="n">src</span><span class="o">/</span><span class="n">track</span><span class="o">.</span><span class="n">jl</span><span class="p">:</span><span class="mi">538</span>
  <span class="p">[</span><span class="mi">10</span><span class="p">]</span> <span class="n">track</span><span class="p">(</span><span class="n">bl</span><span class="p">::</span><span class="n">Beamline</span><span class="p">;</span> <span class="n">v0</span><span class="p">::</span><span class="n">Matrix</span><span class="p">{</span><span class="err">…</span><span class="p">},</span> <span class="n">spin</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">q0</span><span class="p">::</span><span class="n">Nothing</span><span class="p">,</span> <span class="n">weight</span><span class="p">::</span><span class="n">Nothing</span><span class="p">,</span> <span class="n">callbacks</span><span class="p">::</span><span class="n">Tuple</span><span class="p">{},</span> <span class="n">species</span><span class="p">::</span><span class="n">Species</span><span class="p">,</span> <span class="n">bunch</span><span class="p">::</span><span class="n">Bunch</span><span class="p">{</span><span class="err">…</span><span class="p">},</span> <span class="n">start</span><span class="p">::</span><span class="n">Int64</span><span class="p">,</span> <span class="n">at</span><span class="p">::</span><span class="n">Nothing</span><span class="p">,</span> <span class="n">config</span><span class="p">::</span><span class="n">TrackConfig</span><span class="p">,</span> <span class="n">n_turns</span><span class="p">::</span><span class="n">Int64</span><span class="p">,</span> <span class="n">save_every_n_turns</span><span class="p">::</span><span class="n">Int64</span><span class="p">,</span> <span class="n">in_body_coordinates</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">save_reference</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">scalar_params</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">rf_on</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">ramp_particle_energy_without_rf</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">ramp_update_each_particle</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">batch_start</span><span class="p">::</span><span class="n">Int64</span><span class="p">,</span> <span class="n">verbose</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">groupsize</span><span class="p">::</span><span class="n">Int64</span><span class="p">,</span> <span class="n">use_cpu_multithreading</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">use_KA</span><span class="p">::</span><span class="n">Bool</span><span class="p">,</span> <span class="n">use_explicit_SIMD</span><span class="p">::</span><span class="n">Bool</span><span class="p">)</span>
-    <span class="o">@</span> <span class="n">SciBmad</span> <span class="o">~/</span><span class="n">work</span><span class="o">/</span><span class="n">SciBmad</span><span class="o">/</span><span class="n">SciBmad</span><span class="o">/</span><span class="n">julia</span><span class="o">/</span><span class="n">src</span><span class="o">/</span><span class="n">track</span><span class="o">.</span><span class="n">jl</span><span class="p">:</span><span class="mi">484</span>
+    <span class="o">@</span> <span class="n">SciBmad</span> <span class="o">~/</span><span class="n">work</span><span class="o">/</span><span class="n">SciBmad</span><span class="o">/</span><span class="n">SciBmad</span><span class="o">/</span><span class="n">julia</span><span class="o">/</span><span class="n">src</span><span class="o">/</span><span class="n">track</span><span class="o">.</span><span class="n">jl</span><span class="p">:</span><span class="mi">490</span>
  <span class="p">[</span><span class="mi">11</span><span class="p">]</span> <span class="n">top</span><span class="o">-</span><span class="n">level</span> <span class="n">scope</span>
     <span class="o">@</span> <span class="n">In</span><span class="p">[</span><span class="mi">3</span><span class="p">]:</span><span class="mi">3</span>
  <span class="p">[</span><span class="mi">12</span><span class="p">]</span> <span class="nb">eval</span><span class="p">(</span><span class="n">m</span><span class="p">::</span><span class="n">Module</span><span class="p">,</span> <span class="n">e</span><span class="p">::</span><span class="n">Any</span><span class="p">)</span>
@@ -581,8 +580,9 @@ steps all have the length <code class="docutils literal notranslate"><span class
 integration steps. Collective effects (see <a class="reference internal" href="collective.html"><span class="std std-doc">Collective Effects</span></a>) and a
 ramping reference energy are recomputed and applied once per slice. If you only need more
 accuracy, increase <code class="docutils literal notranslate"><span class="pre">n_steps</span></code> instead, which is faster.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">fringe_at</span></code>: which ends of the element include fringe fields. Fringe fields are only
-included at the ends of the whole element, not between its slices.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fringe_at</span></code>: which ends of the element include fringe fields (see
+<a class="reference internal" href="#track-fringe">Fringe Tracking</a>). Fringe fields are only included at the ends of the whole
+element, not between its slices.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">rad_damping</span></code>: <code class="docutils literal notranslate"><span class="pre">true</span></code> if tracking should include the deterministic damping effect of radiation</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">rad_fluctuations</span></code>: <code class="docutils literal notranslate"><span class="pre">true</span></code> if tracking should include the stochastic kicks of radiation</p></li>
 </ul>
@@ -624,8 +624,11 @@ whose kicks are set by <code class="docutils literal notranslate"><span class="p
 them. Elements with a patch or a map, and presently elements tracked with <code class="docutils literal notranslate"><span class="pre">SaganCavity</span></code>, also
 cannot be sliced.</p>
 </section>
+<section id="track-body">
+<span id="body-tracking"></span><h2>Body Tracking<a class="headerlink" href="#track-body" title="Link to this heading">¶</a></h2>
+<p>The tracking methods below track the body of an element, between its ends.</p>
 <section id="symplectic-integrators">
-<h2>Symplectic Integrators<a class="headerlink" href="#symplectic-integrators" title="Link to this heading">¶</a></h2>
+<h3>Symplectic Integrators<a class="headerlink" href="#symplectic-integrators" title="Link to this heading">¶</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">DriftKick</span></code>, <code class="docutils literal notranslate"><span class="pre">MatrixKick</span></code>, <code class="docutils literal notranslate"><span class="pre">BendKick</span></code>, <code class="docutils literal notranslate"><span class="pre">SolenoidKick</span></code>, and <code class="docutils literal notranslate"><span class="pre">Implicit</span></code> are the various symplectic
 integrators provided in SciBmad. The first four split the motion through the element into a simple part that can be solved directly, and “kicks” with the rest in between. They differ in how the motion is split:</p>
 <ul class="simple">
@@ -682,7 +685,7 @@ are still taken in any case, so <a class="reference internal" href="track.html#t
 compute its results inside elements) are executed at every step.</p>
 </section>
 <section id="exact">
-<h2>Exact<a class="headerlink" href="#exact" title="Link to this heading">¶</a></h2>
+<h3>Exact<a class="headerlink" href="#exact" title="Link to this heading">¶</a></h3>
 <div class="julia-docstring docutils container">
 <p class="julia-docstring-header"><code class="julia-docstring-name docutils literal notranslate"><span class="pre">Exact</span></code> — <em>Type</em>.</p>
 <div class="julia-docstring-signature highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">Exact</span><span class="p">()</span>
@@ -698,7 +701,7 @@ an electric dipole field (<code class="docutils literal notranslate"><span class
 switches its tracking method to <code class="docutils literal notranslate"><span class="pre">Exact</span></code> automatically.</p>
 </section>
 <section id="runge-kutta">
-<h2>Runge Kutta<a class="headerlink" href="#runge-kutta" title="Link to this heading">¶</a></h2>
+<h3>Runge Kutta<a class="headerlink" href="#runge-kutta" title="Link to this heading">¶</a></h3>
 <div class="julia-docstring docutils container">
 <p class="julia-docstring-header"><code class="julia-docstring-name docutils literal notranslate"><span class="pre">RK4</span></code> — <em>Type</em>.</p>
 <div class="julia-docstring-signature highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">RK4</span><span class="p">()</span>
@@ -712,7 +715,7 @@ together with any multipoles and bend in the element. It is not symplectic, and 
 support spin tracking at the moment.</p>
 </section>
 <section id="track-sagan">
-<span id="sagan-cavity"></span><h2>Sagan Cavity<a class="headerlink" href="#track-sagan" title="Link to this heading">¶</a></h2>
+<span id="sagan-cavity"></span><h3>Sagan Cavity<a class="headerlink" href="#track-sagan" title="Link to this heading">¶</a></h3>
 <div class="julia-docstring docutils container">
 <p class="julia-docstring-header"><code class="julia-docstring-name docutils literal notranslate"><span class="pre">SaganCavity</span></code> — <em>Type</em>.</p>
 <div class="julia-docstring-signature highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">SaganCavity</span><span class="p">(;</span><span class="w"> </span><span class="n">n_cells</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">-</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">L_active</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">-</span><span class="mf">1.0</span><span class="p">)</span>
@@ -727,6 +730,134 @@ support spin tracking at the moment.</p>
 </div>
 <p>See <a class="reference internal" href="sagancavity-tracking.html"><span class="std std-doc">SaganCavity Tracking</span></a> for how to use it, and
 <a class="reference internal" href="sagancavity-physics.html"><span class="std std-doc">SaganCavity Physics</span></a> for the model.</p>
+</section>
+</section>
+<section id="track-fringe">
+<span id="fringe-tracking"></span><h2>Fringe Tracking<a class="headerlink" href="#track-fringe" title="Link to this heading">¶</a></h2>
+<p>At the ends of a magnet, the field changes between zero and its value in the body. The two ends
+are tracked with the element’s fringe field models: <code class="docutils literal notranslate"><span class="pre">fringe_in</span></code> at the entrance and <code class="docutils literal notranslate"><span class="pre">fringe_out</span></code>
+at the exit. Every element kind sets a default model for both ends, for example for the
+quadrupole <code class="docutils literal notranslate"><span class="pre">qf</span></code> from the beginning of this page:</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">qf</span><span class="o">.</span><span class="n">fringe_in</span>
+</pre></div>
+</div>
+</div>
+<div class="cell_output docutils container">
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>HardEdge(cylindrical_dipole=true, max_bmultipole=2)
+</pre></div>
+</div>
+</div>
+</div>
+<p>At present the only model is <code class="docutils literal notranslate"><span class="pre">HardEdge</span></code>, the limit of a fringe field of zero length. Its
+<code class="docutils literal notranslate"><span class="pre">max_bmultipole</span></code> is the highest multipole with an edge (2: up to the sextupole), and
+<code class="docutils literal notranslate"><span class="pre">cylindrical_dipole</span></code> chooses the edge of a dipole field. For an <code class="docutils literal notranslate"><span class="pre">SBend</span></code> it is <code class="docutils literal notranslate"><span class="pre">false</span></code> by
+default; the docstring below describes both settings in full.</p>
+<p>The edges of a bend with face angles focus the beam. In this FODO cell the bends are rectangular:
+their face angles <code class="docutils literal notranslate"><span class="pre">e1</span></code> and <code class="docutils literal notranslate"><span class="pre">e2</span></code> are each half the bend angle.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="nd">@elements</span><span class="w"> </span><span class="k">begin</span>
+<span class="w">  </span><span class="n">qa</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Quadrupole</span><span class="p">(</span><span class="n">Kn1</span><span class="o">=</span><span class="mf">0.36</span><span class="p">,</span><span class="w"> </span><span class="n">L</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="w">  </span><span class="n">qb</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Quadrupole</span><span class="p">(</span><span class="n">Kn1</span><span class="o">=-</span><span class="mf">0.36</span><span class="p">,</span><span class="w"> </span><span class="n">L</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="w">  </span><span class="n">dc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Drift</span><span class="p">(</span><span class="n">L</span><span class="o">=</span><span class="mf">1.0</span><span class="p">)</span>
+<span class="w">  </span><span class="n">br</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SBend</span><span class="p">(</span><span class="n">L</span><span class="o">=</span><span class="mf">2.0</span><span class="p">,</span><span class="w"> </span><span class="n">angle</span><span class="o">=</span><span class="nb">pi</span><span class="o">/</span><span class="mi">20</span><span class="p">,</span><span class="w"> </span><span class="n">e1</span><span class="o">=</span><span class="nb">pi</span><span class="o">/</span><span class="mi">40</span><span class="p">,</span><span class="w"> </span><span class="n">e2</span><span class="o">=</span><span class="nb">pi</span><span class="o">/</span><span class="mi">40</span><span class="p">)</span>
+<span class="k">end</span>
+<span class="n">cell</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Beamline</span><span class="p">([</span><span class="n">qa</span><span class="p">,</span><span class="w"> </span><span class="n">dc</span><span class="p">,</span><span class="w"> </span><span class="n">br</span><span class="p">,</span><span class="w"> </span><span class="n">dc</span><span class="p">,</span><span class="w"> </span><span class="n">qb</span><span class="p">,</span><span class="w"> </span><span class="n">dc</span><span class="p">,</span><span class="w"> </span><span class="n">br</span><span class="p">,</span><span class="w"> </span><span class="n">dc</span><span class="p">],</span><span class="w"> </span><span class="n">species_ref</span><span class="o">=</span><span class="n">Species</span><span class="p">(</span><span class="s">"electron"</span><span class="p">),</span><span class="w"> </span><span class="n">pc_ref</span><span class="o">=</span><span class="mf">18e9</span><span class="p">)</span>
+<span class="n">tw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">twiss</span><span class="p">(</span><span class="n">cell</span><span class="p">)</span>
+<span class="n">tw</span><span class="o">.</span><span class="n">q1</span><span class="p">,</span><span class="w"> </span><span class="n">tw</span><span class="o">.</span><span class="n">q2</span><span class="w"> </span><span class="c"># (0.1272, 0.1489)</span>
+</pre></div>
+</div>
+</div>
+<div class="cell_output docutils container">
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.12716403760787134, 0.1489133295289292)
+</pre></div>
+</div>
+</div>
+</div>
+<p>Without the face angles, the tunes would be (0.1487, 0.1274). The horizontal edge focusing comes
+from the face angles, and the vertical edge focusing from the fringe field of the dipole. With
+<code class="docutils literal notranslate"><span class="pre">max_bmultipole</span> <span class="pre">=</span> <span class="pre">-1</span></code>, only a solenoid field keeps its edge, so the bends have no dipole edge. The
+vertical edge focusing is then gone, and the horizontal edge focusing stays:</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">br</span><span class="o">.</span><span class="n">fringe_in</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">HardEdge</span><span class="p">(</span><span class="n">max_bmultipole</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">br</span><span class="o">.</span><span class="n">fringe_out</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">HardEdge</span><span class="p">(</span><span class="n">max_bmultipole</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">twm</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">twiss</span><span class="p">(</span><span class="n">cell</span><span class="p">)</span>
+<span class="n">twm</span><span class="o">.</span><span class="n">q1</span><span class="p">,</span><span class="w"> </span><span class="n">twm</span><span class="o">.</span><span class="n">q2</span><span class="w"> </span><span class="c"># (0.1272, 0.1274)</span>
+</pre></div>
+</div>
+</div>
+<div class="cell_output docutils container">
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.12716403760787134, 0.127419702465869)
+</pre></div>
+</div>
+</div>
+</div>
+<p>These models have <code class="docutils literal notranslate"><span class="pre">cylindrical_dipole</span> <span class="pre">=</span> <span class="pre">true</span></code>, the default of <code class="docutils literal notranslate"><span class="pre">HardEdge</span></code>, unlike the default model
+of an <code class="docutils literal notranslate"><span class="pre">SBend</span></code>. Without a dipole edge this makes no difference here, but with <code class="docutils literal notranslate"><span class="pre">max_bmultipole</span></code> of 0
+or more it would change the dipole edge: give <code class="docutils literal notranslate"><span class="pre">cylindrical_dipole</span> <span class="pre">=</span> <span class="pre">false</span></code> as well to keep the
+dipole edge of an <code class="docutils literal notranslate"><span class="pre">SBend</span></code>.</p>
+<p>An end has no fringe field at all if <code class="docutils literal notranslate"><span class="pre">fringe_at</span></code> leaves it out, or if its model is <code class="docutils literal notranslate"><span class="pre">nothing</span></code>.
+The field then ends at the plane of the element’s end, so the face angle of that end has no
+effect either.</p>
+<div class="julia-docstring docutils container">
+<p class="julia-docstring-header"><code class="julia-docstring-name docutils literal notranslate"><span class="pre">HardEdge</span></code> — <em>Type</em>.</p>
+<div class="julia-docstring-signature highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">HardEdge</span><span class="p">(;</span><span class="w"> </span><span class="n">cylindrical_dipole</span><span class="o">=</span><span class="nb">true</span><span class="p">,</span><span class="w"> </span><span class="n">max_bmultipole</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>Hard-edge fringe field model of one end of a magnet: the field changes from zero to its value in
+the body at the end. To first order in the field, the edge map is the limit of a fringe field of
+zero length. Set it as the <code class="docutils literal notranslate"><span class="pre">fringe_in</span></code> (entrance) or <code class="docutils literal notranslate"><span class="pre">fringe_out</span></code> (exit) of an element.</p>
+<p>The edge of a dipole depends on how its fringe field varies with x. <code class="docutils literal notranslate"><span class="pre">cylindrical_dipole</span></code> chooses
+it, for the dipole field in the frame of the body of the element (rotated by <code class="docutils literal notranslate"><span class="pre">tilt_ref</span></code> and the
+alignment <code class="docutils literal notranslate"><span class="pre">tilt</span></code>):</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">false</span></code>: Forest’s hard edge (exact in the angles of the particle) for the normal dipole <code class="docutils literal notranslate"><span class="pre">Kn0</span></code>:
+the fringe field does not depend on x (poles wide compared with the gap). It is the bend edge of
+PTC. A skew dipole <code class="docutils literal notranslate"><span class="pre">Ks0</span></code> has the edge of <code class="docutils literal notranslate"><span class="pre">true</span></code>, as in PTC: for a vertical or rolled bend, roll
+it with <code class="docutils literal notranslate"><span class="pre">tilt_ref</span></code> (its body then has only <code class="docutils literal notranslate"><span class="pre">Kn0</span></code>). Default for <code class="docutils literal notranslate"><span class="pre">SBend</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">true</span></code>: the dipole (<code class="docutils literal notranslate"><span class="pre">Kn0</span></code> and <code class="docutils literal notranslate"><span class="pre">Ks0</span></code>) as order 0 of the multipole edges (PTC’s, to leading order
+in the angles): the fringe field of a single cylindrical harmonic (no sextupole component).
+With a face angle e it is less accurate: against that field with the face, R43 is off by about
+k tan(e)^3/4 (1.3% at e = 0.2), the second and third orders of the map by up to about
+0.75 k tan(e)^2 and 0.75 k tan(e) (k = <code class="docutils literal notranslate"><span class="pre">Kn0</span></code>). Default for the other element kinds</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">max_bmultipole</span></code> (counted as in <code class="docutils literal notranslate"><span class="pre">Kn0</span></code>, <code class="docutils literal notranslate"><span class="pre">Kn1</span></code>, …) is the highest multipole with an edge:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head text-left"><p><code class="docutils literal notranslate"><span class="pre">max_bmultipole</span></code></p></th>
+<th class="head text-left"><p>Edges</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td class="text-left"><p>-1</p></td>
+<td class="text-left"><p>solenoid</p></td>
+</tr>
+<tr class="row-odd"><td class="text-left"><p>0</p></td>
+<td class="text-left"><p>solenoid, dipole</p></td>
+</tr>
+<tr class="row-even"><td class="text-left"><p>1</p></td>
+<td class="text-left"><p>solenoid, dipole, quadrupole</p></td>
+</tr>
+<tr class="row-odd"><td class="text-left"><p>n</p></td>
+<td class="text-left"><p>solenoid, dipole, multipoles of orders 1 to n</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Multipoles of order 1 (quadrupole) and higher have the hard edge of Forest and Milutinovic, to
+leading order. A solenoid has its hard edge. Face angles (<code class="docutils literal notranslate"><span class="pre">e1</span></code>, <code class="docutils literal notranslate"><span class="pre">e2</span></code> in <code class="docutils literal notranslate"><span class="pre">BendParams</span></code>) are part
+of the edge for any <code class="docutils literal notranslate"><span class="pre">max_bmultipole</span></code>: without an edge model, the field ends at the planes of the
+element ends. An electric dipole has the spin rotation of its edge.</p>
+<p>The horizontal edge focusing of a bend comes from its face angles, the vertical edge focusing from
+the dipole fringe field. So <code class="docutils literal notranslate"><span class="pre">max_bmultipole</span> <span class="pre">=</span> <span class="pre">-1</span></code> keeps the horizontal edge focusing and removes the
+vertical one, and an end left out by <code class="docutils literal notranslate"><span class="pre">fringe_at</span></code> has neither. Without face angles there is no edge
+focusing. With <code class="docutils literal notranslate"><span class="pre">cylindrical_dipole</span> <span class="pre">=</span> <span class="pre">true</span></code> the fringe field also changes the horizontal edge
+focusing.</p>
+</div>
 </section>
 </section>
 
@@ -787,10 +918,14 @@ support spin tracking at the moment.</p>
             <ul>
 <li><a class="reference internal" href="#">Tracking Methods</a><ul>
 <li><a class="reference internal" href="#track-steps">Integration Steps and Slices</a></li>
+<li><a class="reference internal" href="#track-body">Body Tracking</a><ul>
 <li><a class="reference internal" href="#symplectic-integrators">Symplectic Integrators</a></li>
 <li><a class="reference internal" href="#exact">Exact</a></li>
 <li><a class="reference internal" href="#runge-kutta">Runge Kutta</a></li>
 <li><a class="reference internal" href="#track-sagan">Sagan Cavity</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 </ul>

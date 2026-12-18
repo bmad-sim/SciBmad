@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -720,11 +718,11 @@ follow the optics inside the elements.</p>
 90°. In order to determine which strengths produce the desired phase advance, the optimizer of
 SciBmad, <code class="docutils literal notranslate"><span class="pre">sb.optimize</span></code>, can be used. It needs to know the targets (what should be
 achieved) and the knobs (what may be changed).</p>
-<p>The targets are written with the quantities of <code class="docutils literal notranslate"><span class="pre">twiss</span></code>. <code class="docutils literal notranslate"><span class="pre">lazy_twiss</span></code> gives access to all of them
+<p>The targets are written with the quantities of <code class="docutils literal notranslate"><span class="pre">twiss</span></code>. <code class="docutils literal notranslate"><span class="pre">lz_twiss</span></code> gives access to all of them
 in the same way as the result of <code class="docutils literal notranslate"><span class="pre">twiss</span></code> does, but computes nothing until it is needed:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">tw_af</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">cell_af</span><span class="p">)</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">tw_af</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">cell_af</span><span class="p">)</span>
 <span class="n">tw_af</span>
 </pre></div>
 </div>
@@ -788,7 +786,7 @@ way to choose them is by trial and error: is the optimization converging well or
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 10 iterations, 12 evaluations (2 with derivatives), 1.24 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 10 iterations, 12 evaluations (2 with derivatives), 1.73 s
  Target  value  goal     met
  q1      0.25   == 0.25  yes
  q2      0.25   == 0.25  yes

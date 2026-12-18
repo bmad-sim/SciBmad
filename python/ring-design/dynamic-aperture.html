@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -644,14 +642,14 @@ it is set to 1 in both planes.</p>
 the RF cavities off:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">tw_chrom</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span> <span class="n">rf_on</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">tw_chrom</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span> <span class="n">rf_on</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">sb</span><span class="o">.</span><span class="n">optimize</span><span class="p">(</span><span class="n">vary</span><span class="o">=</span><span class="p">[</span><span class="n">sb</span><span class="o">.</span><span class="n">Knob</span><span class="p">(</span><span class="n">ring</span><span class="o">.</span><span class="n">context</span><span class="p">,</span> <span class="s2">"k2f"</span><span class="p">),</span> <span class="n">sb</span><span class="o">.</span><span class="n">Knob</span><span class="p">(</span><span class="n">ring</span><span class="o">.</span><span class="n">context</span><span class="p">,</span> <span class="s2">"k2d"</span><span class="p">)],</span>
             <span class="n">targets</span><span class="o">=</span><span class="p">[</span><span class="n">tw_chrom</span><span class="o">.</span><span class="n">dq1</span> <span class="o">==</span> <span class="mi">1</span><span class="p">,</span> <span class="n">tw_chrom</span><span class="o">.</span><span class="n">dq2</span> <span class="o">==</span> <span class="mi">1</span><span class="p">])</span>
 </pre></div>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 0.495 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 0.852 s
  Target       value  goal    met
  q1[delta=1]  1.0    == 1.0  yes
  q2[delta=1]  1.0    == 1.0  yes
@@ -867,7 +865,7 @@ targets: 8 targets, and 8 knobs.</p></li>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 29 iterations, 47 evaluations (9 with derivatives), 24.4 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 29 iterations, 47 evaluations (9 with derivatives), 14.1 s
  Target           value             goal    met
  w1a[ip6#1148]    -2.164041233e-12  == 0.0  yes
  w1b[ip6#1148]    -8.19269571e-13   == 0.0  yes

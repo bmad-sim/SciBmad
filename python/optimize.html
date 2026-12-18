@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -523,14 +521,14 @@ quadrupoles.</p>
 </div>
 </div>
 <p>First we need a way to refer to what <code class="docutils literal notranslate"><span class="pre">twiss</span></code> computes for <code class="docutils literal notranslate"><span class="pre">fodo</span></code>:
-<code class="docutils literal notranslate"><span class="pre">sb.lazy_twiss</span></code> gives exactly that. It is a lazily-evaluated <code class="docutils literal notranslate"><span class="pre">twiss</span></code> call that
+<code class="docutils literal notranslate"><span class="pre">sb.lz_twiss</span></code> gives exactly that. It is a lazily-evaluated <code class="docutils literal notranslate"><span class="pre">twiss</span></code> call that
 can be read in the same way that <code class="docutils literal notranslate"><span class="pre">twiss</span></code> can, however nothing is actually computed until it is
 requested. Furthermore, it will automatically infer the <code class="docutils literal notranslate"><span class="pre">at</span></code>, <code class="docutils literal notranslate"><span class="pre">cols</span></code>, <code class="docutils literal notranslate"><span class="pre">base_cols</span></code>,
 <code class="docutils literal notranslate"><span class="pre">as_taylor_series</span></code> and <code class="docutils literal notranslate"><span class="pre">GTPSA_descriptor</span></code> keyword arguments to <code class="docutils literal notranslate"><span class="pre">twiss</span></code> based on what you request.
-Other than those inputs, <code class="docutils literal notranslate"><span class="pre">lazy_twiss</span></code> accepts all the same arguments as <a class="reference internal" href="twiss.html"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">twiss</span></code></span></a>.</p>
+Other than those inputs, <code class="docutils literal notranslate"><span class="pre">lz_twiss</span></code> accepts all the same arguments as <a class="reference internal" href="twiss.html"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">twiss</span></code></span></a>.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">tw</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">tw</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
 <span class="n">tw</span>
 </pre></div>
 </div>
@@ -552,7 +550,7 @@ Other than those inputs, <code class="docutils literal notranslate"><span class=
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 11 iterations, 12 evaluations (1 with derivatives), 3.91 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 11 iterations, 12 evaluations (1 with derivatives), 5.86 s
  Target  value  goal     met
  q1      0.25   == 0.25  yes
  q2      0.25   == 0.25  yes
@@ -593,7 +591,7 @@ df:
 solver and <code class="docutils literal notranslate"><span class="pre">maxiter</span></code>.</p>
 <p>Now let’s make the chromaticities <span class="math notranslate nohighlight">\(+1\)</span> in both planes with the sextupoles. The chromaticities are
 <code class="docutils literal notranslate"><span class="pre">tw.dq1</span></code> and <code class="docutils literal notranslate"><span class="pre">tw.dq2</span></code>. They are only defined without synchrotron motion, so for a beamline with RF
-cavities use <code class="docutils literal notranslate"><span class="pre">sb.lazy_twiss(ring,</span> <span class="pre">rf_on=False)</span></code>.</p>
+cavities use <code class="docutils literal notranslate"><span class="pre">sb.lz_twiss(ring,</span> <span class="pre">rf_on=False)</span></code>.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">res</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">optimize</span><span class="p">(</span><span class="n">vary</span><span class="o">=</span><span class="p">[</span><span class="n">sb</span><span class="o">.</span><span class="n">Knob</span><span class="p">(</span><span class="n">sf</span><span class="p">,</span> <span class="s2">"Kn2"</span><span class="p">),</span> <span class="n">sb</span><span class="o">.</span><span class="n">Knob</span><span class="p">(</span><span class="n">sd</span><span class="p">,</span> <span class="s2">"Kn2"</span><span class="p">)],</span>
@@ -603,7 +601,7 @@ cavities use <code class="docutils literal notranslate"><span class="pre">sb.laz
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 0.0619 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 2 evaluations (1 with derivatives), 0.0914 s
  Target       value  goal    met
  q1[delta=1]  1.0    == 1.0  yes
  q2[delta=1]  1.0    == 1.0  yes
@@ -622,7 +620,7 @@ lazy twiss, written in the same way as for the result of <code class="docutils l
 <code class="docutils literal notranslate"><span class="pre">tw.q1(J1=1)</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.beta1[qd]</span></code>,
 <code class="docutils literal notranslate"><span class="pre">tw.beta1[qd,</span> <span class="pre">&quot;exit&quot;]</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.beta1[[b],</span> <span class="pre">:]</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.beta1[&quot;q*&quot;]</span></code>,
 <code class="docutils literal notranslate"><span class="pre">tw.dbeta1[qd]</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.h3000[1]</span></code>, and so on. Unlike for <code class="docutils literal notranslate"><span class="pre">twiss</span></code>, you do not choose truncation
-orders or rows: <code class="docutils literal notranslate"><span class="pre">lazy_twiss</span></code> knows what you need based on what you ask for.</p>
+orders or rows: <code class="docutils literal notranslate"><span class="pre">lz_twiss</span></code> knows what you need based on what you ask for.</p>
 <p>You can form arbitrary expressions with the Twiss output to serve as targets/minimization goals
 using ordinary arithmetic and functions. For example, the square of the beta function at <code class="docutils literal notranslate"><span class="pre">qd</span></code> minus
 five times the average of the alpha function through the bends:</p>
@@ -763,8 +761,8 @@ derivatives are computed</p></li>
 <p>Varies the <code class="docutils literal notranslate"><span class="pre">Knob</span></code>s <code class="docutils literal notranslate"><span class="pre">vary</span></code> (also <code class="docutils literal notranslate"><span class="pre">obj</span> <span class="pre">=&gt;</span> <span class="pre">:property</span></code> pairs) so that the <code class="docutils literal notranslate"><span class="pre">Target</span></code>s
 <code class="docutils literal notranslate"><span class="pre">targets</span></code> are met and the objectives <code class="docutils literal notranslate"><span class="pre">minimize</span></code> are as small as possible, and leaves the lattice
 there. Targets and objectives are written with expressions (<code class="docutils literal notranslate"><span class="pre">LatticeExpr</span></code>) of the
-quantities of a <code class="docutils literal notranslate"><span class="pre">lazy_twiss</span></code>:</p>
-<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">tw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">cell</span><span class="p">)</span>
+quantities of a <code class="docutils literal notranslate"><span class="pre">lz_twiss</span></code>:</p>
+<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">tw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">cell</span><span class="p">)</span>
 <span class="n">optimize!</span><span class="p">(</span><span class="n">vary</span><span class="o">=</span><span class="p">[</span><span class="nd">@knob</span><span class="p">(</span><span class="n">qf</span><span class="o">.</span><span class="n">Kn1</span><span class="p">),</span><span class="w"> </span><span class="nd">@knob</span><span class="p">(</span><span class="n">qd</span><span class="o">.</span><span class="n">Kn1</span><span class="p">)],</span><span class="w"> </span><span class="n">targets</span><span class="o">=</span><span class="p">[</span><span class="n">tw</span><span class="o">.</span><span class="n">q1</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mf">0.25</span><span class="p">,</span><span class="w"> </span><span class="n">tw</span><span class="o">.</span><span class="n">q2</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mf">0.25</span><span class="p">])</span>
 </pre></div>
 </div>
@@ -835,8 +833,8 @@ expressions, <code class="docutils literal notranslate"><span class="pre">archiv
 continues.</p>
 </div>
 <div class="julia-docstring docutils container">
-<p class="julia-docstring-header"><code class="julia-docstring-name docutils literal notranslate"><span class="pre">lazy_twiss</span></code> — <em>Function</em>.</p>
-<div class="julia-docstring-signature highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">bl</span><span class="o">::</span><span class="kt">Beamline</span><span class="p">;</span><span class="w"> </span><span class="n">kwargs</span><span class="o">...</span><span class="p">)</span>
+<p class="julia-docstring-header"><code class="julia-docstring-name docutils literal notranslate"><span class="pre">lz_twiss</span></code> — <em>Function</em>.</p>
+<div class="julia-docstring-signature highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">bl</span><span class="o">::</span><span class="kt">Beamline</span><span class="p">;</span><span class="w"> </span><span class="n">kwargs</span><span class="o">...</span><span class="p">)</span>
 </pre></div>
 </div>
 <p>The quantities of <code class="docutils literal notranslate"><span class="pre">twiss(bl;</span> <span class="pre">kwargs...)</span></code> as expressions (<code class="docutils literal notranslate"><span class="pre">SciBmad.LatticeExpr</span></code>), computed
@@ -845,10 +843,10 @@ only when they are needed (by <code class="docutils literal notranslate"><span c
 <code class="docutils literal notranslate"><span class="pre">kwargs</span></code> are those of <code class="docutils literal notranslate"><span class="pre">twiss</span></code> (<code class="docutils literal notranslate"><span class="pre">rf_on</span></code>, <code class="docutils literal notranslate"><span class="pre">a_initial</span></code>, <code class="docutils literal notranslate"><span class="pre">spin</span></code>, <code class="docutils literal notranslate"><span class="pre">delta0</span></code>, …) except <code class="docutils literal notranslate"><span class="pre">at</span></code>, <code class="docutils literal notranslate"><span class="pre">cols</span></code>,
 <code class="docutils literal notranslate"><span class="pre">base_cols</span></code>, <code class="docutils literal notranslate"><span class="pre">as_taylor_series</span></code> and <code class="docutils literal notranslate"><span class="pre">GTPSA_descriptor</span></code>, which are set from the expressions. The
 truncation orders are chosen from the quantities used; <code class="docutils literal notranslate"><span class="pre">order</span></code> can be given to use a higher one.</p>
-<p><code class="docutils literal notranslate"><span class="pre">a_initial</span></code> may be the <code class="docutils literal notranslate"><span class="pre">a</span></code> of another lazy twiss, e.g. <code class="docutils literal notranslate"><span class="pre">lazy_twiss(line;</span> <span class="pre">a_initial=tw.a[end])</span></code>,
+<p><code class="docutils literal notranslate"><span class="pre">a_initial</span></code> may be the <code class="docutils literal notranslate"><span class="pre">a</span></code> of another lazy twiss, e.g. <code class="docutils literal notranslate"><span class="pre">lz_twiss(line;</span> <span class="pre">a_initial=tw.a[end])</span></code>,
 to continue the lattice functions of another beamline. <code class="docutils literal notranslate"><span class="pre">initial</span></code> may be a <code class="docutils literal notranslate"><span class="pre">Context</span></code>, whose variables
 can then be knobs, e.g. to match the Twiss parameters at the start of a line:
-<code class="docutils literal notranslate"><span class="pre">ini</span> <span class="pre">=</span> <span class="pre">Context(beta1=10.0,</span> <span class="pre">beta2=10.0)</span></code>, <code class="docutils literal notranslate"><span class="pre">lazy_twiss(line;</span> <span class="pre">initial=ini)</span></code>, <code class="docutils literal notranslate"><span class="pre">&#64;knob(ini.beta1)</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">ini</span> <span class="pre">=</span> <span class="pre">Context(beta1=10.0,</span> <span class="pre">beta2=10.0)</span></code>, <code class="docutils literal notranslate"><span class="pre">lz_twiss(line;</span> <span class="pre">initial=ini)</span></code>, <code class="docutils literal notranslate"><span class="pre">&#64;knob(ini.beta1)</span></code>.</p>
 <p class="rubric">Quantities</p>
 <ul class="simple">
 <li><p>Summary values: <code class="docutils literal notranslate"><span class="pre">tw.q1</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.q2</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.q3</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.etac</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.alphac</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.qspin</span></code>, <code class="docutils literal notranslate"><span class="pre">tw.damp1</span></code>, …
@@ -884,7 +882,7 @@ with <code class="docutils literal notranslate"><span class="pre">sum</span></co
 </pre></div>
 </div>
 <p>The current value of the expression (<code class="docutils literal notranslate"><span class="pre">LatticeExpr</span></code>) <code class="docutils literal notranslate"><span class="pre">expr</span></code>, or of each expression of an
-array (complex for an <code class="docutils literal notranslate"><span class="pre">h</span></code> term). Each <code class="docutils literal notranslate"><span class="pre">lazy_twiss</span></code> used is computed with one <code class="docutils literal notranslate"><span class="pre">twiss</span></code>
+array (complex for an <code class="docutils literal notranslate"><span class="pre">h</span></code> term). Each <code class="docutils literal notranslate"><span class="pre">lz_twiss</span></code> used is computed with one <code class="docutils literal notranslate"><span class="pre">twiss</span></code>
 call, only at the locations and with the columns the expressions use.</p>
 <div class="julia-docstring-signature highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">value</span><span class="p">(</span><span class="n">prob</span><span class="o">::</span><span class="kt">OptimizeProblem</span><span class="p">,</span><span class="w"> </span><span class="n">x</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">(</span><span class="n">f</span><span class="p">,</span><span class="w"> </span><span class="n">g</span><span class="p">)</span>
 </pre></div>
@@ -902,7 +900,7 @@ variables of its ring’s context, with <code class="docutils literal notranslat
 once per candidate. A candidate whose values cannot be computed has <code class="docutils literal notranslate"><span class="pre">Inf</span></code> in its rows. Afterwards
 the knobs have their values from before the call.</p>
 <p><code class="docutils literal notranslate"><span class="pre">fidelity</span></code> (a <code class="docutils literal notranslate"><span class="pre">NamedTuple</span></code>) replaces keyword arguments of the sources that take them, for this
-call, e.g. <code class="docutils literal notranslate"><span class="pre">fidelity=(n_turns=100,)</span></code> computes a <code class="docutils literal notranslate"><span class="pre">lazy_dynamic_aperture</span></code> with 100 turns.
+call, e.g. <code class="docutils literal notranslate"><span class="pre">fidelity=(n_turns=100,)</span></code> computes a <code class="docutils literal notranslate"><span class="pre">lz_dynamic_aperture</span></code> with 100 turns.
 It is an error if no source takes one of them, and for those that change the shape of a
 dynamic aperture (<code class="docutils literal notranslate"><span class="pre">deltas</span></code>, <code class="docutils literal notranslate"><span class="pre">n_theta</span></code>, <code class="docutils literal notranslate"><span class="pre">theta_lims</span></code>).</p>
 </div>
@@ -919,7 +917,7 @@ in the <code class="docutils literal notranslate"><span class="pre">knobs</span>
 <code class="docutils literal notranslate"><span class="pre">exprs[i]</span></code> (in the order of <code class="docutils literal notranslate"><span class="pre">vec(exprs)</span></code>) in <code class="docutils literal notranslate"><span class="pre">knobs[j]</span></code>. For a single expression, the value and its
 gradient are returned. With <code class="docutils literal notranslate"><span class="pre">x</span></code>, the knobs are first set to the values <code class="docutils literal notranslate"><span class="pre">x</span></code> (and stay there).</p>
 <p>The derivatives are computed by automatic differentiation: the knobs are made parameters of the
-truncated power series (GTPSA) of one <code class="docutils literal notranslate"><span class="pre">twiss</span></code> call per <code class="docutils literal notranslate"><span class="pre">lazy_twiss</span></code>, with the truncation
+truncated power series (GTPSA) of one <code class="docutils literal notranslate"><span class="pre">twiss</span></code> call per <code class="docutils literal notranslate"><span class="pre">lz_twiss</span></code>, with the truncation
 orders the expressions need, and the knobs are set back to their values afterwards.</p>
 </div>
 </section>

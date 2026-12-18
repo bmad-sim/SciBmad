@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -548,7 +546,7 @@ and <code class="docutils literal notranslate"><span class="pre">b</span></code>
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">mssf</span> <span class="o">=</span> <span class="p">[</span><span class="n">qff2</span><span class="p">,</span> <span class="n">d1</span><span class="p">,</span> <span class="n">db</span><span class="p">,</span> <span class="n">d2</span><span class="p">,</span> <span class="n">qdf2</span><span class="p">,</span> <span class="n">d1</span><span class="p">,</span> <span class="n">db</span><span class="p">,</span> <span class="n">d2</span><span class="p">,</span> <span class="n">qff3</span><span class="p">,</span> <span class="n">d1</span><span class="p">,</span> <span class="n">db</span><span class="p">,</span> <span class="n">d2</span><span class="p">,</span> <span class="n">qdf3</span><span class="p">,</span> <span class="n">d1</span><span class="p">,</span> <span class="n">db</span><span class="p">,</span> <span class="n">d2</span><span class="p">]</span>
 <span class="n">arc_to_ssf</span> <span class="o">=</span> <span class="n">dispsupf</span> <span class="o">+</span> <span class="n">mssf</span>
 <span class="n">line_f</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">Beamline</span><span class="p">(</span><span class="n">arc_to_ssf</span><span class="p">,</span> <span class="n">species_ref</span><span class="o">=</span><span class="n">electron</span><span class="p">,</span> <span class="n">pc_ref</span><span class="o">=</span><span class="n">pc_ref</span><span class="p">)</span>
-<span class="n">tw_f</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">line_f</span><span class="p">,</span> <span class="n">a_initial</span><span class="o">=</span><span class="n">tw_af</span><span class="o">.</span><span class="n">a</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+<span class="n">tw_f</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">line_f</span><span class="p">,</span> <span class="n">a_initial</span><span class="o">=</span><span class="n">tw_af</span><span class="o">.</span><span class="n">a</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
 <span class="n">tw_f</span>
 </pre></div>
 </div>
@@ -601,7 +599,7 @@ solution of the Bmad version of this tutorial:</p></li>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 18 iterations, 21 evaluations (3 with derivatives), 3.92 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 18 iterations, 21 evaluations (3 with derivatives), 1.54 s
  Target                        value                  goal    met
  beta1[end] - beta1[qfss#1]    9.592326933000001e-14  == 0.0  yes
  alpha1[end] - alpha1[qfss#1]  -8.437694987e-15       == 0.0  yes

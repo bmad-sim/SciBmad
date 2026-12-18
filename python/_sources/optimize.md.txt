@@ -78,18 +78,18 @@ fodo = sb.Beamline([qf, sf, d, b, d, qd, sd, d, b, d],
 ```
 
 First we need a way to refer to what `twiss` computes for `fodo`:
-{jl}`lazy_twiss`{py}`sb.lazy_twiss` gives exactly that. It is a lazily-evaluated `twiss` call that
+{jl}`lz_twiss`{py}`sb.lz_twiss` gives exactly that. It is a lazily-evaluated `twiss` call that
 can be read in the same way that `twiss` can, however nothing is actually computed until it is
 requested. Furthermore, it will automatically infer the `at`, `cols`, `base_cols`,
 `as_taylor_series` and `GTPSA_descriptor` keyword arguments to `twiss` based on what you request.
-Other than those inputs, `lazy_twiss` accepts all the same arguments as [`twiss`](twiss.md).
+Other than those inputs, `lz_twiss` accepts all the same arguments as [`twiss`](twiss.md).
 
 ```{code-cell} julia
-tw = lazy_twiss(fodo)
+tw = lz_twiss(fodo)
 ```
 
 ```{code-cell} python
-tw = sb.lazy_twiss(fodo)
+tw = sb.lz_twiss(fodo)
 tw
 ```
 
@@ -123,7 +123,7 @@ solver and `maxiter`.
 
 Now let's make the chromaticities $+1$ in both planes with the sextupoles. The chromaticities are
 `tw.dq1` and `tw.dq2`. They are only defined without synchrotron motion, so for a beamline with RF
-cavities use {jl}`lazy_twiss(ring; rf_on=false)`{py}`sb.lazy_twiss(ring, rf_on=False)`.
+cavities use {jl}`lz_twiss(ring; rf_on=false)`{py}`sb.lz_twiss(ring, rf_on=False)`.
 
 ```{code-cell} julia
 res = optimize!(vary    = [@knob(sf.Kn2), @knob(sd.Kn2)],
@@ -143,7 +143,7 @@ lazy twiss, written in the same way as for the result of `twiss`: `tw.q1`, `tw.d
 {jl}`tw.q1[J1=1]`{py}`tw.q1(J1=1)`, `tw.beta1[qd]`,
 {jl}`tw.beta1[qd, :exit]`{py}`tw.beta1[qd, "exit"]`, `tw.beta1[[b], :]`, `tw.beta1["q*"]`,
 `tw.dbeta1[qd]`, `tw.h3000[1]`, and so on. Unlike for `twiss`, you do not choose truncation
-orders or rows: `lazy_twiss` knows what you need based on what you ask for.
+orders or rows: `lz_twiss` knows what you need based on what you ask for.
 
 You can form arbitrary expressions with the Twiss output to serve as targets/minimization goals
 using ordinary arithmetic and functions. For example, the square of the beta function at `qd` minus
@@ -257,7 +257,7 @@ The next pages of this section cover:
 ```{docstring} OptimizeResult
 ```
 
-```{docstring} lazy_twiss
+```{docstring} lz_twiss
 ```
 
 ```{docstring} value

@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -506,7 +504,7 @@ minimize, the knobs, and the solvers. The examples use the FODO cell of
 
 <span class="n">fodo</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">Beamline</span><span class="p">([</span><span class="n">qf</span><span class="p">,</span> <span class="n">sf</span><span class="p">,</span> <span class="n">d</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">d</span><span class="p">,</span> <span class="n">qd</span><span class="p">,</span> <span class="n">sd</span><span class="p">,</span> <span class="n">d</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">d</span><span class="p">],</span>
                    <span class="n">species_ref</span><span class="o">=</span><span class="n">sb</span><span class="o">.</span><span class="n">Species</span><span class="p">(</span><span class="s2">"electron"</span><span class="p">),</span> <span class="n">pc_ref</span><span class="o">=</span><span class="mf">18e9</span><span class="p">)</span>
-<span class="n">tw</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
+<span class="n">tw</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">)</span>
 <span class="n">tw</span>
 </pre></div>
 </div>
@@ -554,7 +552,7 @@ converged.</p>
 a ring with four sextupoles while also requiring that the chromaticities are +1 (using <code class="docutils literal notranslate"><span class="pre">sb.reim</span></code>,
 which returns a tuple of the real and imaginary parts, and unpacking those values with <code class="docutils literal notranslate"><span class="pre">*</span></code> into
 the list):</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">twc</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span> <span class="n">rf_on</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">twc</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span> <span class="n">rf_on</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">sb</span><span class="o">.</span><span class="n">optimize</span><span class="p">(</span><span class="n">vary</span><span class="o">=</span><span class="p">[</span><span class="n">sb</span><span class="o">.</span><span class="n">Knob</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="s2">"Kn2"</span><span class="p">)</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="p">(</span><span class="n">s1</span><span class="p">,</span> <span class="n">s2</span><span class="p">,</span> <span class="n">s3</span><span class="p">,</span> <span class="n">s4</span><span class="p">)],</span>
             <span class="n">targets</span><span class="o">=</span><span class="p">[</span><span class="n">sb</span><span class="o">.</span><span class="n">Target</span><span class="p">(</span><span class="n">twc</span><span class="o">.</span><span class="n">dq1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">weight</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">1e-4</span><span class="p">),</span>
                      <span class="n">sb</span><span class="o">.</span><span class="n">Target</span><span class="p">(</span><span class="n">twc</span><span class="o">.</span><span class="n">dq2</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">weight</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">1e-4</span><span class="p">)],</span>
@@ -600,7 +598,7 @@ knob, use a <a class="reference internal" href="defexpr.html"><span class="std s
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 4 iterations, 5 evaluations (1 with derivatives), 3.73 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 4 iterations, 5 evaluations (1 with derivatives), 5.39 s
  Target  value  goal     met
  q1      0.25   == 0.25  yes
  Knob  before  after         lower  upper
@@ -745,7 +743,7 @@ targets and at most one objective that is a sum of squares (<code class="docutil
 </div>
 <p>The covariance matrix adaptation evolution strategy (CMA-ES, N. Hansen, “The CMA Evolution
 Strategy: A Tutorial”, arXiv:1604.00772) as a solver of <code class="docutils literal notranslate"><span class="pre">optimize!</span></code>. It needs no
-derivatives, so it works with any expression (e.g. of a <code class="docutils literal notranslate"><span class="pre">lazy_dynamic_aperture</span></code>), and
+derivatives, so it works with any expression (e.g. of a <code class="docutils literal notranslate"><span class="pre">lz_dynamic_aperture</span></code>), and
 with many candidates at once: each generation, the candidates of all runs are computed with one
 <code class="docutils literal notranslate"><span class="pre">value(prob,</span> <span class="pre">X)</span></code> (see <code class="docutils literal notranslate"><span class="pre">SciBmad.OptimizeProblem</span></code>), e.g. tracked as one bunch.</p>
 <p>Every knob needs finite bounds: the search is in the knobs scaled to [0, 1] over their bounds. A
@@ -791,7 +789,7 @@ rank correlation of their values at both levels is in <code class="docutils lite
 below 0.5: the cheaper level is then a poor guide; <code class="docutils literal notranslate"><span class="pre">NaN</span></code> if their values span less than 4
 <code class="docutils literal notranslate"><span class="pre">ftol</span></code>, too little to tell)</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">ftol</span></code>: with <code class="docutils literal notranslate"><span class="pre">fidelity</span></code>, the change of each objective that counts as an improvement. Default is
-the resolution of the quantity (for a quantity of a <code class="docutils literal notranslate"><span class="pre">lazy_dynamic_aperture</span></code>, its
+the resolution of the quantity (for a quantity of a <code class="docutils literal notranslate"><span class="pre">lz_dynamic_aperture</span></code>, its
 negative, or a minimum or maximum of them: the step of its grid), otherwise it must be given</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">restarts</span></code>: what a run does when it has converged or stagnates (N. Hansen, “Benchmarking a
 BI-Population CMA-ES on the BBOB-2009 Function Testbed”, GECCO 2009: its step size has

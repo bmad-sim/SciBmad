@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -547,7 +545,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 0.000128414 seconds
+elapsed_time = 0.000138138 seconds
 
 start = 1
 turns = 0:1:10
@@ -675,9 +673,12 @@ the GPU, which may reduce performance. In this case, consider <code class="docut
 lockstep. If tracking on a CUDA GPU, this is equal to the “block” size. On the CPU,
 would be a multiple of the vector register width. Default is <code class="docutils literal notranslate"><span class="pre">0</span></code> which lets
 <code class="docutils literal notranslate"><span class="pre">KernelAbstractions</span></code> decide.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">use_cpu_multithreading::Bool</span> </code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, then CPU multithreading will be used. Only
-beneficial for a large number of particles, as there is a cost to launching threads.
-Default is <code class="docutils literal notranslate"><span class="pre">false</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">use_cpu_multithreading::Bool</span> </code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, CPU threads track the particles in chunks (about
+one per thread, of a multiple of 16 particles in Float64, 32 in Float32): the threads are
+started once per call, and each chunk is tracked through all turns. On a ring like the ESR
+this pays from about 100 particles. A single chunk is tracked serially. With intrabeam
+scattering and several chunks each element is threaded instead. TPS coordinates are tracked
+serially. Default is <code class="docutils literal notranslate"><span class="pre">false</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">use_KA::Bool</span></code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, uses <code class="docutils literal notranslate"><span class="pre">KernelAbstractions</span></code> to launch tracking kernels. Default
 is <code class="docutils literal notranslate"><span class="pre">true</span></code> if <code class="docutils literal notranslate"><span class="pre">v0</span></code> is a GPU array, else <code class="docutils literal notranslate"><span class="pre">false</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">use_explicit_SIMD::Bool</span></code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, uses <code class="docutils literal notranslate"><span class="pre">SciBmad</span></code>’s explicit CPU SIMD tracking, which
@@ -790,7 +791,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 8.4648e-5 seconds
+elapsed_time = 7.0092e-5 seconds
 
 start = 1
 turns = 0:1:10
@@ -919,7 +920,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 0.000132651 seconds
+elapsed_time = 0.000133077 seconds
 
 start = 1
 turns = 0:1:10
@@ -1024,9 +1025,12 @@ the GPU, which may reduce performance. In this case, consider <code class="docut
 lockstep. If tracking on a CUDA GPU, this is equal to the “block” size. On the CPU,
 would be a multiple of the vector register width. Default is <code class="docutils literal notranslate"><span class="pre">0</span></code> which lets
 <code class="docutils literal notranslate"><span class="pre">KernelAbstractions</span></code> decide.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">use_cpu_multithreading::Bool</span> </code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, then CPU multithreading will be used. Only
-beneficial for a large number of particles, as there is a cost to launching threads.
-Default is <code class="docutils literal notranslate"><span class="pre">false</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">use_cpu_multithreading::Bool</span> </code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, CPU threads track the particles in chunks (about
+one per thread, of a multiple of 16 particles in Float64, 32 in Float32): the threads are
+started once per call, and each chunk is tracked through all turns. On a ring like the ESR
+this pays from about 100 particles. A single chunk is tracked serially. With intrabeam
+scattering and several chunks each element is threaded instead. TPS coordinates are tracked
+serially. Default is <code class="docutils literal notranslate"><span class="pre">false</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">use_KA::Bool</span></code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, uses <code class="docutils literal notranslate"><span class="pre">KernelAbstractions</span></code> to launch tracking kernels. Default
 is <code class="docutils literal notranslate"><span class="pre">true</span></code>, and it must be <code class="docutils literal notranslate"><span class="pre">true</span></code> for the GPU.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">use_explicit_SIMD::Bool</span></code>: If <code class="docutils literal notranslate"><span class="pre">true</span></code>, uses <code class="docutils literal notranslate"><span class="pre">SciBmad</span></code>’s explicit CPU SIMD tracking, which
@@ -1071,7 +1075,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 4.9124e-5 seconds
+elapsed_time = 3.7633e-5 seconds
 
 start = 1
 turns = [0, 1, 2, 3, 4, 5]
@@ -1283,7 +1287,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 6.0712e-5 seconds
+elapsed_time = 3.807135345 seconds
 
 start = 1
 turns = [0, 1]

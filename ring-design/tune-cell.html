@@ -285,10 +285,8 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../tracking-methods.html">Tracking Methods</a><input aria-label="Toggle navigation of Tracking Methods" class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-steps">Integration Steps and Slices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#symplectic-integrators">Symplectic Integrators</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#exact">Exact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#runge-kutta">Runge Kutta</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-sagan">Sagan Cavity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-body">Body Tracking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tracking-methods.html#track-fringe">Fringe Tracking</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../collective.html">Collective Effects</a><input aria-label="Toggle navigation of Collective Effects" class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -631,10 +629,10 @@ periodic lattice functions of the arc cell:</p></li>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">ss2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ring</span><span class="p">[[</span><span class="n">qfss_2</span><span class="p">]]</span>
-<span class="n">tw_ss2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span><span class="w"> </span><span class="n">start</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="n">stop</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span>
-<span class="n">tw_2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span><span class="w"> </span><span class="n">start</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">beamline_index</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">length</span><span class="p">(</span><span class="n">arc_to_ssf_2</span><span class="p">),</span><span class="w"> </span><span class="n">stop</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
+<span class="n">tw_ss2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span><span class="w"> </span><span class="n">start</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="n">stop</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span>
+<span class="n">tw_2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">,</span><span class="w"> </span><span class="n">start</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">beamline_index</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">length</span><span class="p">(</span><span class="n">arc_to_ssf_2</span><span class="p">),</span><span class="w"> </span><span class="n">stop</span><span class="o">=</span><span class="n">ss2</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
 <span class="w">                  </span><span class="n">a_initial</span><span class="o">=</span><span class="n">tw_af</span><span class="o">.</span><span class="n">a</span><span class="p">[</span><span class="k">end</span><span class="p">])</span>
-<span class="n">tw_ring</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lazy_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">)</span>
+<span class="n">tw_ring</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lz_twiss</span><span class="p">(</span><span class="n">ring</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -662,7 +660,7 @@ per evaluation.</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 9 iterations, 10 evaluations (1 with derivatives), 0.528 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 9 iterations, 10 evaluations (1 with derivatives), 0.924 s
  Target                                   value                    goal      met
  beta1[qfss_2#257] - beta1[qfss_2#257]    1.385558335e-13          == 0.0    yes
  alpha1[qfss_2#257] - alpha1[qfss_2#257]  -2.1316282070000003e-14  == 0.0    yes
