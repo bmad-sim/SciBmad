@@ -242,15 +242,15 @@ Given our arbitrary choice of quadrupole strengths, the phase advance through ou
 SciBmad, {jl}`optimize!`{py}`sb.optimize`, can be used. It needs to know the targets (what should be
 achieved) and the knobs (what may be changed).
 
-The targets are written with the quantities of `twiss`. `lazy_twiss` gives access to all of them
+The targets are written with the quantities of `twiss`. `lz_twiss` gives access to all of them
 in the same way as the result of `twiss` does, but computes nothing until it is needed:
 
 ```{code-cell} julia
-tw_af = lazy_twiss(cell_af)
+tw_af = lz_twiss(cell_af)
 ```
 
 ```{code-cell} python
-tw_af = sb.lazy_twiss(cell_af)
+tw_af = sb.lz_twiss(cell_af)
 tw_af
 ```
 

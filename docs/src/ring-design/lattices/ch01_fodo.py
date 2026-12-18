@@ -32,10 +32,10 @@ cell_ar = sb.Beamline(fodoar, species_ref=electron, pc_ref=pc_ref)
 cell_ssf = sb.Beamline(fodossf, species_ref=electron, pc_ref=pc_ref)
 cell_ssr = sb.Beamline(fodossr, species_ref=electron, pc_ref=pc_ref)
 
-tw_af = sb.lazy_twiss(cell_af)
-tw_ar = sb.lazy_twiss(cell_ar)
-tw_ssf = sb.lazy_twiss(cell_ssf)
-tw_ssr = sb.lazy_twiss(cell_ssr)
+tw_af = sb.lz_twiss(cell_af)
+tw_ar = sb.lz_twiss(cell_ar)
+tw_ssf = sb.lz_twiss(cell_ssf)
+tw_ssr = sb.lz_twiss(cell_ssr)
 
 # 90° phase advance per cell in both planes. The reverse cells use the same quadrupoles, and
 # have the same phase advances (exercise 5).

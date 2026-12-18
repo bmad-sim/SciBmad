@@ -26,8 +26,8 @@ arc_to_ssr = dispsupr + mssr
 line_f = sb.Beamline(arc_to_ssf, species_ref=electron, pc_ref=pc_ref)
 line_r = sb.Beamline(arc_to_ssr, species_ref=electron, pc_ref=pc_ref)
 
-tw_f = sb.lazy_twiss(line_f, a_initial=tw_af.a[-1])
-tw_r = sb.lazy_twiss(line_r, a_initial=tw_ar.a[-1])
+tw_f = sb.lz_twiss(line_f, a_initial=tw_af.a[-1])
+tw_r = sb.lz_twiss(line_r, a_initial=tw_ar.a[-1])
 
 sb.optimize(vary=[sb.Knob(q, "Kn1") for q in (qff2, qdf2, qff3, qdf3)],
             targets=[tw_f.beta1[-1] == tw_ssf.beta1[sb.begin],

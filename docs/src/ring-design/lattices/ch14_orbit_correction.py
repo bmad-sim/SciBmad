@@ -49,7 +49,7 @@ for tr in (tr_f, tr_r, tr_m):
 for ele in ring.line:
     ele.rad_damping = True
 
-tw_orbit = sb.lazy_twiss(ring)
+tw_orbit = sb.lz_twiss(ring)
 sb.optimize(vary=[sb.Knob(kicker, "Kn0L") for kicker in hkickers],
             minimize=sb.sum(sb.abs2, tw_orbit.x[[bpm]]))
 

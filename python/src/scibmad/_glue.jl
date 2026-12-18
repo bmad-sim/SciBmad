@@ -44,7 +44,7 @@ getname(m::Module, s::Symbol) = getproperty(m, s)
 #   5: module, 6: Symbol, 0: anything else
 const CATEGORY = IdDict{Any,Int}()
 
-# Lazy arrays of SciBmad (the quantities of `lazy_dynamic_aperture`, e.g. `da.area`): arrays, so
+# Lazy arrays of SciBmad (the quantities of `lz_dynamic_aperture`, e.g. `da.area`): arrays, so
 # that they are indexed as the arrays of the real result (`dynamic_aperture(...).area`), which are
 # NumPy arrays in Python (from 0)
 const LAZY_ARRAY = isdefined(SciBmad, :_DAExprColumn) ? SciBmad._DAExprColumn : Union{}

@@ -102,11 +102,11 @@ ds_f
    twiss. `tw_af` is the lazy twiss of the forward arc cell `cell_af` of chapter 1, so:
 
 ```{code-cell} julia
-tw_dsf = lazy_twiss(ds_f, a_initial=tw_af.a[end])
+tw_dsf = lz_twiss(ds_f, a_initial=tw_af.a[end])
 ```
 
 ```{code-cell} python
-tw_dsf = sb.lazy_twiss(ds_f, a_initial=tw_af.a[-1])
+tw_dsf = sb.lz_twiss(ds_f, a_initial=tw_af.a[-1])
 tw_dsf
 ```
 

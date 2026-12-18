@@ -112,7 +112,7 @@ function _has_batches(bl, T)
   p = bl.p_over_q_ref
   p = p isa TimeDependentParam ? p(0) : p
   (p isa BatchParam || any(e -> e.L isa BatchParam, bl.line)) && return true
-  b = Bunch(zeros(T, 1, 6); p_over_q_ref=p, species=bl.species_ref, t_ref=zero(T))
+  b = Bunch(zeros(T, 1, 6); p_over_q_ref=p, species=bl.species_ref)
   for pc in BTBL.prepare(b, bl; notify=false)
     kc = pc.kc
     r = kc.ref
