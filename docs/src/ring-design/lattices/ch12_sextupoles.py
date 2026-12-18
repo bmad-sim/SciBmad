@@ -54,7 +54,7 @@ ring.context.xf = np.zeros(6)
 ring.context.xd = np.zeros(6)
 
 # Chromaticities of +1, without synchrotron motion
-tw_chrom = sb.lazy_twiss(ring, rf_on=False)
+tw_chrom = sb.lz_twiss(ring, rf_on=False)
 sb.optimize(vary=[sb.Knob(ring.context, "k2f"), sb.Knob(ring.context, "k2d")],
             targets=[tw_chrom.dq1 == 1, tw_chrom.dq2 == 1])
 

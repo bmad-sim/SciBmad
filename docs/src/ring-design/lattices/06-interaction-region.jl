@@ -38,8 +38,8 @@ ring = Beamline([sextant1; sextant3; sextant5; sextant7; sextant9; sextant11],
 
 # The two halves as parts of the ring (ir_end: the first element after the IR)
 ir_end = ring[ip6].beamline_index + length(ipr) + 1
-tw_ipf = lazy_twiss(ring, start=qef1, stop=ip6, a_initial=tw_ssf.a[end])
-tw_ipr = lazy_twiss(ring, start=ip6, stop=ir_end, a_initial=tw_ipf.a[end])
+tw_ipf = lz_twiss(ring, start=qef1, stop=ip6, a_initial=tw_ssf.a[end])
+tw_ipr = lz_twiss(ring, start=ip6, stop=ir_end, a_initial=tw_ipf.a[end])
 
 # β ranges from 0.06 m to 700 m here: matching log(β) weighs relative errors equally
 optimize!(vary=[@knob(qef1.Kn1), @knob(qef2.Kn1), @knob(qef3.Kn1), @knob(qef4.Kn1)],

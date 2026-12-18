@@ -19,8 +19,8 @@ dispsupr = [qf, d2, bh, d1, qd, d2, bh, d1, qfr1, d2, bh, d1, qdr1, d2, bh, d1]
 ds_f = sb.Beamline(dispsupf, species_ref=electron, pc_ref=pc_ref)
 ds_r = sb.Beamline(dispsupr, species_ref=electron, pc_ref=pc_ref)
 
-tw_dsf = sb.lazy_twiss(ds_f, a_initial=tw_af.a[-1])
-tw_dsr = sb.lazy_twiss(ds_r, a_initial=tw_ar.a[-1])
+tw_dsf = sb.lz_twiss(ds_f, a_initial=tw_af.a[-1])
+tw_dsr = sb.lz_twiss(ds_r, a_initial=tw_ar.a[-1])
 
 sb.optimize(vary=[sb.Knob(qff1, "Kn1"), sb.Knob(qdf1, "Kn1")],
             targets=[tw_dsf.dx[-1] == 0, tw_dsf.dpx[-1] == 0])

@@ -20,7 +20,7 @@ tw = sb.twiss(fodo)
 tw.q1, tw.beta1[qd]                      # a summary value, a column at an element
 plt.plot(tw.s, tw.beta1)
 
-te = sb.lazy_twiss(fodo)                 # match the tunes, with exact derivatives
+te = sb.lz_twiss(fodo)                 # match the tunes, with exact derivatives
 sb.optimize(vary=[sb.Knob(qf, "Kn1"), sb.Knob(qd, "Kn1")],
             targets=[te.q1 == 0.2, te.q2 == 0.2])
 

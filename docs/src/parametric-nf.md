@@ -69,7 +69,7 @@ fodo = sb.Beamline([qf, sf, b, d, qd, sd, b, d],
                    species_ref=sb.Species("electron"), pc_ref=18e9)
 ```
 
-We first construct a lazy twiss with `lazy_twiss`, which is basically a lazily-evaluated `twiss`
+We first construct a lazy twiss with `lz_twiss`, which is basically a lazily-evaluated `twiss`
 call. It takes the same arguments as `twiss`, except  `at`, `cols`, `base_cols`,
 `as_taylor_series` and `GTPSA_descriptor`, which are determined automatically given what you
 request. Its quantities are read identically as the summary values and columns of a `twiss` result
@@ -77,13 +77,13 @@ are read(see [Twiss](twiss.md)), but nothing is computed yet. The parameters are
 e.g. {jl}`@knob(qf.Kn1)`{py}`sb.Knob(qf, "Kn1")` for the strength of `qf`:
 
 ```{code-cell} julia
-tw = lazy_twiss(fodo)
+tw = lz_twiss(fodo)
 kf = @knob(qf.Kn1)
 kd = @knob(qd.Kn1)
 ```
 
 ```{code-cell} python
-tw = sb.lazy_twiss(fodo)
+tw = sb.lz_twiss(fodo)
 kf = sb.Knob(qf, "Kn1")
 kd = sb.Knob(qd, "Kn1")
 ```

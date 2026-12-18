@@ -40,9 +40,12 @@ Defines configuration settings for a particles tracking run.
     lockstep. If tracking on a CUDA GPU, this is equal to the "block" size. On the CPU, 
     would be a multiple of the vector register width. Default is `0` which lets 
     `KernelAbstractions` decide.
-- `use_cpu_multithreading::Bool `: If `true`, then CPU multithreading will be used. Only 
-    beneficial for a large number of particles, as there is a cost to launching threads. 
-    Default is `false`.
+- `use_cpu_multithreading::Bool `: If `true`, CPU threads track the particles in chunks (about 
+    one per thread, of a multiple of 16 particles in Float64, 32 in Float32): the threads are 
+    started once per call, and each chunk is tracked through all turns. On a ring like the ESR 
+    this pays from about 100 particles. A single chunk is tracked serially. With intrabeam 
+    scattering and several chunks each element is threaded instead. TPS coordinates are tracked 
+    serially. Default is `false`.
 - `use_KA::Bool`: If `true`, uses `KernelAbstractions` to launch tracking kernels. Default 
     is `true`, and it must be `true` for the GPU. 
 - `use_explicit_SIMD::Bool`: If `true`, uses `SciBmad`'s explicit CPU SIMD tracking, which
@@ -369,9 +372,12 @@ settings specified by the keyword arguments `kwargs`.
     lockstep. If tracking on a CUDA GPU, this is equal to the "block" size. On the CPU, 
     would be a multiple of the vector register width. Default is `0` which lets 
     `KernelAbstractions` decide.
-- `use_cpu_multithreading::Bool `: If `true`, then CPU multithreading will be used. Only 
-    beneficial for a large number of particles, as there is a cost to launching threads. 
-    Default is `false`.
+- `use_cpu_multithreading::Bool `: If `true`, CPU threads track the particles in chunks (about 
+    one per thread, of a multiple of 16 particles in Float64, 32 in Float32): the threads are 
+    started once per call, and each chunk is tracked through all turns. On a ring like the ESR 
+    this pays from about 100 particles. A single chunk is tracked serially. With intrabeam 
+    scattering and several chunks each element is threaded instead. TPS coordinates are tracked 
+    serially. Default is `false`.
 - `use_KA::Bool`: If `true`, uses `KernelAbstractions` to launch tracking kernels. Default 
     is `true` if `v0` is a GPU array, else `false`.
 - `use_explicit_SIMD::Bool`: If `true`, uses `SciBmad`'s explicit CPU SIMD tracking, which
@@ -568,7 +574,10 @@ function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, 
   copyto!(location_of_step, _location_of_step)
   l_first = findfirst(==(step_start), loc_steps)
   l_begin = findfirst(==(0), loc_steps)
-  slot = similar(v, Int, 1) # the slot of the turn in the saved data (or 0 if not saved)
+  # Per particle, the slot of its turn in the saved data (or 0 if not saved): with
+  # use_cpu_multithreading the chunks of particles are in different turns (a chunk is a multiple of
+  # the SIMD lanes, so the first particle of a SIMD lane has the slot of all its lanes)
+  slot = similar(v, Int, n_particles)
   # (on the CPU through pointers: arrays in the callback would be GC-rooted in every kernel, ~4%
   # slower for one particle on ESR; they are preserved below)
   K = _kernel_array
@@ -579,17 +588,36 @@ function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, 
   coords = BeamTracking.Coords(state, v, q, bunch.coords.weight, (bunch.coords.callbacks..., cb))
   b = Bunch(bunch.species, bunch.p_over_q_ref, bunch.t_ref, coords)
 
-  t = @elapsed GC.@preserve slot location_of_step data for i in 1:n_turns
+  # Before turn turn0 + turn of the particles r of bk (all of them, or a chunk tracked by one thread
+  # through all turns: only its rows are written)
+  before_turn(turn0) = (bk, turn, r) -> begin
+    i = turn0 + turn
     j = slot_of_turn(i)
     l = i == 1 ? l_first : l_begin
     if j != 0 && !isnothing(l)
-      _track_copy_all!(data, b, batch_start, l, j)
+      _track_copy_all!(data, bk, batch_start, l, j, r)
     end
-    slot .= j
-    track!(b, i == 1 && first_chain > 1 ? chains[first_chain:end] : chains; groupsize, use_KA,
-           use_explicit_SIMD, use_cpu_multithreading)
+    r == axes(slot, 1) ? (slot .= j) : (view(slot, r) .= j)
+    if verbose && i > 1 && first(r) == 1
+      print("\rFinished turn $(i - 1) out of $n_turns")
+      flush(stdout)
+    end
+    return nothing
+  end
+  # All turns in one call (the threads of use_cpu_multithreading are started once), the first one
+  # by itself if it begins after the first chain
+  t = @elapsed GC.@preserve slot location_of_step data begin
+    if first_chain > 1
+      track!(b, chains[first_chain:end]; before_turn=before_turn(0), groupsize, use_KA,
+             use_explicit_SIMD, use_cpu_multithreading)
+    end
+    n = first_chain > 1 ? n_turns - 1 : n_turns
+    if n > 0
+      track!(b, chains; n_turns=n, before_turn=before_turn(n_turns - n), groupsize, use_KA,
+             use_explicit_SIMD, use_cpu_multithreading)
+    end
     if verbose
-      print("\rFinished turn $i out of $n_turns")
+      print("\rFinished turn $n_turns out of $n_turns")
       flush(stdout)
     end
   end
@@ -616,7 +644,7 @@ function _track_make_callback(_slot, _location_of_step, _in_body_coordinates, _v
     return (i, coords, p) -> begin
       @inbounds begin
         step = p.step
-        j = slot[1]
+        j = slot[_first_particle(i)]
         if j != 0 && step <= length(location_of_step)
           l = location_of_step[step]
           if l != 0
@@ -630,15 +658,24 @@ function _track_make_callback(_slot, _location_of_step, _in_body_coordinates, _v
   end
 end
 
-# All particles of bunch at the location(s) l in slot j (on the host)
-function _track_copy_all!((state_data, v_data, q_data, t_data, bg_data), bunch, batch_start, l, j)
-  state_data[:,l,j] .= bunch.state
-  v_data[:,:,l,j] .= _saved.(bunch.v)
-  if !isnothing(q_data)
-    q_data[:,:,l,j] .= _saved.(bunch.q)
+# The particles r (all by default) of bunch at the location(s) l in slot j (on the host)
+function _track_copy_all!((state_data, v_data, q_data, t_data, bg_data), bunch, batch_start, l, j,
+                          r=axes(bunch.v, 1))
+  if r == axes(bunch.v, 1)
+    state_data[:,l,j] .= bunch.state
+    v_data[:,:,l,j] .= _saved.(bunch.v)
+    if !isnothing(q_data)
+      q_data[:,:,l,j] .= _saved.(bunch.q)
+    end
+  else
+    view(state_data, r, l, j) .= view(bunch.state, r)
+    view(v_data, r, :, l, j) .= _saved.(view(bunch.v, r, :))
+    if !isnothing(q_data)
+      view(q_data, r, :, l, j) .= _saved.(view(bunch.q, r, :))
+    end
   end
-  _set_reference!(t_data, bunch.t_ref, batch_start, l, j)
-  _set_reference!(bg_data, _beta_gamma_ref(bunch), batch_start, l, j)
+  _set_reference!(t_data, bunch.t_ref, batch_start, l, j, r)
+  _set_reference!(bg_data, _beta_gamma_ref(bunch), batch_start, l, j, r)
   return nothing
 end
 
@@ -712,9 +749,11 @@ _set_reference_nan!(data::AbstractArray{<:Any,3}, l, j) =
   (view(data, :, l, j) .= convert(eltype(data), NaN); nothing)
 _set_reference_nan!(::Nothing, l, j) = nothing
 
-# x at the location(s) l in slot j (on the host; converted first, e.g. to Float32 on a GPU)
-_set_reference!(::Nothing, x, batch_start, l, j) = nothing
-function _set_reference!(data::AbstractArray{<:Any,2}, x, batch_start, l, j)
+# x at the location(s) l in slot j (on the host; converted first, e.g. to Float32 on a GPU), for
+# the particles r (all by default): one value is written with the first particle
+_set_reference!(::Nothing, x, batch_start, l, j, r=nothing) = nothing
+function _set_reference!(data::AbstractArray{<:Any,2}, x, batch_start, l, j, r=1:1)
+  first(r) == 1 || return nothing
   if isbits(x)
     view(data, l, j) .= convert(eltype(data), x)
   else
@@ -724,12 +763,13 @@ function _set_reference!(data::AbstractArray{<:Any,2}, x, batch_start, l, j)
   end
   return nothing
 end
-function _set_reference!(data::AbstractArray{<:Any,3}, x::BatchParam, batch_start, l, j)
+function _set_reference!(data::AbstractArray{<:Any,3}, x::BatchParam, batch_start, l, j,
+                         r=axes(data, 1))
   B = length(x.batch)
   batch = Array(x.batch)
-  values = similar(data, size(data, 1))
-  copyto!(values, [convert(eltype(data), batch[mod1(i + batch_start - 1, B)]) for i in axes(data, 1)])
-  view(data, :, l, j) .= values
+  values = similar(data, length(r))
+  copyto!(values, [convert(eltype(data), batch[mod1(i + batch_start - 1, B)]) for i in r])
+  view(data, r, l, j) .= values
   return nothing
 end
 
@@ -760,10 +800,10 @@ Base.unsafe_convert(::Type{Ptr{T}}, a::_PtrArray{T}) where {T} = a.ptr
 # A SIMD lane of particles (the first index) at once
 @inline Base.getindex(a::_PtrArray{T}, i::BeamTracking.SIMD.VecRange{M}, I::Int...) where {T,M} =
   BeamTracking.SIMD.vload(BeamTracking.SIMD.Vec{M,T},
-                          a.ptr + (LinearIndices(a)[i.i, I...] - 1)*sizeof(T))
+                          a.ptr + (Base._sub2ind(size(a), i.i, I...) - 1)*sizeof(T))
 @inline function Base.setindex!(a::_PtrArray{T}, x::BeamTracking.SIMD.Vec{M,T},
                                 i::BeamTracking.SIMD.VecRange{M}, I::Int...) where {T,M}
-  BeamTracking.SIMD.vstore(x, a.ptr + (LinearIndices(a)[i.i, I...] - 1)*sizeof(T))
+  BeamTracking.SIMD.vstore(x, a.ptr + (Base._sub2ind(size(a), i.i, I...) - 1)*sizeof(T))
   return a
 end
 

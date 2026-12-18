@@ -45,7 +45,7 @@ end
 
 fodo = Beamline([qf, sf, d, b, d, qd, sd, d, b, d],
         species_ref=Species("electron"), pc_ref=18e9)
-tw = lazy_twiss(fodo)
+tw = lz_twiss(fodo)
 ```
 
 ```{code-cell} python
@@ -62,7 +62,7 @@ with sb.elements():
 
 fodo = sb.Beamline([qf, sf, d, b, d, qd, sd, d, b, d],
                    species_ref=sb.Species("electron"), pc_ref=18e9)
-tw = sb.lazy_twiss(fodo)
+tw = sb.lz_twiss(fodo)
 tw
 ```
 
@@ -131,7 +131,7 @@ the list):
 :::
 
 ```julia
-twc = lazy_twiss(ring; rf_on=false)
+twc = lz_twiss(ring; rf_on=false)
 optimize!(vary = [@knob(s1.Kn2), @knob(s2.Kn2), @knob(s3.Kn2), @knob(s4.Kn2)],
           targets = [Target(twc.dq1, 1; weight=100, atol=1e-4),
                      Target(twc.dq2, 1; weight=100, atol=1e-4)],
@@ -140,7 +140,7 @@ optimize!(vary = [@knob(s1.Kn2), @knob(s2.Kn2), @knob(s3.Kn2), @knob(s4.Kn2)],
 ```
 
 ```python
-twc = sb.lazy_twiss(ring, rf_on=False)
+twc = sb.lz_twiss(ring, rf_on=False)
 sb.optimize(vary=[sb.Knob(s, "Kn2") for s in (s1, s2, s3, s4)],
             targets=[sb.Target(twc.dq1, 1, weight=100, atol=1e-4),
                      sb.Target(twc.dq2, 1, weight=100, atol=1e-4)],
