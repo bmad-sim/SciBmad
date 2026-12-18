@@ -76,11 +76,14 @@ tests:
         then:
           - scibmad -e 'using SciBmad; println("scibmad ok")'
           - scibmad -e 'using PythonCall; println("pythoncall ok")'
+          # twiss and a CPU kernel (test_package.jl explains why)
+          - scibmad test_package.jl
+      # `scibmad` is a batch file on Windows: without `call`, cmd does not return from it and
+      # the commands after the first are skipped (0.9.2 build 0 ran only the first)
       - if: win
         then:
-          - scibmad -e "using SciBmad; println(42)"
-      # twiss and a CPU kernel (test_package.jl explains why)
-      - scibmad test_package.jl
+          - call scibmad -e "using SciBmad; println(42)" || exit /b 1
+          - call scibmad test_package.jl || exit /b 1
     files:
       recipe:
         - test_package.jl
