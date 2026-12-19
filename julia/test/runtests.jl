@@ -1126,6 +1126,13 @@ using Test
       # Vectors of targets
     @test (tw.beta1["q*"] <= 30) isa Vector{Target}
     @test length(tw.dx[[1, 5]] == [1.0, 2.0]) == 2
+      # >= gives the same targets as Target (through Base's a >= b = b <= a: no methods of >=
+      # with a number on the right, which invalidated all compiled >=(::Any, ::Int))
+    tf(t) = (objectid(t.expr), t.lower, t.upper, t.atol, t.rtol, t.weight, t.name)
+    @test tf(tw.q1 >= 0.2) == tf(Target(tw.q1; lower=0.2)) == tf(0.2 <= tw.q1)
+    @test tf(0.3 >= tw.q1) == tf(Target(tw.q1; upper=0.3))
+    @test tf.(tw.beta1["q*"] >= 3) == tf.(Target.(collect(tw.beta1["q*"]); lower=3)) ==
+          tf.(tw.beta1["q*"] .>= 3)
     @test_throws ErrorException optimize!(vary=[kf], targets=[[tw.q1, tw.q2] == [0.2, 0.1]])
     @test_throws ErrorException optimize!(vary=[kf, Knob(qf, :Kn1)], targets=[tw.q1 == 0.2])
       # Tolerances: met within max(atol, rtol*|c|), c the goal or the violated bound; tol is atol
@@ -2002,6 +2009,20 @@ using Test
     e = Species("electron")
     cell(L=1.2) = Beamline([Quadrupole(L=0.5, Kn1=0.36, n_steps=2), Drift(L=L, n_steps=3), Quadrupole(L=0.5, Kn1=-0.33),
         Drift(L=1.0), SBend(L=1.0, angle=0.05), Multipole(Kn0L=1e-4)]; species_ref=e, pc_ref=1e9, context=Context(Ld=1.2))
+    # twiss and track are inferred, although their bodies are behind invokelatest
+    @test Base.return_types(twiss, (Beamline,)) == [Twiss]
+    @test only(Base.return_types((bl, v) -> track(bl; v0=v), (Beamline, Matrix{Float64}))) <:
+          TrackResult
+    # Error messages in several parts (LazyStrings) read as before
+    qa = Quadrupole(L=0.5, Kn1=0.36); qb = Quadrupole(L=0.5, Kn1=-0.36)
+    fodo2 = Beamline([qa, Drift(L=1.0), qb, Drift(L=1.0)]; species_ref=e, pc_ref=18e9)
+    @test_throws ErrorException("The Twiss table has no row at the beginning of element 3: " *
+                                "include it with `at`") twiss(fodo2; at=[qa]).beta1[qb]
+    msg = "Beamline index 99 is not in 1:5 (5: the end)"
+    @test_throws ErrorException(msg) twiss(fodo2; at=[99])
+    msg = "Expected targets (e.g. `tw.q1 == 0.25`), got a Int64. (Comparing a plain vector of " *
+          "expressions with `==` gives a Bool: use `.==`.)"
+    @test_throws ErrorException(msg) optimize!(vary=[Knob(qa, :Kn1)], targets=1)
     # A DefExpr element length is evaluated with the Beamline's context, as in tracking
     cols = ["beta1", "alpha1", "phi1", "dx"]
     t1 = twiss(cell(DefExpr(c -> c.Ld)); cols=cols)

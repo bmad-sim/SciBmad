@@ -117,14 +117,17 @@ end
 function _knob_value(k::Knob)
   x = _getknob(k)
   if x isa DefExpr
-    error("Knob $(k.name) is a deferred expression. Vary what it depends on instead " *
-          "(e.g. a variable of the Beamline's context).")
+    error(LazyString(
+      lazy"Knob $(k.name) is a deferred expression. Vary what it depends on instead ",
+      "(e.g. a variable of the Beamline's context)."))
   elseif x isa AbstractVector
-    error("Knob $(k.name) is a vector: give one entry (e.g. `@knob obj.property[1]`), or vary " *
-          "it in optimize!/value_and_jacobian, where it is one knob per entry.")
+    error(LazyString(
+      lazy"Knob $(k.name) is a vector: give one entry (e.g. `@knob obj.property[1]`), or vary ",
+      "it in optimize!/value_and_jacobian, where it is one knob per entry."))
   elseif !(x isa Union{AbstractFloat,Integer,Rational})
-    error("Knob $(k.name) holds a $(typeof(x)), not a plain number. If it is left over from " *
-          "a parametric calculation, use `scalarize!` first.")
+    error(LazyString(
+      lazy"Knob $(k.name) holds a $(typeof(x)), not a plain number. If it is left over from ",
+      "a parametric calculation, use `scalarize!` first."))
   end
   return Float64(x)
 end
@@ -261,32 +264,43 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
   needmaps = any(l -> l.index != 0 && l.col in _MAP_COLS, leaves)
   for l in leaves
     if l.step > 0
-      l.step < _nsteps(bl, l.index) || error("$(l): the number of integration steps of the " *
-                                             "element changed since the expression was written")
+      l.step < _nsteps(bl, l.index) || error(LazyString(
+        lazy"$(l): the number of integration steps of the ",
+        "element changed since the expression was written"))
     end
   end
   # (the rows: exactly the locations of the expressions)
   at = _Locations([(l.index, l.step) for l in leaves if l.index != 0])
-  kw = Dict{Symbol,Any}(k => _kwarg_value(v, st, dzero) for (k, v) in getfield(tw, :kwargs))
-  get(kw, :a_initial, nothing) isa DAMap && _check_open_line(bl, kw[:a_initial], kw)
+  # (invokelatest: the values of the keywords are known only at run time; see twiss below)
+  kw = Dict{Symbol,Any}(k => Base.invokelatest(_kwarg_value, v, st, dzero)
+                        for (k, v) in getfield(tw, :kwargs))
+  # (invokelatest: the values of kw are known only at run time; see twiss below)
+  get(kw, :a_initial, nothing) isa DAMap &&
+    Base.invokelatest(_check_open_line, bl, kw[:a_initial], kw)
   if !isnothing(get(kw, :initial, nothing)) # (the orbit of initial, its values as numbers)
-    _check_open_line(bl, first(_initial_v0(kw[:initial], get(kw, :delta0, nothing))), kw)
+    Base.invokelatest(_check_open_line, bl,
+                      first(_initial_v0(kw[:initial], get(kw, :delta0, nothing))), kw)
   end
-  t = twiss(bl; at=at, cols=cols, base_cols=["index", "s"], GTPSA_descriptor=D,
-            as_taylor_series=(!isnothing(pzero) || needmaps), kw...)
+  # (invokelatest: the keywords are known only at run time, and inference does not follow it;
+  # else twiss inferred for any keywords, invalidated when packages add methods, would be compiled)
+  t = Base.invokelatest(twiss, bl; at=at, cols=cols, base_cols=["index", "s"],
+                        GTPSA_descriptor=D, as_taylor_series=(!isnothing(pzero) || needmaps),
+                        kw...)::Twiss
   df = t.df
   for l in leaves
     if l.index == 0
-      haskey(t.summ.sdict, Symbol(l.col)) || error("twiss did not compute `$(l.col)` here " *
-        "(e.g. `q3` needs RF, `qspin` needs `spin=true`)")
-      st.vals[l] = _to_p(t.summ.sdict[Symbol(l.col)], l.mono, pzero)
+      haskey(t.summ.sdict, Symbol(l.col)) || error(LazyString(
+        lazy"twiss did not compute `$(l.col)` here ",
+        "(e.g. `q3` needs RF, `qspin` needs `spin=true`)"))
+      # (invokelatest: the values of the table are known only at run time; see twiss above)
+      st.vals[l] = Base.invokelatest(_to_p, t.summ.sdict[Symbol(l.col)], l.mono, pzero)
       continue
     end
     x = df[_twiss_row(t, (l.index, l.step)), l.col]
     if l.col in _MAP_COLS
       st.maps[l] = x
     else
-      st.vals[l] = _to_p(x, (0, 0, 0, 0, 0, 0), pzero)
+      st.vals[l] = Base.invokelatest(_to_p, x, (0, 0, 0, 0, 0, 0), pzero)
     end
   end
   return
@@ -298,7 +312,7 @@ function _peval(k::Knob, st)
   return isnothing(i) || isnothing(st.pvars) ? _knob_value(k) : st.x0[i] + st.pvars[i]
 end
 _peval(e::Union{_Leaf,_Getter}, st) = haskey(st.vals, e) ? st.vals[e] :
-  error("$(e) is a map: it can only be used as an input of another lazy twiss")
+  error(lazy"$(e) is a map: it can only be used as an input of another lazy twiss")
 function _peval(e::_Call, st)
   haskey(st.vals, e) && return st.vals[e]
   if e.f === _esum || e.f === _emax || e.f === _emin # (no splatting of long argument lists)
@@ -336,19 +350,21 @@ function _knobs(ks)
     end
   end
   for i in eachindex(knobs), j in 1:i-1
-    _sameknob(knobs[i], knobs[j]) && error("Knob $(knobs[i].name) is given twice")
+    _sameknob(knobs[i], knobs[j]) && error(lazy"Knob $(knobs[i].name) is given twice")
   end
   return knobs
 end
 
 # Values of the expressions and, if jac, their derivatives in the knobs vary. known: values of
-# leaves computed already (of whole sources, by a batched run), whose sources are not run
-function _evaluate(exprs::Vector{Any}, vary::Vector{Knob}, jac::Bool; complex_ok::Bool=false,
-                   known=nothing)
+# leaves computed already (of whole sources, by a batched run), whose sources are not run.
+# (@constprop: with complex_ok=false, inference then knows the values are real)
+Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{Knob},
+                                               jac::Bool; complex_ok::Bool=false, known=nothing)
   for e in exprs
-    e isa Union{LatticeExpr,Real} || error("Expected expressions (LatticeExpr), got a " *
-      "$(typeof(e)). (A vector of expressions compared with `==` to a plain vector of " *
-      "expressions is a Bool: build targets from an ExprVector, or with `.==`.)")
+    e isa Union{LatticeExpr,Real} || error(LazyString(
+      lazy"Expected expressions (LatticeExpr), got a $(typeof(e)). (A vector of expressions ",
+      "compared with `==` to a plain vector of expressions is a Bool: build targets from an ",
+      "ExprVector, or with `.==`.)"))
   end
   c = _Collection()
   memo = IdDict{Any,Any}()
@@ -439,15 +455,21 @@ function _evaluate(exprs::Vector{Any}, vary::Vector{Knob}, jac::Bool; complex_ok
   # Complex values (e.g. h terms) are values (complex_ok), but not residuals of a match
   rs = Any[_peval(e, st) for e in exprs]
   i = findfirst(r -> !(scalar(r) isa Real), rs)
-  isnothing(i) || complex_ok || error("The expression $(exprs[i]) is complex (e.g. an h term): " *
-                                      "a target or `minimize` needs `abs`, `real` or `imag` of it")
-  T = isnothing(i) ? Float64 : ComplexF64
+  isnothing(i) || complex_ok || error(LazyString(
+    lazy"The expression $(exprs[i]) is complex (e.g. an h term): ",
+    "a target or `minimize` needs `abs`, `real` or `imag` of it"))
+  T = isnothing(i) || !complex_ok ? Float64 : ComplexF64
   vals = Vector{T}(undef, length(exprs))
   J = jac ? zeros(T, length(exprs), length(vary)) : nothing
   for (i, r) in enumerate(rs)
     vals[i] = scalar(r)
     if jac && r isa TPS
-      J[i, :] .= view(GTPSA.gradient(r), 1:length(vary))
+      # (element by element: the type of the gradient is not inferred, and a broadcast with it
+      # would be inferred for any array, invalidated when packages add methods)
+      g = GTPSA.gradient(r)
+      for k in eachindex(vary)
+        J[i, k] = g[k]
+      end
     end
   end
   return vals, J
@@ -469,10 +491,11 @@ end
 function _check_fidelity(exprs, fid)
   srcs = _sources(exprs)
   for k in keys(fid)
-    k in (:deltas, :n_theta, :theta_lims) && error("A fidelity level cannot set `$k`: it " *
-                                                   "changes the shape of the dynamic aperture")
+    k in (:deltas, :n_theta, :theta_lims) && error(LazyString(
+      lazy"A fidelity level cannot set `$k`: it ",
+      "changes the shape of the dynamic aperture"))
     any(src -> k in _fidelity_keys(src), srcs) ||
-      error("A fidelity level sets `$k`, which no source of the expressions takes")
+      error(lazy"A fidelity level sets `$k`, which no source of the expressions takes")
   end
   return
 end
@@ -483,16 +506,17 @@ end
 # keyword arguments that replace those of the sources that take them, during the evaluation
 function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMatrix;
                          fidelity=nothing)
-  size(X, 2) == length(knobs) || error("X must have a column for each of the $(length(knobs)) knobs")
-  if any(k -> k.periodic, knobs)
-    X = [_wrap(knobs[j], X[c, j]) for c in axes(X, 1), j in axes(X, 2)]
-  end
+  size(X, 2) == length(knobs) || error(lazy"X must have a column for each of the $(length(knobs)) knobs")
+  # (Xw, not X reassigned: captured by the closures below, X would be boxed, of type Any)
+  Xw = any(k -> k.periodic, knobs) ?
+       [_wrap(knobs[j], X[c, j]) for c in axes(X, 1), j in axes(X, 2)] : X
   c = _Collection()
   for e in exprs
-    e isa Union{LatticeExpr,Real} || error("Expected expressions (LatticeExpr), got a $(typeof(e))")
+    e isa Union{LatticeExpr,Real} ||
+      error(lazy"Expected expressions (LatticeExpr), got a $(typeof(e))")
     _collect!(c, e)
   end
-  n = size(X, 1)
+  n = size(Xw, 1)
   known = [IdDict{Any,Any}() for _ in 1:n]
   x0 = Float64[_knob_value(k) for k in knobs]
   vals = fill(NaN, n, length(exprs))
@@ -509,7 +533,7 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
       end
     end
     for g in c.groups
-      b = _run_group_batch(g.src, g.leaves, knobs, X)
+      b = _run_group_batch(g.src, g.leaves, knobs, Xw)
       isnothing(b) && continue
       for k in 1:n
         merge!(known[k], b[k])
@@ -517,7 +541,7 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
     end
     for k in 1:n
       v = try
-        setknobs!(knobs, view(X, k, :))
+        setknobs!(knobs, view(Xw, k, :))
         _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k])[1]
       catch err
         err isa InterruptException && rethrow()
@@ -590,7 +614,7 @@ Sets the `knobs` to the values `x` (a periodic knob to its value wrapped into it
 """
 function setknobs!(knobs, x)
   ks = _knobs(knobs)
-  length(ks) == length(x) || error("$(length(ks)) knobs but $(length(x)) values")
+  length(ks) == length(x) || error(lazy"$(length(ks)) knobs but $(length(x)) values")
   for (k, xk) in zip(ks, x)
     _setknob!(k, _wrap(k, xk))
   end

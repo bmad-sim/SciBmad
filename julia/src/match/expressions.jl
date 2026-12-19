@@ -61,9 +61,9 @@ struct Knob <: LatticeExpr
   step::Float64
   periodic::Bool
   function Knob(obj, prop, index, get, set, name, lower, upper, step, periodic)
-    lower <= upper || error("Knob $name: lower must be <= upper")
+    lower <= upper || error(lazy"Knob $name: lower must be <= upper")
     periodic && !(isfinite(lower) && isfinite(upper) && lower < upper) &&
-      error("Knob $name: a periodic knob needs finite bounds lower < upper")
+      error(lazy"Knob $name: a periodic knob needs finite bounds lower < upper")
     return new(obj, prop, index, get, set, name, lower, upper, step, periodic)
   end
 end
@@ -203,7 +203,7 @@ with `sum`, `mean`, `maximum`, `minimum` and `norm`.
 """
 function lz_twiss(bl::Beamline; order::Integer=0, chrom::Integer=0, kwargs...)
   for k in (:at, :cols, :base_cols, :as_taylor_series, :GTPSA_descriptor)
-    haskey(kwargs, k) && error("lz_twiss sets `$k` itself from the expressions used")
+    haskey(kwargs, k) && error(lazy"lz_twiss sets `$k` itself from the expressions used")
   end
   return TwissExpr(bl, Dict{Symbol,Any}(kwargs), max(order, chrom))
 end
@@ -275,8 +275,8 @@ const _MAP_COLS = ("a", "a0", "a1", "a2", "as")
 # Phase space order a column needs without parameters (as checked in _twiss_map_fcn)
 function _col_order(col)
   if haskey(_TWISS_FCN_MAP, col)
-    col in ("index", "name", "kind") && error("`$col` is not a number")
-    col in _MATRIX_COLS && error("Matrix column `$col` is not supported in expressions yet")
+    col in ("index", "name", "kind") && error(lazy"`$col` is not a number")
+    col in _MATRIX_COLS && error(lazy"Matrix column `$col` is not supported in expressions yet")
     return col in ("w1", "w2", "w1a", "w1b", "w2a", "w2b") ? 2 : 1
   end
   m = match(r"^h([0-9]{4,6})$", col)
@@ -301,7 +301,7 @@ function _col_order(col)
       end
     end
   end
-  error("A lazy twiss has no quantity `$col`. See the `twiss` docstring for the columns.")
+  error(lazy"A lazy twiss has no quantity `$col`. See the `twiss` docstring for the columns.")
 end
 
 _source_order(tw::TwissExpr, leaves) = max(getfield(tw, :order), maximum(_leaf_order, leaves))
@@ -320,8 +320,9 @@ end
 function Base.getindex(l::_TwissLeaf; delta::Integer=0, J1::Integer=0, J2::Integer=0,
                        J3::Integer=0)
   l.index == 0 || error("Only summary values (q1, q2, ...) have terms in delta, J1, J2, J3")
-  l.mono == (0, 0, 0, 0) || error("$(l) is already a derivative: give all of them at once, e.g. " *
-                                  "tw.q1[delta=1, J1=1]")
+  l.mono == (0, 0, 0, 0) || error(LazyString(
+    lazy"$(l) is already a derivative: give all of them at once, e.g. ",
+    "tw.q1[delta=1, J1=1]"))
   return _TwissLeaf(l.tw, l.col, 0, 0, (delta, J1, J2, J3))
 end
 
@@ -419,8 +420,8 @@ Base.:-(a::ExprVector) = ExprVector(LatticeExpr[-x for x in a.v])
 Base.:+(a::ExprVector) = a
 
 function _elementwise(op, a, b)
-  length(a) == length(b) || error("Vectors of expressions must have the same length " *
-                                  "($(length(a)) and $(length(b)))")
+  length(a) == length(b) ||
+    error(lazy"Vectors of expressions must have the same length ($(length(a)) and $(length(b)))")
   return ExprVector(LatticeExpr[op(x, y) for (x, y) in zip(a, b)])
 end
 
@@ -462,7 +463,8 @@ function _leaf_name(l::_TwissLeaf)
   elseif l.index == -1
     return l.col * "[end]"
   end
-  name = (getfield(l.tw, :bl).line[l.index].UniversalParams::UniversalParams).name
+  # (sprint: a String, whose type inference knows; the field is not typed)
+  name = sprint(print, (getfield(l.tw, :bl).line[l.index].UniversalParams::UniversalParams).name)
   loc = isempty(name) ? string(l.index) : name * "#" * string(l.index)
   return l.col * "[" * loc * (l.step == 0 ? "" : ", $(l.step)") * "]"
 end

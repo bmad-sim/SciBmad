@@ -28,12 +28,12 @@ function Target(expr::LatticeExpr, value::Real; tol=nothing, atol=nothing, rtol=
 end
 function Target(expr::LatticeExpr; lower=-Inf, upper=Inf, tol=nothing, atol=nothing, rtol=0,
                 weight=1, name=repr(expr))
-  lower <= upper || error("Target $name: lower must be <= upper")
+  lower <= upper || error(lazy"Target $name: lower must be <= upper")
   return Target(expr, lower, upper, _target_atol(tol, atol, name), rtol, weight, name)
 end
 function _target_atol(tol, atol, name)
   isnothing(tol) || isnothing(atol) ||
-    error("Target $name: give `atol` or `tol` (another name for it), not both")
+    error(lazy"Target $name: give `atol` or `tol` (another name for it), not both")
   return something(atol, tol, 1e-8)
 end
 
@@ -48,14 +48,17 @@ Base.:(==)(a::LatticeExpr, b::Real) = Target(a, b)
 Base.:(==)(a::Real, b::LatticeExpr) = Target(b, a)
 Base.:(==)(a::LatticeExpr, b::LatticeExpr) = Target(a - b, 0.0)
 Base.:(<=)(a::LatticeExpr, b::Real) = Target(a; upper=b)
-Base.:(>=)(a::LatticeExpr, b::Real) = Target(a; lower=b)
 Base.:(<=)(a::Real, b::LatticeExpr) = Target(b; lower=a)
 Base.:(>=)(a::Real, b::LatticeExpr) = Target(b; upper=a)
 Base.:(<=)(a::LatticeExpr, b::LatticeExpr) = Target(a - b; upper=0.0)
 Base.:(>=)(a::LatticeExpr, b::LatticeExpr) = Target(a - b; lower=0.0)
+# No >=(::LatticeExpr, ::Real) or >=(::ExprVector, ::Real): Base's a >= b = b <= a gives the same
+# Targets, and such methods invalidated all compiled calls >=(::Any, ::Int) (~840 at loading)
+for op in (:(==), :(<=))
+  @eval Base.$op(a::ExprVector, b::Real) = Target[$op(x, b) for x in a.v]
+end
 for op in (:(==), :(<=), :(>=))
   @eval begin
-    Base.$op(a::ExprVector, b::Real) = Target[$op(x, b) for x in a.v]
     Base.$op(a::ExprVector, b::LatticeExpr) = Target[$op(x, b) for x in a.v]
     Base.$op(a::Real, b::ExprVector) = Target[$op(a, x) for x in b.v]
     Base.$op(a::LatticeExpr, b::ExprVector) = Target[$op(a, x) for x in b.v]
@@ -65,8 +68,8 @@ for op in (:(==), :(<=), :(>=))
   end
 end
 function _elementwise_targets(op, a, b)
-  length(a) == length(b) || error("Vectors must have the same length " *
-                                  "($(length(a)) and $(length(b)))")
+  length(a) == length(b) ||
+    error(lazy"Vectors must have the same length ($(length(a)) and $(length(b)))")
   return Target[op(x, y) for (x, y) in zip(a, b)]
 end
 
@@ -82,8 +85,9 @@ value(t::Target) = value(t.expr)
 
 _flatten_targets!(out, t::Target) = push!(out, t)
 function _flatten_targets!(out, t)
-  t isa Union{AbstractArray,Tuple} || error("Expected targets (e.g. `tw.q1 == 0.25`), got a " *
-    "$(typeof(t)). (Comparing a plain vector of expressions with `==` gives a Bool: use `.==`.)")
+  t isa Union{AbstractArray,Tuple} || error(LazyString(
+    "Expected targets (e.g. `tw.q1 == 0.25`), got a ", typeof(t),
+    ". (Comparing a plain vector of expressions with `==` gives a Bool: use `.==`.)"))
   for x in t
     _flatten_targets!(out, x)
   end
@@ -133,8 +137,8 @@ function OptimizeProblem(; vary, targets=Target[], minimize=LatticeExpr[])
   ts = _flatten_targets!(Target[], targets)
   objs = _flatten_exprs(minimize)
   for e in objs
-    e isa LatticeExpr || error("Expected expressions (LatticeExpr) to minimize, got a " *
-                               "$(typeof(e))")
+    e isa LatticeExpr ||
+      error(lazy"Expected expressions (LatticeExpr) to minimize, got a $(typeof(e))")
   end
   isempty(ts) && isempty(objs) && error("Nothing to optimize: give `targets` and/or `minimize`")
   return OptimizeProblem(_knobs(vary), ts, LatticeExpr[objs...],
@@ -168,7 +172,7 @@ function _least_squares(prob)
   isnothing(t) && error("Gauss-Newton and Levenberg-Marquardt minimize a sum of squares: give " *
     "one objective `minimize=sum(abs2, exprs)` (or `abs2(expr)`, either times a positive " *
     "number). A vector `minimize=exprs` is an objective for each expression.")
-  return append!(exprs, t[1]), sqrt(t[2])
+  return append!(exprs, t[1]), Float64(sqrt(t[2]))::Float64 # (typed: the residuals then infer)
 end
 
 function Base.getproperty(prob::OptimizeProblem, key::Symbol)
@@ -583,7 +587,7 @@ _solver_bounds(knobs) = (Float64[k.periodic ? -Inf : k.lower for k in knobs],
                          Float64[k.periodic ? Inf : k.upper for k in knobs])
 
 _optimize!(prob, solver, maxiter, verbose) =
-  error("Unknown solver $(repr(solver)): use GN(), LM() or CMAES()")
+  error(lazy"Unknown solver $(repr(solver)): use GN(), LM() or CMAES()")
 _optimize!(prob::OptimizeProblem, solver::LM, maxiter, verbose) =
   _optimize_levenberg_marquardt!(prob, solver, maxiter, verbose)
 
@@ -647,8 +651,11 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
     end
     # Knobs at a bound that the step would push outside stay there
     g = J'*r
-    free = [k for k in eachindex(x) if !((x[k] <= lower[k] && g[k] > 0) ||
-                                         (x[k] >= upper[k] && g[k] < 0))]
+    # (let: x is reassigned below, and a captured reassigned variable is boxed, of type Any)
+    free = let x = x
+      [k for k in eachindex(x) if !((x[k] <= lower[k] && g[k] > 0) ||
+                                    (x[k] >= upper[k] && g[k] < 0))]
+    end
     stalled = nt > 0 && met(raw) ? "all targets met" : "no further improvement possible"
     if isempty(free) || norm(view(g, free)) <= 1e-13*(norm(J)*norm(r) + floatmin())
       # (an earlier point's gradient is not the one here)
@@ -663,7 +670,8 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
     # The reduction the linear model predicts for the Gauss-Newton step, the most any trial can
     # predict. At the level of the stop for a small improvement (below), trials only measure the
     # rounding of the residuals: end, or first compute the Jacobian here
-    if sum(abs2(c[k]) for k in eachindex(F.S) if F.S[k] > rcond*F.S[1] && F.S[k] > 0; init=0.0) <=
+    S = F.S # (F itself is reassigned: captured in the generator, it would be boxed)
+    if sum(abs2(c[k]) for k in eachindex(S) if S[k] > rcond*S[1] && S[k] > 0; init=0.0) <=
        1e-13*f
       fresh || !final_jacobian || targets_met(raw) || (needjac = true; continue)
       status = stalled

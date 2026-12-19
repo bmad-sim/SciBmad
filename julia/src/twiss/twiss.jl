@@ -280,7 +280,7 @@ function twiss(
     i_start = isnothing(start) ? 1 : _element_index(bl, start, "start")
     i_stop = isnothing(stop) ? n_ele + 1 : _element_index(bl, stop, "stop")
     1 <= i_start < i_stop <= n_ele + 1 ||
-      error("`start` must be before `stop` in the beamline (indexes $i_start and $i_stop)")
+      error(lazy"`start` must be before `stop` in the beamline (indexes $i_start and $i_stop)")
     part = Beamline(bl.line[i_start:i_stop-1]; species_ref=bl.species_ref,
                     p_over_q_ref=bl.p_over_q_ref, context=bl.context)
     ls = _line_steps(bl)
@@ -421,6 +421,24 @@ function twiss(
   locs = [include_start ? Tuple{Int,Int}[] : [(1, 0)]; rows;
           include_end ? Tuple{Int,Int}[] : [(-1, 0)]]
   s, idxs, names, kinds, step_save, ele_steps = _location_info(bl, locs, ls)
+  p_over_q_ref = bl.p_over_q_ref isa TimeDependentParam ? bl.p_over_q_ref(0) : bl.p_over_q_ref
+
+  # The maps and the table are computed for the types of the lengths and of the reference, known
+  # only at run time, and with coast, spin and as_taylor_series as types: through invokelatest,
+  # which inference does not follow (else code inferred for any type, invalidated when packages
+  # add methods, e.g. for GPU arrays, would be compiled)
+  return Base.invokelatest(_twiss_core, Val(coast), Val(spin), Val(as_taylor_series),
+    (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
+       ele_steps, rows, include_start, include_end, a_initial, init, GTPSA_descriptor,
+       v0_and_coast, delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only,
+       transfer))::Twiss
+end
+
+function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
+                     setup) where {coast, spin, as_taylor_series}
+  (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
+     ele_steps, rows, include_start, include_end, a_initial, init, GTPSA_descriptor, v0_and_coast,
+     delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer) = setup
   beta_gamma_ref = Vector{Float64}(undef, length(s)) # Store the reference energy at each step
   t_ref = Vector{eltype(s)}(undef, length(s)) # Store the reference time at each step (type of the lengths, e.g. TPS for parametric lengths)
 
@@ -447,18 +465,18 @@ function twiss(
     if _check_cachable(GTPSA_descriptor)
       if sparse && !spin && TI.ndiffs(init) == 6 && unsafe_load(GTPSA_descriptor.desc).mo == 1
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations,
-                          collect(0:n_steps_total), in_body_coordinates, delta_orbit)
+                          collect(0:n_steps_total), in_body_coordinates, delta_orbit, p_over_q_ref)
         tr_steps = tr
         maps = _twiss_maps(eye, tr, step_save .+ 1)
       else
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                          in_body_coordinates, delta_orbit)
+                          in_body_coordinates, delta_orbit, p_over_q_ref)
         maps = _twiss_maps(eye, tr, axes(tr.data.v, 3))
       end
       m_turn = maps[end]
     else
       tr0 = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
-                         in_body_coordinates, delta_orbit)
+                         in_body_coordinates, delta_orbit, p_over_q_ref)
       m_turn = _twiss_map(eye, view(tr0.bunch.v, 1, :), _view_q(tr0.bunch.q))
     end
     a, r, tunes = _a_r_tunes(m_turn)
@@ -476,10 +494,10 @@ function twiss(
         a0 = factorise(a; compute_r=Val{false}()).a0
         if k < n_refine
           tr0 = _twiss_track(a0, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
-                             in_body_coordinates, delta_orbit)
+                             in_body_coordinates, delta_orbit, p_over_q_ref)
         else
           tr = _twiss_track(a0, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                            in_body_coordinates, delta_orbit)
+                            in_body_coordinates, delta_orbit, p_over_q_ref)
           maps = _twiss_maps(a0, tr, axes(tr.data.v, 3))
           a0_rows = a0
           tr0 = tr
@@ -520,8 +538,8 @@ function twiss(
       eye1 = _twiss_make_identity(v0_and_coast[1], init1, Val{coast}(), Val{false}())
       # (with the numbers of TPS parameters of the lattice, and a time of that type)
       tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, 0.0, no_locations,
-                              collect(0:n_steps_total), in_body_coordinates, delta_orbit;
-                              scalar_params=true)
+                              collect(0:n_steps_total), in_body_coordinates, delta_orbit,
+                              p_over_q_ref; scalar_params=true)
     end
     turns = _twiss_turns(tr_steps, a_initial, step_save)
   end
@@ -530,7 +548,7 @@ function twiss(
   # inv(a0) ∘ a), or a itself tracked
   if isnothing(maps)
     tr = _twiss_track(a_initial, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                      in_body_coordinates, delta_orbit)
+                      in_body_coordinates, delta_orbit, p_over_q_ref)
     fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3 =
       _twiss_push_a(tr, a_initial, canonise, phase, damp, coast, turns, orbit_only, transfer,
                     no_summary)
@@ -671,7 +689,7 @@ function _initial_v0(initial, delta0)
   for k in names # (other columns of a table row are ignored, e.g. name and phi1; typos are not)
     k in _INITIAL_KEYS || haskey(_TWISS_FCN_MAP, String(k)) ||
       (try _col_order(String(k)); true catch; false end) || # (e.g. dbeta1, dx_2, h3000)
-      error("`initial` has no parameter `$k`")
+      error(lazy"`initial` has no parameter `$k`")
   end
   for k in (:beta1, :beta2)
     isnothing(_initial_get(initial, k, nothing)) && error("`initial` needs `beta1` and `beta2`")
@@ -708,9 +726,10 @@ function _twiss_initial_map(initial, init)
   for (k, v) in vals
     if v isa TPS
       GTPSA.getdesc(v) == GTPSA.getdesc(xi[1]) ||
-        error("`initial`: `$k` is a Taylor series of another Descriptor than the twiss")
-      any(i -> !iszero(TI.deriv(v, i)), 1:6) && error("`initial`: `$k` may depend on GTPSA " *
-        "parameters, not on the phase space variables or δ (give the dispersion as `dx`, ...)")
+        error(lazy"`initial`: `$k` is a Taylor series of another Descriptor than the twiss")
+      any(i -> !iszero(TI.deriv(v, i)), 1:6) && error(LazyString(
+        lazy"`initial`: `$k` may depend on GTPSA ",
+        "parameters, not on the phase space variables or δ (give the dispersion as `dx`, ...)"))
       vals[k] = zero(xi[1]) # (the type of the twiss, e.g. from a TPS with a static Descriptor)
       TI.copy_tps!(vals[k], v)
     end
@@ -846,7 +865,7 @@ _view_q(q) = isnothing(q) ? nothing : view(q, 1, :)
 # rows (locations, at the steps step_save) with the reference there. (Always with the reference,
 # so that all of twiss's tracking compiles the same kernels)
 function _twiss_track(m, bl, rf_on, batch_index, t_ref0, locations, step_save, in_body_coordinates,
-                      delta_orbit; scalar_params=false)
+                      delta_orbit, p_over_q_ref; scalar_params=false)
   if NNF.nvars(m) == 5
     v = reshape([(i < 5 ? m.v0[i]+copy(m.v[i]) : (i == 6 ? delta_orbit+m.v[i] : copy(m.v[i])))
                  for i in 1:6], 1, 6)
@@ -854,8 +873,7 @@ function _twiss_track(m, bl, rf_on, batch_index, t_ref0, locations, step_save, i
     v = reshape([m.v0[i]+copy(m.v[i]) for i in 1:6], 1, 6)
   end
   q = isnothing(m.q) ? nothing : [copy(m.q[1]) copy(m.q[2]) copy(m.q[3]) copy(m.q[4])]
-  # t_ref must hold the type of the lengths
-  p_over_q_ref = bl.p_over_q_ref isa TimeDependentParam ? bl.p_over_q_ref(0) : bl.p_over_q_ref
+  # t_ref must hold the type of the lengths (p_over_q_ref: that of bl, at t = 0, from twiss)
   b0 = Bunch(v=v, q=q, t_ref=t_ref0, species=bl.species_ref, p_over_q_ref=p_over_q_ref)
   config = TrackConfig(; in_body_coordinates, rf_on, batch_start=batch_index,
                           save_reference=true, use_KA=false, scalar_params)

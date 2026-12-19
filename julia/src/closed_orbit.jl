@@ -121,9 +121,16 @@ _co_kernels(device, use_KA) = use_KA ?
   (_CPUKernel(_set_v!), _CPUKernel(_set_v_coast!), _CPUKernel(_set_v_coast_final!),
    _CPUKernel(_sub_v!))
 
-function _co_res!(
-    v_res, 
-    v, 
+# The residuals are called by DI and BatchSolve with contexts whose types inference may not keep:
+# their bodies, compiled for the types at run time, are called through invokelatest, which
+# inference does not follow (else code inferred for any type, invalidated when packages add
+# methods, e.g. for GPU arrays, would be compiled). They return v_res, typed for DI
+_co_res!(v_res, args...) = (Base.invokelatest(_co_res_body!, v_res, args...); v_res)
+_co_res_coast!(v_res, args...) = (Base.invokelatest(_co_res_coast_body!, v_res, args...); v_res)
+
+function _co_res_body!(
+    v_res,
+    v,
     bl::Beamline,
     set_kernel!,
     sub_kernel!,
@@ -143,8 +150,8 @@ function _co_res!(
   return v_res
 end
 
-function _co_res_coast!(
-    v_res, 
+function _co_res_coast_body!(
+    v_res,
     v_coast,
     bl::Beamline,
     set_kernel!,
@@ -178,7 +185,8 @@ function _co_reference(bl)
   p isa BatchParam || any(e -> e.L isa BatchParam, bl.line) || return nothing
   b = p isa BatchParam ? p.batch : bl.line[end].s_downstream.batch
   t = similar(b, length(b))
-  t .= 0
+  fill!(t, 0) # (not a broadcast: the type of b is known only at run time, and fill! has so many
+              # methods that inference does not infer them for it, unlike materialize!)
   return (p, BatchParam(t))
 end
 _co_bunch(v, ::Nothing) = Bunch(v)
@@ -199,7 +207,11 @@ function _coast_check(bl, v0t=zeros(1,6), autodiff=AutoForwardDiff(), rf_on::Boo
   v_cache = copy(v0)
   jac = similar(v0, 6, 6)
   set_kernel!, _, _, sub_kernel! = _co_kernels(KA.get_backend(v), use_KA)
-  DI.value_and_jacobian!(_co_res!, v, jac, autodiff, v0, DI.Constant(bl), DI.Constant(set_kernel!), DI.Constant(sub_kernel!), DI.Cache(v_cache), DI.Constant(rf_on), DI.Constant(batch_start), DI.Constant(ref))
+  # (invokelatest: the kernels are known only at run time (use_KA), and with those of KA,
+  # inference widens the types of the contexts; it does not follow invokelatest)
+  Base.invokelatest(DI.value_and_jacobian!, _co_res!, v, jac, autodiff, v0, DI.Constant(bl),
+                    DI.Constant(set_kernel!), DI.Constant(sub_kernel!), DI.Cache(v_cache),
+                    DI.Constant(rf_on), DI.Constant(batch_start), DI.Constant(ref))
   t = convert(eltype(jac), tol) # (a Float64 constant does not compile on Metal)
   return all(x-> abs(x) < t, view(jac, 6, :)), v, jac
 end
@@ -317,7 +329,10 @@ function find_closed_orbit(
     batchdim = nothing
   end
   
-  newton_kwargs = filter(x->!isnothing(x), (; reltol, abstol, maxiter, autodiff, prep, batchdim))
+  # (without autodiff, newton!'s default; prep and batchdim default to nothing there. Not by
+  # filtering the nothings: the type of the keywords would then be known only at run time)
+  newton_kwargs = isnothing(autodiff) ? (; reltol, abstol, maxiter, prep, batchdim) :
+                                        (; reltol, abstol, maxiter, autodiff, prep, batchdim)
 
   # The coasting-beam check evaluates the residual and its Jacobian at the zero orbit: from a zero
   # guess for one particle, the first ones of the Newton solver (the transverse block for a
@@ -330,23 +345,32 @@ function find_closed_orbit(
       initial = coasting_beam ? (y0[:, 1:4], jac0[1:4, 1:4]) : (y0, jac0)
     end
   end
+  # (a keyword NamedTuple for each case of initial: merged with a Union, its type is not inferred)
+  newton_kwargs = isnothing(initial) ? (; initial=nothing, newton_kwargs...) :
+                                       (; initial, newton_kwargs...)
 
+  # (invokelatest: inference of newton! with DI and ForwardDiff widens the types of the contexts
+  # (with a Cache), and it does not follow invokelatest; else code inferred for any type,
+  # invalidated when packages add methods, e.g. for GPU arrays, would be compiled)
   if coasting_beam
     v = similar(v0, (n_particles, 4))
     v_coast = similar(v0, (n_particles, 4))
     v_coast .= view(v0, :, 1:4)
-    sol = newton!(_co_res_coast!, v, v_coast, DI.Constant(bl), DI.Constant(set_coast_kernel!),
-                  DI.Constant(sub_kernel!), DI.Cache(v0_cache), DI.Constant(v0), DI.Constant(rf_on),
-                  DI.Constant(batch_start), DI.Constant(ref); initial, newton_kwargs...)
+    sol = Base.invokelatest(newton!, _co_res_coast!, v, v_coast, DI.Constant(bl),
+                            DI.Constant(set_coast_kernel!), DI.Constant(sub_kernel!),
+                            DI.Cache(v0_cache), DI.Constant(v0), DI.Constant(rf_on),
+                            DI.Constant(batch_start), DI.Constant(ref); newton_kwargs...)
     set_coast_final_kernel!(v0, v_coast; ndrange=n_particles)
     KA.synchronize(device)
   else
     v = similar(v0)
-    sol = newton!(_co_res!, v, v0, DI.Constant(bl), DI.Constant(set_kernel!), DI.Constant(sub_kernel!), DI.Cache(v0_cache), DI.Constant(rf_on), DI.Constant(batch_start), DI.Constant(ref); initial, newton_kwargs...)
+    sol = Base.invokelatest(newton!, _co_res!, v, v0, DI.Constant(bl), DI.Constant(set_kernel!),
+                            DI.Constant(sub_kernel!), DI.Cache(v0_cache), DI.Constant(rf_on),
+                            DI.Constant(batch_start), DI.Constant(ref); newton_kwargs...)
   end
 
   if warn
-    bad = findall(sol.retcode .!= RETCODE_SUCCESS)
+    bad = findall(!=(RETCODE_SUCCESS), sol.retcode) # (not a broadcast: sol is not inferred)
     if length(bad) > 0
       @warn "Closed orbit finder did not converge for particles $(bad)."
     end

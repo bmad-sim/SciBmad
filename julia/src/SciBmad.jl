@@ -1,35 +1,36 @@
 module SciBmad
-using PrecompileTools: @setup_workload, @compile_workload, @recompile_invalidations
+using PrecompileTools: @setup_workload, @compile_workload
 using Reexport
 
-@recompile_invalidations begin
-  using BatchSolve: Constant, Cache, ConstantOrCache, AutoBatch, 
-    newton, newton!, brent, brent!, RETCODE_SUCCESS, RETCODE_FAILURE, 
-    RETCODE_MAXITER, newton, newton!, BatchSolve
-  using KernelAbstractions: KernelAbstractions as KA
-  using KernelAbstractions: @index, @kernel, @Const
-  using NonlinearNormalForm: NonlinearNormalForm as NNF
-  using TPSAInterface: TPSAInterface as TI
-  using DifferentiationInterface: DifferentiationInterface as DI
-  using Statistics: Statistics, mean
-  using Random: Random, AbstractRNG
-  using SIMD: SIMD
-  using LinearAlgebra,
-        DataFrames,
-        OrderedCollections,
-        StaticArrays,
-        ForwardDiff,
-        DelimitedFiles,
-        PrettyTables,
-        BeamTracking
-  using BeamTracking: track!
-  @reexport using ADTypes      
-  @reexport using Beamlines
-  @reexport using NonlinearNormalForm
-  @reexport using GTPSA
-  @reexport using AtomicAndPhysicalConstants
-  @reexport using FundamentalFrequencies
-end
+# (No @recompile_invalidations around them: what the workload uses of the code their loading
+# invalidates is compiled by the workload anyway, and recompiling all of it made precompiling 8 s
+# longer and the image 16 MB larger, without faster first calls; measured on Julia 1.13, Dec 2026)
+using BatchSolve: Constant, Cache, ConstantOrCache, AutoBatch, 
+  newton, newton!, brent, brent!, RETCODE_SUCCESS, RETCODE_FAILURE, 
+  RETCODE_MAXITER, newton, newton!, BatchSolve
+using KernelAbstractions: KernelAbstractions as KA
+using KernelAbstractions: @index, @kernel, @Const
+using NonlinearNormalForm: NonlinearNormalForm as NNF
+using TPSAInterface: TPSAInterface as TI
+using DifferentiationInterface: DifferentiationInterface as DI
+using Statistics: Statistics, mean
+using Random: Random, AbstractRNG
+using SIMD: SIMD
+using LinearAlgebra,
+      DataFrames,
+      OrderedCollections,
+      StaticArrays,
+      ForwardDiff,
+      DelimitedFiles,
+      PrettyTables,
+      BeamTracking
+using BeamTracking: track!
+@reexport using ADTypes      
+@reexport using Beamlines
+@reexport using NonlinearNormalForm
+@reexport using GTPSA
+@reexport using AtomicAndPhysicalConstants
+@reexport using FundamentalFrequencies
 
 const BTBL = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)
 
@@ -162,6 +163,9 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     # twiss
     # first order and second order
     tw = twiss(fodo)
+    # the table as shown at the REPL, into a buffer (compiled for buffers: as in PySciBmad's repr,
+    # notebooks and the docs; devnull would compile code for devnull only)
+    show(IOContext(IOBuffer(), :limit => true), MIME"text/plain"(), tw)
     tw = twiss(fodo, rf_on=false)
     tw = twiss(fodo, order=2)
     tw = twiss(fodo, order=2, rf_on=false)
@@ -225,14 +229,33 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     tw = lz_twiss(fodo)
     optimize!(vary=[@knob(fodo.context.kqf), @knob(fodo.context.kqd)],
               targets=[tw.q1 == t0.q1 + 0.01, tw.q2 == t0.q2 - 0.01, tw.beta1[qd] <= 100])
-    optimize!(vary=[@knob(fodo.context.ksf), @knob(fodo.context.ksd)],
-              targets=[tw.dq1 == 1, tw.dq2 == 1])
+    r = optimize!(vary=[@knob(fodo.context.ksf), @knob(fodo.context.ksd)],
+                  targets=[tw.dq1 == 1, tw.dq2 == 1])
     value(tw.beta1[qd]^2 - 5*mean(tw.alpha1[[b], :]))
     # CMA-ES with a linear target (repaired) and a constraint
     kf = fodo.context.kqf
     kk = @knob(fodo.context.kqf, lower=0.9*kf, upper=1.1*kf)
     optimize!(vary=[kk], targets=[kk <= 1.05*kf, tw.q1 <= t0.q1 + 0.02], minimize=tw.beta1[qd],
               solver=CMAES(rng=Random.Xoshiro(0), lambda=4), maxiter=2)
+
+    # As at the REPL: the lattice, its elements and the results shown (into a buffer, as the
+    # table above), properties set and read by name, the beamline indexed, and the macros'
+    # expansion code
+    io = IOContext(IOBuffer(), :limit => true)
+    for x in (twiss(fodo), tw, fodo, fodo.line[1], collect(fodo.line), r, res) # (tw: lz_twiss)
+      show(io, MIME"text/plain"(), x)
+      precompile(show, (IOContext{Base.TTY}, MIME"text/plain", typeof(x))) # (the REPL's)
+    end
+    ele = Quadrupole(Kn1=0.36, L=0.5)
+    for (k, v) in Pair{Symbol,Any}[:L => 0.25, :Kn1 => 0.3 + dk[1], :Kn1 => 0.3, :n_steps => 2,
+                                   :tilt1 => 1e-3]
+      setproperty!(ele, k, v)
+    end
+    fodo[qf]; fodo[[d]]; fodo[1]; fodo[x -> x.kind == "Quadrupole"]; fodo["Quadrupole::*"]
+    fodo[r"q.*"]
+    precompile(Beamlines._macro_elements, (Expr,))
+    precompile(GTPSA.var"@FastGTPSA", (LineNumberNode, Module, Expr))
+    naff(cis.(2pi*0.3125 .* (0:63)) .* [1.0 0.5]) # (20 periods in 64 turns: no constant part)
   end
 end
 end # if Base.JLOptions().code_coverage == 0

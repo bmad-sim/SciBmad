@@ -1,13 +1,8 @@
 function _twiss_df(colnames, twi, include_start, include_end, ::Val{as_taylor_series}) where {as_taylor_series}
   cols, colunits = _twiss_map(colnames, twi)
   ncols = length(cols)
-  nrows = length(twi.s)
-  if !include_start
-    nrows -= 1
-  end
-  if !include_end
-    nrows -= 1
-  end
+  # (assigned once: captured in the comprehension below, a reassigned nrows would be boxed)
+  nrows = length(twi.s) - !include_start - !include_end
   row1 = Vector{Any}(undef, ncols)
 
   map_cache = build_cache(typeof(twi.a0[1]))
@@ -27,11 +22,12 @@ function _twiss_df(colnames, twi, include_start, include_end, ::Val{as_taylor_se
   end
   
   # Now construct DataFrame
-  df = DataFrame([Vector{typeof(row1[i])}(undef, nrows) for i in 1:ncols], colnames)
+  df = DataFrame([Vector{typeof(row1[i])}(undef, nrows) for i in 1:ncols], colnames)::DataFrame
 
-  # Add unit information
+  # Add unit information (invokelatest: DataFrames' metadata functions infer for any table, and
+  # inference does not follow it; else code invalidated when packages add methods is compiled)
   for i in 1:ncols
-    colmetadata!(df, colnames[i], "unit", colunits[i]; style=:note)
+    Base.invokelatest(colmetadata!, df, colnames[i], "unit", colunits[i]; style=:note)
   end
   if include_start
     df[1,:] = row1

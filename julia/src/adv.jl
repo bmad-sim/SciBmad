@@ -60,7 +60,7 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   end
 
   if !GTPSA.mad_desc_isvalidm(GTPSA.getdesc(tps).desc, Cint(nn), mono)
-    error("Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): GTPSA truncation order(s) must be higher")
+    error(lazy"Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): GTPSA truncation order(s) must be higher")
   end
   # The term comes from terms of the map of degree n = degree0 + delta + 2(J1 + J2 + J3) (the
   # tunes are cut below the maximum order): a term in δ alone needs the maximum order n and δ to
@@ -72,9 +72,10 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   n = a.degree0 + delta + 2*(J1 + J2 + J3)
   if desc.mo < n || (a.coast && no[6] < delta) ||
      (J1 + J2 + J3 > 0 && minimum(view(no, 1:(a.coast ? 4 : 6))) < n)
-    error("The term (delta=$delta, J1=$J1, J2=$J2, J3=$J3) is not resolved by the truncation: ",
-          J1 + J2 + J3 == 0 ? "it needs `chrom` (or `order`) of at least $n" :
-                              "it needs `order` of at least $n")
+    error(LazyString(
+      lazy"The term (delta=$delta, J1=$J1, J2=$J2, J3=$J3) is not resolved by the truncation: ",
+      J1 + J2 + J3 == 0 ? lazy"it needs `chrom` (or `order`) of at least $n" :
+                          lazy"it needs `order` of at least $n"))
   end
 
   if !as_taylor_series
