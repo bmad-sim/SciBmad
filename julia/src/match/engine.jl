@@ -268,12 +268,18 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
   # (the rows: exactly the locations of the expressions)
   at = _Locations([(l.index, l.step) for l in leaves if l.index != 0])
   kw = Dict{Symbol,Any}(k => _kwarg_value(v, st, dzero) for (k, v) in getfield(tw, :kwargs))
-  get(kw, :a_initial, nothing) isa DAMap && _check_open_line(bl, kw[:a_initial], kw)
+  # (invokelatest: the values of kw are known only at run time; see twiss below)
+  get(kw, :a_initial, nothing) isa DAMap &&
+    Base.invokelatest(_check_open_line, bl, kw[:a_initial], kw)
   if !isnothing(get(kw, :initial, nothing)) # (the orbit of initial, its values as numbers)
-    _check_open_line(bl, first(_initial_v0(kw[:initial], get(kw, :delta0, nothing))), kw)
+    Base.invokelatest(_check_open_line, bl,
+                      first(_initial_v0(kw[:initial], get(kw, :delta0, nothing))), kw)
   end
-  t = twiss(bl; at=at, cols=cols, base_cols=["index", "s"], GTPSA_descriptor=D,
-            as_taylor_series=(!isnothing(pzero) || needmaps), kw...)
+  # (invokelatest: the keywords are known only at run time, and inference does not follow it;
+  # else twiss inferred for any keywords, invalidated when packages add methods, would be compiled)
+  t = Base.invokelatest(twiss, bl; at=at, cols=cols, base_cols=["index", "s"],
+                        GTPSA_descriptor=D, as_taylor_series=(!isnothing(pzero) || needmaps),
+                        kw...)::Twiss
   df = t.df
   for l in leaves
     if l.index == 0
@@ -342,9 +348,10 @@ function _knobs(ks)
 end
 
 # Values of the expressions and, if jac, their derivatives in the knobs vary. known: values of
-# leaves computed already (of whole sources, by a batched run), whose sources are not run
-function _evaluate(exprs::Vector{Any}, vary::Vector{Knob}, jac::Bool; complex_ok::Bool=false,
-                   known=nothing)
+# leaves computed already (of whole sources, by a batched run), whose sources are not run.
+# (@constprop: with complex_ok=false, inference then knows the values are real)
+Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{Knob},
+                                               jac::Bool; complex_ok::Bool=false, known=nothing)
   for e in exprs
     e isa Union{LatticeExpr,Real} || error("Expected expressions (LatticeExpr), got a " *
       "$(typeof(e)). (A vector of expressions compared with `==` to a plain vector of " *
@@ -441,13 +448,18 @@ function _evaluate(exprs::Vector{Any}, vary::Vector{Knob}, jac::Bool; complex_ok
   i = findfirst(r -> !(scalar(r) isa Real), rs)
   isnothing(i) || complex_ok || error("The expression $(exprs[i]) is complex (e.g. an h term): " *
                                       "a target or `minimize` needs `abs`, `real` or `imag` of it")
-  T = isnothing(i) ? Float64 : ComplexF64
+  T = isnothing(i) || !complex_ok ? Float64 : ComplexF64
   vals = Vector{T}(undef, length(exprs))
   J = jac ? zeros(T, length(exprs), length(vary)) : nothing
   for (i, r) in enumerate(rs)
     vals[i] = scalar(r)
     if jac && r isa TPS
-      J[i, :] .= view(GTPSA.gradient(r), 1:length(vary))
+      # (element by element: the type of the gradient is not inferred, and a broadcast with it
+      # would be inferred for any array, invalidated when packages add methods)
+      g = GTPSA.gradient(r)
+      for k in eachindex(vary)
+        J[i, k] = g[k]
+      end
     end
   end
   return vals, J

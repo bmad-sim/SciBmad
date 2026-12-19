@@ -27,11 +27,12 @@ function _twiss_df(colnames, twi, include_start, include_end, ::Val{as_taylor_se
   end
   
   # Now construct DataFrame
-  df = DataFrame([Vector{typeof(row1[i])}(undef, nrows) for i in 1:ncols], colnames)
+  df = DataFrame([Vector{typeof(row1[i])}(undef, nrows) for i in 1:ncols], colnames)::DataFrame
 
-  # Add unit information
+  # Add unit information (invokelatest: DataFrames' metadata functions infer for any table, and
+  # inference does not follow it; else code invalidated when packages add methods is compiled)
   for i in 1:ncols
-    colmetadata!(df, colnames[i], "unit", colunits[i]; style=:note)
+    Base.invokelatest(colmetadata!, df, colnames[i], "unit", colunits[i]; style=:note)
   end
   if include_start
     df[1,:] = row1

@@ -128,7 +128,9 @@ end
 function _run_group!(st::_EvalState, da::DAExpr, leaves, D, dzero, pzero)
   isnothing(pzero) || error("The dynamic aperture has no derivatives (a Jacobian, deriv, or " *
                             "the solvers GN and LM): $(first(leaves))")
-  d = dynamic_aperture(getfield(da, :bl); verbose=false, getfield(da, :kwargs)...)
+  # (invokelatest: the keywords are known only at run time; see _run_group! of a TwissExpr)
+  d = Base.invokelatest(dynamic_aperture, getfield(da, :bl); verbose=false,
+                        getfield(da, :kwargs)...)::DynamicAperture
   _da_values!(st.vals, d, leaves)
   return
 end
@@ -149,7 +151,7 @@ end
 function _run_group_batch(da::DAExpr, leaves, knobs, X)
   bl = getfield(da, :bl)
   all(k -> k.obj === bl.context && !isnothing(k.prop) && k.index == 0, knobs) || return nothing
-  das = batch_dynamic_aperture(bl, Symbol[k.prop for k in knobs], X; verbose=false,
-                               getfield(da, :kwargs)...)
-  return [_da_values!(IdDict{Any,Any}(), d, leaves) for d in das]
+  das = Base.invokelatest(batch_dynamic_aperture, bl, Symbol[k.prop for k in knobs], X;
+                          verbose=false, getfield(da, :kwargs)...)
+  return [_da_values!(IdDict{Any,Any}(), d::DynamicAperture, leaves) for d in das]
 end

@@ -168,7 +168,7 @@ function _least_squares(prob)
   isnothing(t) && error("Gauss-Newton and Levenberg-Marquardt minimize a sum of squares: give " *
     "one objective `minimize=sum(abs2, exprs)` (or `abs2(expr)`, either times a positive " *
     "number). A vector `minimize=exprs` is an objective for each expression.")
-  return append!(exprs, t[1]), sqrt(t[2])
+  return append!(exprs, t[1]), Float64(sqrt(t[2]))::Float64 # (typed: the residuals then infer)
 end
 
 function Base.getproperty(prob::OptimizeProblem, key::Symbol)
@@ -647,8 +647,11 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
     end
     # Knobs at a bound that the step would push outside stay there
     g = J'*r
-    free = [k for k in eachindex(x) if !((x[k] <= lower[k] && g[k] > 0) ||
-                                         (x[k] >= upper[k] && g[k] < 0))]
+    # (let: x is reassigned below, and a captured reassigned variable is boxed, of type Any)
+    free = let x = x
+      [k for k in eachindex(x) if !((x[k] <= lower[k] && g[k] > 0) ||
+                                    (x[k] >= upper[k] && g[k] < 0))]
+    end
     stalled = nt > 0 && met(raw) ? "all targets met" : "no further improvement possible"
     if isempty(free) || norm(view(g, free)) <= 1e-13*(norm(J)*norm(r) + floatmin())
       # (an earlier point's gradient is not the one here)
@@ -663,7 +666,8 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
     # The reduction the linear model predicts for the Gauss-Newton step, the most any trial can
     # predict. At the level of the stop for a small improvement (below), trials only measure the
     # rounding of the residuals: end, or first compute the Jacobian here
-    if sum(abs2(c[k]) for k in eachindex(F.S) if F.S[k] > rcond*F.S[1] && F.S[k] > 0; init=0.0) <=
+    S = F.S # (F itself is reassigned: captured in the generator, it would be boxed)
+    if sum(abs2(c[k]) for k in eachindex(S) if S[k] > rcond*S[1] && S[k] > 0; init=0.0) <=
        1e-13*f
       fresh || !final_jacobian || targets_met(raw) || (needjac = true; continue)
       status = stalled

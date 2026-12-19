@@ -485,10 +485,14 @@ function track(
     n_steps_turn = last(ls[4])
     step_start = ls[4][start]
   end
-  # Function barrier for Bunch and groupsize (needs special handling for KA)
+  # Barrier for Bunch and groupsize (needs special handling for KA): their types (that of the
+  # Bunch from the reference of bl) are known only at run time. invokelatest: inference does not
+  # follow it, else _track inferred for any Bunch, invalidated when packages add methods (e.g.
+  # for GPU arrays), would be compiled
   locations = (loc_s, loc_idxs, loc_names, loc_kinds, loc_ele_steps)
-  return @noinline _track(bl, bunch, newconfig, groupsize == 0 ? nothing : groupsize, step_start,
-                          locations, loc_steps, n_steps_turn, Val(save_reference), start)
+  return Base.invokelatest(_track, bl, bunch, newconfig, groupsize == 0 ? nothing : groupsize,
+                           step_start, locations, loc_steps, n_steps_turn, Val(save_reference),
+                           start)
 end
 
 # locations are the s, beamline index, name, kind and step within the element of each location.
@@ -605,16 +609,18 @@ function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, 
     return nothing
   end
   # All turns in one call (the threads of use_cpu_multithreading are started once), the first one
-  # by itself if it begins after the first chain
+  # by itself if it begins after the first chain. (invokelatest: the type of the chains is known
+  # only at run time, and inference does not follow it; else track! inferred for any chains,
+  # invalidated when packages add methods, e.g. for GPU arrays, would be compiled)
   t = @elapsed GC.@preserve slot location_of_step data begin
     if first_chain > 1
-      track!(b, chains[first_chain:end]; before_turn=before_turn(0), groupsize, use_KA,
-             use_explicit_SIMD, use_cpu_multithreading)
+      Base.invokelatest(track!, b, chains[first_chain:end]; before_turn=before_turn(0), groupsize,
+                        use_KA, use_explicit_SIMD, use_cpu_multithreading)
     end
     n = first_chain > 1 ? n_turns - 1 : n_turns
     if n > 0
-      track!(b, chains; n_turns=n, before_turn=before_turn(n_turns - n), groupsize, use_KA,
-             use_explicit_SIMD, use_cpu_multithreading)
+      Base.invokelatest(track!, b, chains; n_turns=n, before_turn=before_turn(n_turns - n),
+                        groupsize, use_KA, use_explicit_SIMD, use_cpu_multithreading)
     end
     if verbose
       print("\rFinished turn $n_turns out of $n_turns")
