@@ -163,6 +163,9 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     # twiss
     # first order and second order
     tw = twiss(fodo)
+    redirect_stdout(devnull) do # the table as the REPL shows it (not printed)
+      show(IOContext(stdout, :limit => true), MIME"text/plain"(), tw)
+    end
     tw = twiss(fodo, rf_on=false)
     tw = twiss(fodo, order=2)
     tw = twiss(fodo, order=2, rf_on=false)
