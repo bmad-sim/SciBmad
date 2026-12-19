@@ -430,7 +430,8 @@ function twiss(
   return Base.invokelatest(_twiss_core, Val(coast), Val(spin), Val(as_taylor_series),
     (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
        ele_steps, rows, include_start, include_end, a_initial, init, GTPSA_descriptor,
-       v0_and_coast, delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer))
+       v0_and_coast, delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only,
+       transfer))::Twiss
 end
 
 function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},

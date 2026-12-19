@@ -163,9 +163,9 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     # twiss
     # first order and second order
     tw = twiss(fodo)
-    redirect_stdout(devnull) do # the table as the REPL shows it (not printed)
-      show(IOContext(stdout, :limit => true), MIME"text/plain"(), tw)
-    end
+    # the table as shown at the REPL, into a buffer (compiled for buffers: as in PySciBmad's repr,
+    # notebooks and the docs; devnull would compile code for devnull only)
+    show(IOContext(IOBuffer(), :limit => true), MIME"text/plain"(), tw)
     tw = twiss(fodo, rf_on=false)
     tw = twiss(fodo, order=2)
     tw = twiss(fodo, order=2, rf_on=false)
@@ -238,13 +238,13 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     optimize!(vary=[kk], targets=[kk <= 1.05*kf, tw.q1 <= t0.q1 + 0.02], minimize=tw.beta1[qd],
               solver=CMAES(rng=Random.Xoshiro(0), lambda=4), maxiter=2)
 
-    # As at the REPL: the lattice, its elements and the results shown (not printed), properties
-    # set and read by name, the beamline indexed, and the macros' expansion code
-    redirect_stdout(devnull) do
-      io = IOContext(stdout, :limit => true)
-      for x in (fodo, fodo.line[1], collect(fodo.line), r, res)
-        show(io, MIME"text/plain"(), x)
-      end
+    # As at the REPL: the lattice, its elements and the results shown (into a buffer, as the
+    # table above), properties set and read by name, the beamline indexed, and the macros'
+    # expansion code
+    io = IOContext(IOBuffer(), :limit => true)
+    for x in (twiss(fodo), tw, fodo, fodo.line[1], collect(fodo.line), r, res) # (tw: lz_twiss)
+      show(io, MIME"text/plain"(), x)
+      precompile(show, (IOContext{Base.TTY}, MIME"text/plain", typeof(x))) # (the REPL's)
     end
     ele = Quadrupole(Kn1=0.36, L=0.5)
     for (k, v) in Pair{Symbol,Any}[:L => 0.25, :Kn1 => 0.3 + dk[1], :Kn1 => 0.3, :n_steps => 2,

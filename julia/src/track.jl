@@ -494,7 +494,7 @@ function track(
   locations = (loc_s, loc_idxs, loc_names, loc_kinds, loc_ele_steps)
   return Base.invokelatest(_track, bl, bunch, newconfig, groupsize == 0 ? nothing : groupsize,
                            step_start, locations, loc_steps, n_steps_turn, Val(save_reference),
-                           start)
+                           start)::TrackResult
 end
 
 # locations are the s, beamline index, name, kind and step within the element of each location.
