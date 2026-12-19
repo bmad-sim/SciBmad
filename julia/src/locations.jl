@@ -112,7 +112,10 @@ function _element_indexes(bl::Beamline, sel, found=nothing)
       eles = _elements!(LatElement[], sel)
       found = length(eles) > 1 ? _placements(line, eles) : nothing
     end
-    return reduce(vcat, (_element_indexes(bl, x, found) for x in sel); init=Int[])
+    # (let: found is reassigned above, and captured in the generator it would be boxed)
+    return let found = found
+      reduce(vcat, (_element_indexes(bl, x, found) for x in sel); init=Int[])
+    end
   end
   error("Unsupported location $(repr(sel))")
 end

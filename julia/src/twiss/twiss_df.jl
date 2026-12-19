@@ -1,13 +1,8 @@
 function _twiss_df(colnames, twi, include_start, include_end, ::Val{as_taylor_series}) where {as_taylor_series}
   cols, colunits = _twiss_map(colnames, twi)
   ncols = length(cols)
-  nrows = length(twi.s)
-  if !include_start
-    nrows -= 1
-  end
-  if !include_end
-    nrows -= 1
-  end
+  # (assigned once: captured in the comprehension below, a reassigned nrows would be boxed)
+  nrows = length(twi.s) - !include_start - !include_end
   row1 = Vector{Any}(undef, ncols)
 
   map_cache = build_cache(typeof(twi.a0[1]))

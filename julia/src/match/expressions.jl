@@ -462,7 +462,8 @@ function _leaf_name(l::_TwissLeaf)
   elseif l.index == -1
     return l.col * "[end]"
   end
-  name = (getfield(l.tw, :bl).line[l.index].UniversalParams::UniversalParams).name
+  # (sprint: a String, whose type inference knows; the field is not typed)
+  name = sprint(print, (getfield(l.tw, :bl).line[l.index].UniversalParams::UniversalParams).name)
   loc = isempty(name) ? string(l.index) : name * "#" * string(l.index)
   return l.col * "[" * loc * (l.step == 0 ? "" : ", $(l.step)") * "]"
 end

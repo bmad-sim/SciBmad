@@ -499,15 +499,15 @@ end
 function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMatrix;
                          fidelity=nothing)
   size(X, 2) == length(knobs) || error("X must have a column for each of the $(length(knobs)) knobs")
-  if any(k -> k.periodic, knobs)
-    X = [_wrap(knobs[j], X[c, j]) for c in axes(X, 1), j in axes(X, 2)]
-  end
+  # (Xw, not X reassigned: captured by the closures below, X would be boxed, of type Any)
+  Xw = any(k -> k.periodic, knobs) ?
+       [_wrap(knobs[j], X[c, j]) for c in axes(X, 1), j in axes(X, 2)] : X
   c = _Collection()
   for e in exprs
     e isa Union{LatticeExpr,Real} || error("Expected expressions (LatticeExpr), got a $(typeof(e))")
     _collect!(c, e)
   end
-  n = size(X, 1)
+  n = size(Xw, 1)
   known = [IdDict{Any,Any}() for _ in 1:n]
   x0 = Float64[_knob_value(k) for k in knobs]
   vals = fill(NaN, n, length(exprs))
@@ -524,7 +524,7 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
       end
     end
     for g in c.groups
-      b = _run_group_batch(g.src, g.leaves, knobs, X)
+      b = _run_group_batch(g.src, g.leaves, knobs, Xw)
       isnothing(b) && continue
       for k in 1:n
         merge!(known[k], b[k])
@@ -532,7 +532,7 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
     end
     for k in 1:n
       v = try
-        setknobs!(knobs, view(X, k, :))
+        setknobs!(knobs, view(Xw, k, :))
         _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k])[1]
       catch err
         err isa InterruptException && rethrow()

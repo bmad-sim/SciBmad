@@ -144,13 +144,13 @@ statistics of each run (best value, its knobs, step size, feasible candidates of
 generation, candidates per generation, restarts, fidelity level, and the distance of its best knobs,
 scaled to [0, 1], from those of the best run of its weight vector).
 """
-struct CMAES
+struct CMAES{R<:AbstractRNG} # (R: the type of rng, known to inference)
   lambda::Union{Nothing,Int}
   sigma::Float64
   repeats::Int
   weights::Union{Nothing,Vector{Vector{Float64}}}
   reference::Union{Nothing,Vector{Float64}}
-  rng::AbstractRNG
+  rng::R
   archive::Symbol
   restarts::Symbol
   repair::Bool
@@ -184,7 +184,7 @@ _solver_name(::CMAES) = "CMA-ES"
 const _CMAKey = Tuple{Bool,Float64}
 
 # The state of CMAES (copied into each result, from which optimize!(res) continues)
-mutable struct _CMAState
+mutable struct _CMAState{R<:AbstractRNG} # (R: the type of rng, known to inference)
   runs::Vector{_CMARun{_CMAKey}}
   group::Vector{Int}                # the weight vector of each run
   bestvals::Vector{Vector{Float64}} # the target and objective values of the best of each run
@@ -199,7 +199,7 @@ mutable struct _CMAState
                                     # of each generation of each run at its level, and its value
   switches::Vector{Any}             # (run, generation, level, correlation) of each move up
   lin::Any                          # the linear targets that are repaired (_cma_linear)
-  rng::AbstractRNG
+  rng::R
   generation::Int
   archive::NamedTuple
 end
@@ -285,8 +285,10 @@ function _cma_linear(prob)
   finally
     setknobs!(knobs, x0)
   end
-  keep = [i for i in eachindex(idx) if lin[i] && any(!=(0), view(J0, i, :)) &&
-          !any(knobs[k].periodic && J0[i, k] != 0 for k in 1:n)]
+  keep = let J0 = J0 # (J0 is reassigned above: captured, it would be boxed)
+    [i for i in eachindex(idx) if lin[i] && any(!=(0), view(J0, i, :)) &&
+     !any(knobs[k].periodic && J0[i, k] != 0 for k in 1:n)]
+  end
   isempty(keep) && return nothing
   ts = prob.targets[idx[keep]]
   return (targets=idx[keep], A=J0[keep, :] .* permutedims(w),
@@ -298,7 +300,8 @@ end
 # lin (_cma_linear), with the periodic knobs wrapped: Dykstra's alternating projections onto the
 # box [0, 1] of the knobs that are not periodic and onto each slab lo <= s + A[i, :]'u <= hi
 function _cma_repair(u, periodic, lin)
-  x = [periodic[k] ? mod(u[k], 1) : u[k] for k in eachindex(u)]
+  # (typed: reassigned below and captured by the comprehensions, x is boxed)
+  x::Vector{Float64} = [periodic[k] ? mod(u[k], 1) : u[k] for k in eachindex(u)]
   met(x) = all(periodic[k] || 0 <= x[k] <= 1 for k in eachindex(x)) &&
            all(lin.lo[i] <= lin.s[i] + dot(view(lin.A, i, :), x) <= lin.hi[i]
                for i in eachindex(lin.s))
@@ -439,7 +442,8 @@ function _optimize!(prob::OptimizeProblem, solver::CMAES, maxiter, verbose, call
   ftol = _cma_ftol(prob, solver)
   levels = isempty(solver.fidelity) ? [nothing] : solver.fidelity
   x0 = prob.x
-  if isnothing(from)
+  # (st assigned once: captured by closures below, a variable assigned twice is boxed, of type Any)
+  st = if isnothing(from)
     # (the default generator gives a seed, so that the next optimization starts elsewhere)
     rng = solver.rng isa Random.TaskLocalRNG ? Random.Xoshiro(rand(solver.rng, UInt64)) :
                                                copy(solver.rng)
@@ -447,18 +451,18 @@ function _optimize!(prob::OptimizeProblem, solver::CMAES, maxiter, verbose, call
     group = repeat(eachindex(ws), inner=solver.repeats)
     runs = [_CMARun(rand(rng, n), solver.sigma, lambda, (true, Inf)) for _ in group]
     nr = length(group)
-    st = _CMAState(runs, group, [fill(NaN, nt + nobj) for _ in group], zeros(Int, nr),
-                   [_CMAKey[] for _ in 1:nr], [_CMAKey[] for _ in 1:nr], zeros(Int, nr),
-                   ones(Int, nr), [Float64[] for _ in 1:nr],
-                   [Tuple{Vector{Float64},_CMAKey}[] for _ in 1:nr], Any[],
-                   solver.repair ? _cma_linear(prob) : nothing, rng, 0, _empty_archive(prob))
+    _CMAState(runs, group, [fill(NaN, nt + nobj) for _ in group], zeros(Int, nr),
+              [_CMAKey[] for _ in 1:nr], [_CMAKey[] for _ in 1:nr], zeros(Int, nr),
+              ones(Int, nr), [Float64[] for _ in 1:nr],
+              [Tuple{Vector{Float64},_CMAKey}[] for _ in 1:nr], Any[],
+              solver.repair ? _cma_linear(prob) : nothing, rng, 0, _empty_archive(prob))
   else
     a = from.archive
     size(a.x, 2) == n && size(a.g, 2) == nt && size(a.f, 2) == nobj &&
       maximum(from.group) <= length(ws) && maximum(from.level) <= length(levels) ||
       error("CMAES: the state is of another problem or solver (knobs, targets, objectives, " *
             "weights or fidelity levels)")
-    st = deepcopy(from)
+    deepcopy(from)
   end
   if verbose && !isnothing(st.lin)
     println("CMA-ES: candidates are moved to meet the linear targets ",
@@ -533,8 +537,9 @@ function _optimize!(prob::OptimizeProblem, solver::CMAES, maxiter, verbose, call
       why = solver.restarts == :none ? nothing :
                                        _cma_stop(r, st.hbest[j], st.hmedian[j], solver.sigma)
       if !isnothing(why)
-        lambda = solver.restarts == :ipop ? 2*r.lambda : r.lambda
-        new = _CMARun(rand(st.rng, n), solver.sigma, lambda, r.fbest)
+        # (its own name: lambda is captured above, and a reassigned one would be boxed)
+        lambda_restart = solver.restarts == :ipop ? 2*r.lambda : r.lambda
+        new = _CMARun(rand(st.rng, n), solver.sigma, lambda_restart, r.fbest)
         new.xbest = r.xbest
         st.runs[j] = new
         empty!(st.hbest[j])
@@ -542,7 +547,7 @@ function _optimize!(prob::OptimizeProblem, solver::CMAES, maxiter, verbose, call
         empty!(st.htol[j])
         st.restarts[j] += 1
         verbose && println("CMA-ES generation ", st.generation, ", run ", j, ": ", why,
-                           ", restarted with ", lambda, " candidates")
+                           ", restarted with ", lambda_restart, " candidates")
       elseif l < length(levels) &&
              _cma_moveup(st.hbest[j], st.hmedian[j], st.htol[j], 10 + ceil(Int, 30*n/r.lambda))
         # The next fidelity level: this generation's candidates computed there start its best
@@ -629,8 +634,8 @@ function _cma_result(prob, solver, maxiter, st, x0, evaluations, history, t_star
   for (j, r) in enumerate(st.runs)
     u = _cma_into(r.xbest, periodic)
     # (the distance in the scaled knobs, the shorter way round for a periodic one)
-    du = u .- _cma_into(st.runs[best[st.group[j]]].xbest, periodic)
-    du = [periodic[k] ? du[k] - round(du[k]) : du[k] for k in eachindex(du)]
+    d = u .- _cma_into(st.runs[best[st.group[j]]].xbest, periodic)
+    du = [periodic[k] ? d[k] - round(d[k]) : d[k] for k in eachindex(d)]
     push!(runs, (run=j, weights=st.group[j], best=r.fbest[2], feasible=!r.fbest[1],
                  x=lower .+ u .* (upper .- lower), values=copy(st.bestvals[j]), sigma=r.sigma,
                  nfeasible=st.nfeasible[j], lambda=r.lambda, restarts=st.restarts[j],
@@ -659,9 +664,10 @@ function pareto_front(res::OptimizeResult)
         for c in axes(a.f, 1)]
   cand = findall(ok)
   dominated(i, j) = all(a.f[j, :] .<= a.f[i, :]) && any(a.f[j, :] .< a.f[i, :])
-  front = [i for i in cand if !any(j -> dominated(i, j), cand)]
+  nondominated = [i for i in cand if !any(j -> dominated(i, j), cand)]
   # (the same objective values more than once: the first)
-  front = [i for (k, i) in enumerate(front) if !any(j -> a.f[j, :] == a.f[i, :], front[1:k-1])]
+  front = [i for (k, i) in enumerate(nondominated)
+           if !any(j -> a.f[j, :] == a.f[i, :], nondominated[1:k-1])]
   sort!(front; by=i -> Tuple(a.f[i, :]))
   return (x=[a.x[i, :] for i in front], f=a.f[front, :], index=front)
 end
