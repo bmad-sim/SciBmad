@@ -354,7 +354,7 @@ function _cma_ftol(prob, solver)
       fill(solver.ftol[1], length(prob.minimize)) : solver.ftol
     map(prob.minimize) do e
       r = _resolution(e, fid)
-      isnothing(r) && error("CMAES: the objective $e has no resolution: give `ftol`")
+      isnothing(r) && error(lazy"CMAES: the objective $e has no resolution: give `ftol`")
       return r
     end
   end
@@ -428,17 +428,17 @@ function _optimize!(prob::OptimizeProblem, solver::CMAES, maxiter, verbose, call
   n = length(knobs)
   lower, upper = prob.lower, prob.upper
   bad = findfirst(k -> !(isfinite(k.lower) && isfinite(k.upper) && k.lower < k.upper), knobs)
-  isnothing(bad) || error("CMAES needs finite bounds lower < upper for every knob " *
-                          "($(knobs[bad].name))")
+  isnothing(bad) ||
+    error(lazy"CMAES needs finite bounds lower < upper for every knob ($(knobs[bad].name))")
   periodic = Bool[k.periodic for k in knobs]
   nobj = length(prob.minimize)
   nt = length(prob.targets)
   ws = something(solver.weights, [ones(nobj)])
   z = something(solver.reference, zeros(nobj))
   all(w -> length(w) == nobj, ws) && length(z) == nobj ||
-    error("CMAES: weights and reference need one entry for each of the $nobj objectives")
+    error(lazy"CMAES: weights and reference need one entry for each of the $nobj objectives")
   isnothing(solver.ftol) || length(solver.ftol) in (1, nobj) ||
-    error("CMAES: ftol needs one entry, or one for each of the $nobj objectives")
+    error(lazy"CMAES: ftol needs one entry, or one for each of the $nobj objectives")
   ftol = _cma_ftol(prob, solver)
   levels = isempty(solver.fidelity) ? [nothing] : solver.fidelity
   x0 = prob.x

@@ -280,7 +280,7 @@ function twiss(
     i_start = isnothing(start) ? 1 : _element_index(bl, start, "start")
     i_stop = isnothing(stop) ? n_ele + 1 : _element_index(bl, stop, "stop")
     1 <= i_start < i_stop <= n_ele + 1 ||
-      error("`start` must be before `stop` in the beamline (indexes $i_start and $i_stop)")
+      error(lazy"`start` must be before `stop` in the beamline (indexes $i_start and $i_stop)")
     part = Beamline(bl.line[i_start:i_stop-1]; species_ref=bl.species_ref,
                     p_over_q_ref=bl.p_over_q_ref, context=bl.context)
     ls = _line_steps(bl)
@@ -688,7 +688,7 @@ function _initial_v0(initial, delta0)
   for k in names # (other columns of a table row are ignored, e.g. name and phi1; typos are not)
     k in _INITIAL_KEYS || haskey(_TWISS_FCN_MAP, String(k)) ||
       (try _col_order(String(k)); true catch; false end) || # (e.g. dbeta1, dx_2, h3000)
-      error("`initial` has no parameter `$k`")
+      error(lazy"`initial` has no parameter `$k`")
   end
   for k in (:beta1, :beta2)
     isnothing(_initial_get(initial, k, nothing)) && error("`initial` needs `beta1` and `beta2`")
@@ -725,9 +725,10 @@ function _twiss_initial_map(initial, init)
   for (k, v) in vals
     if v isa TPS
       GTPSA.getdesc(v) == GTPSA.getdesc(xi[1]) ||
-        error("`initial`: `$k` is a Taylor series of another Descriptor than the twiss")
-      any(i -> !iszero(TI.deriv(v, i)), 1:6) && error("`initial`: `$k` may depend on GTPSA " *
-        "parameters, not on the phase space variables or δ (give the dispersion as `dx`, ...)")
+        error(lazy"`initial`: `$k` is a Taylor series of another Descriptor than the twiss")
+      any(i -> !iszero(TI.deriv(v, i)), 1:6) && error(LazyString(
+        lazy"`initial`: `$k` may depend on GTPSA ",
+        "parameters, not on the phase space variables or δ (give the dispersion as `dx`, ...)"))
       vals[k] = zero(xi[1]) # (the type of the twiss, e.g. from a TPS with a static Descriptor)
       TI.copy_tps!(vals[k], v)
     end

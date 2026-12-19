@@ -251,8 +251,9 @@ function Base.getindex(c::TrackColumn, args...;
   raw, k = isnothing(c.data) ? _track_raw(getfield(res, :data), c.name) : (c.data, nothing)
   if isempty(args) # the only saved location
     n = length(getfield(res, :index))
-    n == 1 || error(n == 0 ? "No locations were saved (`at=[]`)" : "$n locations were saved: " *
-                    "give one, e.g. $(c.name)[qd, turn=n] or $(c.name)[end, turn=n]")
+    n == 1 || error(n == 0 ? "No locations were saved (`at=[]`)" :
+                    LazyString(lazy"$n locations were saved: give one, e.g. $(c.name)[qd, turn=n] ",
+                               lazy"or $(c.name)[end, turn=n]"))
     L = 1
   else
     bl = getfield(res, :bl)
@@ -294,9 +295,10 @@ end
 # beamline index i (-1: the end of the beamline)
 function _track_location(res, (i, k))
   l = get(getfield(res, :rows), (i, k), 0)
-  l == 0 && error("The particles were not saved ", i == -1 ? "at the end of the beamline" :
-                  k == 0 ? "at the beginning of element $i" : "at step $k of element $i",
-                  ": include it with `at`")
+  l == 0 && error(LazyString(
+    "The particles were not saved ", i == -1 ? "at the end of the beamline" :
+    k == 0 ? lazy"at the beginning of element $i" : lazy"at step $k of element $i",
+    ": include it with `at`"))
   return l
 end
 
@@ -304,7 +306,7 @@ end
 function _track_slot(config, n)
   m = config.save_every_n_turns
   0 <= n <= config.n_turns && n % m == 0 ||
-    error("Turn $n was not saved (the saved turns are 0:$m:$(config.n_turns))")
+    error(lazy"Turn $n was not saved (the saved turns are 0:$m:$(config.n_turns))")
   return n ÷ m + 1
 end
 

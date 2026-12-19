@@ -186,7 +186,7 @@ function _twiss_map_fcn(col, twi)
   if haskey(_TWISS_FCN_MAP, col)
     cfcn = _TWISS_FCN_MAP[col]
     if cfcn in (_w1, _w1a, _w1b, _w2, _w2a, _w2b) && noi(twi, 6) < 2
-      error("Chromatic order must be at least 2 to compute $(_INVERTED_TWISS_FCN_MAP[cfcn])")
+      error(lazy"Chromatic order must be at least 2 to compute $(_INVERTED_TWISS_FCN_MAP[cfcn])")
     end
     return cfcn
   end
@@ -195,16 +195,16 @@ function _twiss_map_fcn(col, twi)
     mono = [parse(Int, c) for c in m.captures[1]]
     mo = maxord(twi)
     if iscoasting(twi) && length(mono) != 4
-      error("Invalid RDT/detune coefficient `h$(join(mono))`: length of monomial must be 4 (beam is coasting)")
+      error(lazy"Invalid RDT/detune coefficient `h$(join(mono))`: length of monomial must be 4 (beam is coasting)")
     elseif !iscoasting(twi) && length(mono) != 6
-      error("Invalid RDT/detune coefficient `h$(join(mono))`: length of monomial must be 6 (beam has longitudinal oscillations)")
+      error(lazy"Invalid RDT/detune coefficient `h$(join(mono))`: length of monomial must be 6 (beam has longitudinal oscillations)")
     elseif sum(mono) > mo+1
-      error("Unable to compute h$(join(mono)): TPSA max order not high enough (must be at least $(sum(mono)-1))")
+      error(lazy"Unable to compute h$(join(mono)): TPSA max order not high enough (must be at least $(sum(mono)-1))")
     end
 
     for k in 1:length(mono)
       if mo-1 > noi(twi, k) 
-        error("Unable to compute h$(join(mono)): TPSA order not high enough (must be at least $(mo-1) for all pseudo-harmonic oscillating variables)")
+        error(lazy"Unable to compute h$(join(mono)): TPSA order not high enough (must be at least $(mo-1) for all pseudo-harmonic oscillating variables)")
       end
     end
     let mono=mono
@@ -222,22 +222,22 @@ function _twiss_map_fcn(col, twi)
       mo = maxord(twi)
 
       if length(mono) != 4
-        error("
+        error(lazy"
           Unable to compute dh$(join(mono))_$(order): length of monomial must be 4
         ")
       elseif !iscoasting(twi)
-        error("
+        error(lazy"
           To compute the chromatic derivative dh$(join(mono))_$(order), beam must be coasting (no longitudinal oscillations).
         ")
       elseif sum(mono)+order > mo+1
-        error("Unable to compute h$(join(mono)): TPSA max order not high enough (must be at least $(sum(mono)-1+order))")
+        error(lazy"Unable to compute h$(join(mono)): TPSA max order not high enough (must be at least $(sum(mono)-1+order))")
       end
 
       for k in 1:length(mono)
         if k == 6 && (mono[k]-1+order > noi(twi, 6))
-          error("Unable to compute dh$(join(mono))_$(order): TPSA order not high enough (must be at least $(mono[k]-1+order) for variable $(k))")
+          error(lazy"Unable to compute dh$(join(mono))_$(order): TPSA order not high enough (must be at least $(mono[k]-1+order) for variable $(k))")
         elseif mono[k]-1 > noi(twi, k) 
-          error("Unable to compute h$(join(mono)): TPSA order not high enough (must be at least $(mono[k]) for variable $(k))")
+          error(lazy"Unable to compute h$(join(mono)): TPSA order not high enough (must be at least $(mono[k]) for variable $(k))")
         end
       end
       let mono=mono, order=order
@@ -250,25 +250,25 @@ function _twiss_map_fcn(col, twi)
     cfcn = _TWISS_FCN_MAP[ccol]
     dord = noi(twi, 6)
     if !(cfcn in (_nx, _ny, _nz)) && !iscoasting(twi)
-      error("
+      error(lazy"
         To compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order), beam must be coasting (no longitudinal oscillations).
         Try setting the twiss keyword argument `rf_on=false`
       ")
     end
     if cfcn in (_x, _px, _y, _py, _n0x, _n0y, _n0z, _nx, _ny, _nz)
       if order > dord # these guys require order <= no6
-        error("Chromatic order must be at least $order to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
+        error(lazy"Chromatic order must be at least $order to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
       end
     elseif cfcn in (_w1, _w2, _w1a, _w1b, _w2a, _w2b) # requires order < no6-1
       if order + 1 >= dord
-        error("Chromatic order must be at least $(order+2) to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
+        error(lazy"Chromatic order must be at least $(order+2) to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
       end
     elseif order >= dord # else require order < no6
-      error("Chromatic order must be at least $(order+1) to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
+      error(lazy"Chromatic order must be at least $(order+1) to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
     end
     
     if cfcn in (_Vi, _N, _B1, _B2, _B3, _H1, _H2, _H3)
-      error("
+      error(lazy"
         Chromatic derivative-getting is currently only compatible with scalar-valued outputs, and 
         $(_INVERTED_TWISS_FCN_MAP[cfcn]) is a matrix/map.
 
@@ -281,5 +281,5 @@ function _twiss_map_fcn(col, twi)
       return (j, twi, cache, vas_tps) -> _chrom_derivative(cfcn, order, j, twi, cache, vas_tps)
     end
   end
-  error("Unrecognized input col: $col")
+  error(lazy"Unrecognized input col: $col")
 end

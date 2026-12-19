@@ -28,12 +28,12 @@ function Target(expr::LatticeExpr, value::Real; tol=nothing, atol=nothing, rtol=
 end
 function Target(expr::LatticeExpr; lower=-Inf, upper=Inf, tol=nothing, atol=nothing, rtol=0,
                 weight=1, name=repr(expr))
-  lower <= upper || error("Target $name: lower must be <= upper")
+  lower <= upper || error(lazy"Target $name: lower must be <= upper")
   return Target(expr, lower, upper, _target_atol(tol, atol, name), rtol, weight, name)
 end
 function _target_atol(tol, atol, name)
   isnothing(tol) || isnothing(atol) ||
-    error("Target $name: give `atol` or `tol` (another name for it), not both")
+    error(lazy"Target $name: give `atol` or `tol` (another name for it), not both")
   return something(atol, tol, 1e-8)
 end
 
@@ -68,8 +68,8 @@ for op in (:(==), :(<=), :(>=))
   end
 end
 function _elementwise_targets(op, a, b)
-  length(a) == length(b) || error("Vectors must have the same length " *
-                                  "($(length(a)) and $(length(b)))")
+  length(a) == length(b) ||
+    error(lazy"Vectors must have the same length ($(length(a)) and $(length(b)))")
   return Target[op(x, y) for (x, y) in zip(a, b)]
 end
 
@@ -85,8 +85,9 @@ value(t::Target) = value(t.expr)
 
 _flatten_targets!(out, t::Target) = push!(out, t)
 function _flatten_targets!(out, t)
-  t isa Union{AbstractArray,Tuple} || error("Expected targets (e.g. `tw.q1 == 0.25`), got a " *
-    "$(typeof(t)). (Comparing a plain vector of expressions with `==` gives a Bool: use `.==`.)")
+  t isa Union{AbstractArray,Tuple} || error(LazyString(
+    "Expected targets (e.g. `tw.q1 == 0.25`), got a ", typeof(t),
+    ". (Comparing a plain vector of expressions with `==` gives a Bool: use `.==`.)"))
   for x in t
     _flatten_targets!(out, x)
   end
@@ -136,8 +137,8 @@ function OptimizeProblem(; vary, targets=Target[], minimize=LatticeExpr[])
   ts = _flatten_targets!(Target[], targets)
   objs = _flatten_exprs(minimize)
   for e in objs
-    e isa LatticeExpr || error("Expected expressions (LatticeExpr) to minimize, got a " *
-                               "$(typeof(e))")
+    e isa LatticeExpr ||
+      error(lazy"Expected expressions (LatticeExpr) to minimize, got a $(typeof(e))")
   end
   isempty(ts) && isempty(objs) && error("Nothing to optimize: give `targets` and/or `minimize`")
   return OptimizeProblem(_knobs(vary), ts, LatticeExpr[objs...],
@@ -586,7 +587,7 @@ _solver_bounds(knobs) = (Float64[k.periodic ? -Inf : k.lower for k in knobs],
                          Float64[k.periodic ? Inf : k.upper for k in knobs])
 
 _optimize!(prob, solver, maxiter, verbose) =
-  error("Unknown solver $(repr(solver)): use GN(), LM() or CMAES()")
+  error(lazy"Unknown solver $(repr(solver)): use GN(), LM() or CMAES()")
 _optimize!(prob::OptimizeProblem, solver::LM, maxiter, verbose) =
   _optimize_levenberg_marquardt!(prob, solver, maxiter, verbose)
 

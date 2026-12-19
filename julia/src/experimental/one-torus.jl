@@ -181,11 +181,11 @@ function max_one_torus(
   delta=zero(stp), # Initial delta/x/etc guess, n_particles x 1
   )
   if size(mode, 1) != size(mode_coord, 1)
-    error("Invalid input sizes: size(mode, 1) must equal size(mode_coord, 1). 
+    error(lazy"Invalid input sizes: size(mode, 1) must equal size(mode_coord, 1). 
       Received $(size(mode, 1)) and $(size(mode_coord, 1)) respectively.")
   end
   if size(stp, 1) != size(mode, 1)
-    error("Invalid input sizes: size(stp, 1) must equal size(mode, 1). 
+    error(lazy"Invalid input sizes: size(stp, 1) must equal size(mode, 1). 
       Received $(size(stp, 1)) and $(size(mode, 1)) respectively.")
   end
   if size(mode_coord, 2) != 1
@@ -320,7 +320,7 @@ function walk_one_torus(
     error("mode_coords must be of size n_particles x 2 x n_coord_pts")
   end
   if size(mode, 1) != size(mode_coords, 1)
-    error("Invalid input sizes: size(mode, 1) must equal size(mode_coords, 1). 
+    error(lazy"Invalid input sizes: size(mode, 1) must equal size(mode_coords, 1). 
       Received $(size(mode, 1)) and $(size(mode_coords, 1)) respectively.")
   end
   if size(mode_coords, 2) != 2
@@ -337,7 +337,7 @@ function walk_one_torus(
   co = similar(v, n_particles, 6, n_coord_pts)
   if !isnothing(ais)
     if size(ais) != (n_particles, 6, 6, n_coord_pts)
-      error("Invalid size for `ais` keyword argument. Received $(size(ais)), requires $((n_particles, 6, 6, n_coord_pts))")
+      error(lazy"Invalid size for `ais` keyword argument. Received $(size(ais)), requires $((n_particles, 6, 6, n_coord_pts))")
     else
       ais .= 0
     end
