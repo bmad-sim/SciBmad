@@ -267,7 +267,9 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
   end
   # (the rows: exactly the locations of the expressions)
   at = _Locations([(l.index, l.step) for l in leaves if l.index != 0])
-  kw = Dict{Symbol,Any}(k => _kwarg_value(v, st, dzero) for (k, v) in getfield(tw, :kwargs))
+  # (invokelatest: the values of the keywords are known only at run time; see twiss below)
+  kw = Dict{Symbol,Any}(k => Base.invokelatest(_kwarg_value, v, st, dzero)
+                        for (k, v) in getfield(tw, :kwargs))
   # (invokelatest: the values of kw are known only at run time; see twiss below)
   get(kw, :a_initial, nothing) isa DAMap &&
     Base.invokelatest(_check_open_line, bl, kw[:a_initial], kw)
@@ -285,14 +287,15 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
     if l.index == 0
       haskey(t.summ.sdict, Symbol(l.col)) || error("twiss did not compute `$(l.col)` here " *
         "(e.g. `q3` needs RF, `qspin` needs `spin=true`)")
-      st.vals[l] = _to_p(t.summ.sdict[Symbol(l.col)], l.mono, pzero)
+      # (invokelatest: the values of the table are known only at run time; see twiss above)
+      st.vals[l] = Base.invokelatest(_to_p, t.summ.sdict[Symbol(l.col)], l.mono, pzero)
       continue
     end
     x = df[_twiss_row(t, (l.index, l.step)), l.col]
     if l.col in _MAP_COLS
       st.maps[l] = x
     else
-      st.vals[l] = _to_p(x, (0, 0, 0, 0, 0, 0), pzero)
+      st.vals[l] = Base.invokelatest(_to_p, x, (0, 0, 0, 0, 0, 0), pzero)
     end
   end
   return
