@@ -465,18 +465,18 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
     if _check_cachable(GTPSA_descriptor)
       if sparse && !spin && TI.ndiffs(init) == 6 && unsafe_load(GTPSA_descriptor.desc).mo == 1
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations,
-                          collect(0:n_steps_total), in_body_coordinates, delta_orbit; p_over_q_ref)
+                          collect(0:n_steps_total), in_body_coordinates, delta_orbit, p_over_q_ref)
         tr_steps = tr
         maps = _twiss_maps(eye, tr, step_save .+ 1)
       else
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                          in_body_coordinates, delta_orbit; p_over_q_ref)
+                          in_body_coordinates, delta_orbit, p_over_q_ref)
         maps = _twiss_maps(eye, tr, axes(tr.data.v, 3))
       end
       m_turn = maps[end]
     else
       tr0 = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
-                         in_body_coordinates, delta_orbit; p_over_q_ref)
+                         in_body_coordinates, delta_orbit, p_over_q_ref)
       m_turn = _twiss_map(eye, view(tr0.bunch.v, 1, :), _view_q(tr0.bunch.q))
     end
     a, r, tunes = _a_r_tunes(m_turn)
@@ -494,10 +494,10 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
         a0 = factorise(a; compute_r=Val{false}()).a0
         if k < n_refine
           tr0 = _twiss_track(a0, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
-                             in_body_coordinates, delta_orbit; p_over_q_ref)
+                             in_body_coordinates, delta_orbit, p_over_q_ref)
         else
           tr = _twiss_track(a0, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                            in_body_coordinates, delta_orbit; p_over_q_ref)
+                            in_body_coordinates, delta_orbit, p_over_q_ref)
           maps = _twiss_maps(a0, tr, axes(tr.data.v, 3))
           a0_rows = a0
           tr0 = tr
@@ -538,8 +538,8 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       eye1 = _twiss_make_identity(v0_and_coast[1], init1, Val{coast}(), Val{false}())
       # (with the numbers of TPS parameters of the lattice, and a time of that type)
       tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, 0.0, no_locations,
-                              collect(0:n_steps_total), in_body_coordinates, delta_orbit;
-                              scalar_params=true, p_over_q_ref)
+                              collect(0:n_steps_total), in_body_coordinates, delta_orbit,
+                              p_over_q_ref; scalar_params=true)
     end
     turns = _twiss_turns(tr_steps, a_initial, step_save)
   end
@@ -548,7 +548,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   # inv(a0) ∘ a), or a itself tracked
   if isnothing(maps)
     tr = _twiss_track(a_initial, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                      in_body_coordinates, delta_orbit; p_over_q_ref)
+                      in_body_coordinates, delta_orbit, p_over_q_ref)
     fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3 =
       _twiss_push_a(tr, a_initial, canonise, phase, damp, coast, turns, orbit_only, transfer,
                     no_summary)
@@ -865,7 +865,7 @@ _view_q(q) = isnothing(q) ? nothing : view(q, 1, :)
 # rows (locations, at the steps step_save) with the reference there. (Always with the reference,
 # so that all of twiss's tracking compiles the same kernels)
 function _twiss_track(m, bl, rf_on, batch_index, t_ref0, locations, step_save, in_body_coordinates,
-                      delta_orbit; scalar_params=false, p_over_q_ref)
+                      delta_orbit, p_over_q_ref; scalar_params=false)
   if NNF.nvars(m) == 5
     v = reshape([(i < 5 ? m.v0[i]+copy(m.v[i]) : (i == 6 ? delta_orbit+m.v[i] : copy(m.v[i])))
                  for i in 1:6], 1, 6)
