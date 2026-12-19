@@ -255,7 +255,7 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     fodo[r"q.*"]
     precompile(Beamlines._macro_elements, (Expr,))
     precompile(GTPSA.var"@FastGTPSA", (LineNumberNode, Module, Expr))
-    naff(cis.(2pi*0.3125 .* (0:63)) .* [1.0 0.5]) # (20 periods in 64 turns: no constant part)
+    naff(cis.(2pi*0.3125 .* (0:64)') .* [1.0, 0.5]) # (two signals, 20 periods in 64 turns)
   end
 end
 end # if Base.JLOptions().code_coverage == 0
