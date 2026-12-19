@@ -1,35 +1,36 @@
 module SciBmad
-using PrecompileTools: @setup_workload, @compile_workload, @recompile_invalidations
+using PrecompileTools: @setup_workload, @compile_workload
 using Reexport
 
-@recompile_invalidations begin
-  using BatchSolve: Constant, Cache, ConstantOrCache, AutoBatch, 
-    newton, newton!, brent, brent!, RETCODE_SUCCESS, RETCODE_FAILURE, 
-    RETCODE_MAXITER, newton, newton!, BatchSolve
-  using KernelAbstractions: KernelAbstractions as KA
-  using KernelAbstractions: @index, @kernel, @Const
-  using NonlinearNormalForm: NonlinearNormalForm as NNF
-  using TPSAInterface: TPSAInterface as TI
-  using DifferentiationInterface: DifferentiationInterface as DI
-  using Statistics: Statistics, mean
-  using Random: Random, AbstractRNG
-  using SIMD: SIMD
-  using LinearAlgebra,
-        DataFrames,
-        OrderedCollections,
-        StaticArrays,
-        ForwardDiff,
-        DelimitedFiles,
-        PrettyTables,
-        BeamTracking
-  using BeamTracking: track!
-  @reexport using ADTypes      
-  @reexport using Beamlines
-  @reexport using NonlinearNormalForm
-  @reexport using GTPSA
-  @reexport using AtomicAndPhysicalConstants
-  @reexport using FundamentalFrequencies
-end
+# (No @recompile_invalidations around them: what the workload uses of the code their loading
+# invalidates is compiled by the workload anyway, and recompiling all of it made precompiling 8 s
+# longer and the image 16 MB larger, without faster first calls; measured on Julia 1.13, Dec 2026)
+using BatchSolve: Constant, Cache, ConstantOrCache, AutoBatch, 
+  newton, newton!, brent, brent!, RETCODE_SUCCESS, RETCODE_FAILURE, 
+  RETCODE_MAXITER, newton, newton!, BatchSolve
+using KernelAbstractions: KernelAbstractions as KA
+using KernelAbstractions: @index, @kernel, @Const
+using NonlinearNormalForm: NonlinearNormalForm as NNF
+using TPSAInterface: TPSAInterface as TI
+using DifferentiationInterface: DifferentiationInterface as DI
+using Statistics: Statistics, mean
+using Random: Random, AbstractRNG
+using SIMD: SIMD
+using LinearAlgebra,
+      DataFrames,
+      OrderedCollections,
+      StaticArrays,
+      ForwardDiff,
+      DelimitedFiles,
+      PrettyTables,
+      BeamTracking
+using BeamTracking: track!
+@reexport using ADTypes      
+@reexport using Beamlines
+@reexport using NonlinearNormalForm
+@reexport using GTPSA
+@reexport using AtomicAndPhysicalConstants
+@reexport using FundamentalFrequencies
 
 const BTBL = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)
 
