@@ -48,14 +48,17 @@ Base.:(==)(a::LatticeExpr, b::Real) = Target(a, b)
 Base.:(==)(a::Real, b::LatticeExpr) = Target(b, a)
 Base.:(==)(a::LatticeExpr, b::LatticeExpr) = Target(a - b, 0.0)
 Base.:(<=)(a::LatticeExpr, b::Real) = Target(a; upper=b)
-Base.:(>=)(a::LatticeExpr, b::Real) = Target(a; lower=b)
 Base.:(<=)(a::Real, b::LatticeExpr) = Target(b; lower=a)
 Base.:(>=)(a::Real, b::LatticeExpr) = Target(b; upper=a)
 Base.:(<=)(a::LatticeExpr, b::LatticeExpr) = Target(a - b; upper=0.0)
 Base.:(>=)(a::LatticeExpr, b::LatticeExpr) = Target(a - b; lower=0.0)
+# No >=(::LatticeExpr, ::Real) or >=(::ExprVector, ::Real): Base's a >= b = b <= a gives the same
+# Targets, and such methods invalidated all compiled calls >=(::Any, ::Int) (~840 at loading)
+for op in (:(==), :(<=))
+  @eval Base.$op(a::ExprVector, b::Real) = Target[$op(x, b) for x in a.v]
+end
 for op in (:(==), :(<=), :(>=))
   @eval begin
-    Base.$op(a::ExprVector, b::Real) = Target[$op(x, b) for x in a.v]
     Base.$op(a::ExprVector, b::LatticeExpr) = Target[$op(x, b) for x in a.v]
     Base.$op(a::Real, b::ExprVector) = Target[$op(a, x) for x in b.v]
     Base.$op(a::LatticeExpr, b::ExprVector) = Target[$op(a, x) for x in b.v]
