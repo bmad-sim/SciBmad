@@ -23,10 +23,10 @@ these expressions.
 """
 function lz_dynamic_aperture(bl::Beamline; kwargs...)
   for k in (:output_file, :verbose)
-    haskey(kwargs, k) && error("lz_dynamic_aperture does not take `$k`")
+    haskey(kwargs, k) && error(lazy"lz_dynamic_aperture does not take `$k`")
   end
   for k in (:n_r, :n_theta, :deltas, :max_sig_x, :max_sig_y, :emit_1, :emit_2, :n_turns)
-    haskey(kwargs, k) || error("lz_dynamic_aperture needs `$k` (as dynamic_aperture)")
+    haskey(kwargs, k) || error(lazy"lz_dynamic_aperture needs `$k` (as dynamic_aperture)")
   end
   return DAExpr(bl, Dict{Symbol,Any}(kwargs))
 end
@@ -94,8 +94,9 @@ function Base.getproperty(da::DAExpr, key::Symbol)
   elseif key == :thetas
     return collect(Float64, range(get(kw, :theta_lims, (0, pi))...; length=kw[:n_theta]))
   end
-  error("A lazy dynamic aperture has no quantity `$key` (x, y, r, area, reach, resolution, " *
-        "deltas, thetas, min_area)")
+  error(LazyString(
+    lazy"A lazy dynamic aperture has no quantity `$key` (x, y, r, area, reach, resolution, ",
+    "deltas, thetas, min_area)"))
 end
 Base.propertynames(::DAExpr) = (:x, :y, :r, :area, :reach, :resolution, :deltas, :thetas,
                                 :min_area)
@@ -126,9 +127,12 @@ end
 
 # One dynamic_aperture call for all quantities used of a DAExpr
 function _run_group!(st::_EvalState, da::DAExpr, leaves, D, dzero, pzero)
-  isnothing(pzero) || error("The dynamic aperture has no derivatives (a Jacobian, deriv, or " *
-                            "the solvers GN and LM): $(first(leaves))")
-  d = dynamic_aperture(getfield(da, :bl); verbose=false, getfield(da, :kwargs)...)
+  isnothing(pzero) || error(LazyString(
+    "The dynamic aperture has no derivatives (a Jacobian, deriv, or the solvers GN and LM): ",
+    first(leaves)))
+  # (invokelatest: the keywords are known only at run time; see _run_group! of a TwissExpr)
+  d = Base.invokelatest(dynamic_aperture, getfield(da, :bl); verbose=false,
+                        getfield(da, :kwargs)...)::DynamicAperture
   _da_values!(st.vals, d, leaves)
   return
 end
@@ -149,7 +153,7 @@ end
 function _run_group_batch(da::DAExpr, leaves, knobs, X)
   bl = getfield(da, :bl)
   all(k -> k.obj === bl.context && !isnothing(k.prop) && k.index == 0, knobs) || return nothing
-  das = batch_dynamic_aperture(bl, Symbol[k.prop for k in knobs], X; verbose=false,
-                               getfield(da, :kwargs)...)
-  return [_da_values!(IdDict{Any,Any}(), d, leaves) for d in das]
+  das = Base.invokelatest(batch_dynamic_aperture, bl, Symbol[k.prop for k in knobs], X;
+                          verbose=false, getfield(da, :kwargs)...)
+  return [_da_values!(IdDict{Any,Any}(), d::DynamicAperture, leaves) for d in das]
 end

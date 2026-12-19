@@ -251,8 +251,9 @@ function Base.getindex(c::TrackColumn, args...;
   raw, k = isnothing(c.data) ? _track_raw(getfield(res, :data), c.name) : (c.data, nothing)
   if isempty(args) # the only saved location
     n = length(getfield(res, :index))
-    n == 1 || error(n == 0 ? "No locations were saved (`at=[]`)" : "$n locations were saved: " *
-                    "give one, e.g. $(c.name)[qd, turn=n] or $(c.name)[end, turn=n]")
+    n == 1 || error(n == 0 ? "No locations were saved (`at=[]`)" :
+                    LazyString(lazy"$n locations were saved: give one, e.g. $(c.name)[qd, turn=n] ",
+                               lazy"or $(c.name)[end, turn=n]"))
     L = 1
   else
     bl = getfield(res, :bl)
@@ -294,9 +295,10 @@ end
 # beamline index i (-1: the end of the beamline)
 function _track_location(res, (i, k))
   l = get(getfield(res, :rows), (i, k), 0)
-  l == 0 && error("The particles were not saved ", i == -1 ? "at the end of the beamline" :
-                  k == 0 ? "at the beginning of element $i" : "at step $k of element $i",
-                  ": include it with `at`")
+  l == 0 && error(LazyString(
+    "The particles were not saved ", i == -1 ? "at the end of the beamline" :
+    k == 0 ? lazy"at the beginning of element $i" : lazy"at step $k of element $i",
+    ": include it with `at`"))
   return l
 end
 
@@ -304,7 +306,7 @@ end
 function _track_slot(config, n)
   m = config.save_every_n_turns
   0 <= n <= config.n_turns && n % m == 0 ||
-    error("Turn $n was not saved (the saved turns are 0:$m:$(config.n_turns))")
+    error(lazy"Turn $n was not saved (the saved turns are 0:$m:$(config.n_turns))")
   return n ÷ m + 1
 end
 
@@ -485,10 +487,14 @@ function track(
     n_steps_turn = last(ls[4])
     step_start = ls[4][start]
   end
-  # Function barrier for Bunch and groupsize (needs special handling for KA)
+  # Barrier for Bunch and groupsize (needs special handling for KA): their types (that of the
+  # Bunch from the reference of bl) are known only at run time. invokelatest: inference does not
+  # follow it, else _track inferred for any Bunch, invalidated when packages add methods (e.g.
+  # for GPU arrays), would be compiled
   locations = (loc_s, loc_idxs, loc_names, loc_kinds, loc_ele_steps)
-  return @noinline _track(bl, bunch, newconfig, groupsize == 0 ? nothing : groupsize, step_start,
-                          locations, loc_steps, n_steps_turn, Val(save_reference), start)
+  return Base.invokelatest(_track, bl, bunch, newconfig, groupsize == 0 ? nothing : groupsize,
+                           step_start, locations, loc_steps, n_steps_turn, Val(save_reference),
+                           start)
 end
 
 # locations are the s, beamline index, name, kind and step within the element of each location.
@@ -605,16 +611,18 @@ function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, 
     return nothing
   end
   # All turns in one call (the threads of use_cpu_multithreading are started once), the first one
-  # by itself if it begins after the first chain
+  # by itself if it begins after the first chain. (invokelatest: the type of the chains is known
+  # only at run time, and inference does not follow it; else track! inferred for any chains,
+  # invalidated when packages add methods, e.g. for GPU arrays, would be compiled)
   t = @elapsed GC.@preserve slot location_of_step data begin
     if first_chain > 1
-      track!(b, chains[first_chain:end]; before_turn=before_turn(0), groupsize, use_KA,
-             use_explicit_SIMD, use_cpu_multithreading)
+      Base.invokelatest(track!, b, chains[first_chain:end]; before_turn=before_turn(0), groupsize,
+                        use_KA, use_explicit_SIMD, use_cpu_multithreading)
     end
     n = first_chain > 1 ? n_turns - 1 : n_turns
     if n > 0
-      track!(b, chains; n_turns=n, before_turn=before_turn(n_turns - n), groupsize, use_KA,
-             use_explicit_SIMD, use_cpu_multithreading)
+      Base.invokelatest(track!, b, chains; n_turns=n, before_turn=before_turn(n_turns - n),
+                        groupsize, use_KA, use_explicit_SIMD, use_cpu_multithreading)
     end
     if verbose
       print("\rFinished turn $n_turns out of $n_turns")

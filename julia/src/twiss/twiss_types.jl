@@ -51,12 +51,13 @@ function Base.getproperty(tw::Twiss, s::Symbol)
       q = summ.sdict[m.captures[1] == "1" ? :q1 : :q2]
       n = isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])
       if !(q isa AmplitudeDependentValue) || !q.coast
-        error("The chromaticity `$s` needs `chrom` (or `order`) of at least $(n+1) and a " *
-              "coasting beam (`rf_on=false` if there are RF cavities)")
+        error(LazyString(
+          lazy"The chromaticity `$s` needs `chrom` (or `order`) of at least $(n+1) and a ",
+          "coasting beam (`rf_on=false` if there are RF cavities)"))
       end
       return q[delta=n]
     else
-      error("Twiss does not have $s")
+      error(lazy"Twiss does not have $s")
     end
   end
 end
@@ -138,9 +139,9 @@ end
 # with beamline index i (-1: the end of the beamline)
 function _twiss_row(tw::Twiss, (i, k))
   r = get(getfield(tw, :rows), (i, k), 0)
-  r == 0 && error("The Twiss table has no row ", i == -1 ? "at the end of the beamline" :
-                  k == 0 ? "at the beginning of element $i" : "at step $k of element $i",
-                  ": include it with `at`")
+  r == 0 && error(LazyString("The Twiss table has no row ", i == -1 ? "at the end of the beamline" :
+                  k == 0 ? lazy"at the beginning of element $i" : lazy"at step $k of element $i",
+                  ": include it with `at`"))
   return r
 end
 

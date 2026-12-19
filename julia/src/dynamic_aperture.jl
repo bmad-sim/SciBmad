@@ -427,6 +427,7 @@ function batch_dynamic_aperture(
   !_has_batches(bl, coordinates_number_type) ||
     error("batch_dynamic_aperture does not support other BatchParams in the lattice")
   verbose = get(track_kwargs, :verbose, true)
+  local found::Vector{Bool} # (typed: captured by closures below, it is boxed)
   if delta_dependent_orbits && emit_3 != 0
     error("delta_dependent_orbits = true, but a nonzero emit_3 was provided. " *
           "Instead specify sig_pz")

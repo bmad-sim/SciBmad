@@ -96,15 +96,15 @@ function _element_indexes(bl::Beamline, sel, found=nothing)
   line = bl.line
   if sel isa Integer
     1 <= sel <= length(line) + 1 ||
-      error("Beamline index $sel is not in 1:$(length(line)+1) ($(length(line)+1): the end)")
+      error(lazy"Beamline index $sel is not in 1:$(length(line)+1) ($(length(line)+1): the end)")
     return Int[sel]
   elseif sel isa LatElement
     idxs = isnothing(found) ? findall(ele -> _is_or_inherits(ele, sel), line) : copy(found[sel])
-    isempty(idxs) && error("LatElement $(sel.name) is not in the Beamline")
+    isempty(idxs) && error(lazy"LatElement $(sel.name) is not in the Beamline")
     return idxs
   elseif sel isa Union{AbstractString,Regex}
     eles = findelements(bl, sel)
-    isempty(eles) && error("No element of the Beamline matches $(repr(sel))")
+    isempty(eles) && error(lazy"No element of the Beamline matches $(repr(sel))")
     return Int[ele.beamline_index for ele in eles]
   elseif sel isa AbstractVector
     # (all elements in one pass over the line)
@@ -112,16 +112,19 @@ function _element_indexes(bl::Beamline, sel, found=nothing)
       eles = _elements!(LatElement[], sel)
       found = length(eles) > 1 ? _placements(line, eles) : nothing
     end
-    return reduce(vcat, (_element_indexes(bl, x, found) for x in sel); init=Int[])
+    # (let: found is reassigned above, and captured in the generator it would be boxed)
+    return let found = found
+      reduce(vcat, (_element_indexes(bl, x, found) for x in sel); init=Int[])
+    end
   end
-  error("Unsupported location $(repr(sel))")
+  error(lazy"Unsupported location $(repr(sel))")
 end
 
 # The beamline index of the element `what` (start, stop), given as a beamline index or as an
 # element placed once
 function _element_index(bl, sel, what)
   idxs = _element_indexes(bl, sel)
-  length(idxs) == 1 || error("The `$what` element must be in the beamline exactly once")
+  length(idxs) == 1 || error(lazy"The `$what` element must be in the beamline exactly once")
   return only(idxs)
 end
 
@@ -129,14 +132,14 @@ end
 # end, the beginning of the next element; i = n+1: the end of the beamline)
 function _location(bl, i, k)
   n_ele = length(bl.line)
-  1 <= i <= n_ele + 1 || error("Beamline index $i is not in 1:$(n_ele+1) ($(n_ele+1): the end)")
+  1 <= i <= n_ele + 1 || error(lazy"Beamline index $i is not in 1:$(n_ele+1) ($(n_ele+1): the end)")
   k == 0 && return i == n_ele + 1 ? (-1, 0) : (Int(i), 0)
   if i == n_ele + 1
     0 <= k <= 1 || error("There are no integration steps after the end of the beamline")
     return (-1, 0)
   end
   n = _nsteps(bl, i)
-  0 <= k <= n || error("LatElement $i has $n integration steps: step $k does not exist")
+  0 <= k <= n || error(lazy"LatElement $i has $n integration steps: step $k does not exist")
   return k < n ? (i, k) : i == n_ele ? (-1, 0) : (i + 1, 0)
 end
 
@@ -191,7 +194,7 @@ function _column_locations(bl, part, sel, pos; strict=true, ls=nothing)
   elseif pos == :entrance
     per = [[_location(bl, i, 0)] for i in idxs]
   else
-    error("Unknown position $(repr(pos)): use :entrance, :exit, : or a step number")
+    error(lazy"Unknown position $(repr(pos)): use :entrance, :exit, : or a step number")
   end
   if sel isa Integer && !all_steps
     return _single_location(bl, part, only(only(per)), strict), true
@@ -209,19 +212,25 @@ function _one_placement(bl, part, sel, idxs, per)
   length(k) == 1 && return inpart[only(k)]
   n_ele = length(bl.line)
   where = part == (1, n_ele + 1) ? "the beamline" :
-          "the part of the beamline from element $(part[1]) to element $(part[2]) (`start`, `stop`)"
-  isempty(k) && error("LatElement $(repr(sel.name)) has no placement in ", where)
+    lazy"the part of the beamline from element $(part[1]) to element $(part[2]) (`start`, `stop`)"
+  isempty(k) && error(LazyString(
+    lazy"LatElement $(repr(sel.name)) has no placement in ", where))
   is = idxs[k]
-  error("LatElement $(repr(sel.name)) is placed $(length(k)) times in ", where, " (beamline indexes ",
-        join(first(is, 10), ", "), length(is) > 10 ? ", ..." : "", "): index with `[[ele]]` for ",
-        "all of them, or with one beamline index")
+  error(LazyString(
+    lazy"LatElement $(repr(sel.name)) is placed $(length(k)) times in ", where,
+    " (beamline indexes ", join(first(is, 10), ", "), length(is) > 10 ? ", ..." : "",
+    "): index with `[[ele]]` for ",
+    "all of them, or with one beamline index"))
 end
 
 function _single_location(bl, part, l, strict)
   _in_part(bl, l, part) && return [l]
-  strict && error("The location ", l[1] == -1 ? "at the end of the beamline" :
-                  "$(l[2]) steps after the beginning of element $(l[1])", " is not in the part ",
-                  "of the beamline from element $(part[1]) to element $(part[2]) (`start`, `stop`)")
+  strict && error(LazyString(
+    "The location ",
+    l[1] == -1 ? "at the end of the beamline" :
+                 lazy"$(l[2]) steps after the beginning of element $(l[1])",
+    " is not in the part of the beamline from element ",
+    lazy"$(part[1]) to element $(part[2]) (`start`, `stop`)"))
   return Tuple{Int,Int}[]
 end
 
@@ -229,7 +238,7 @@ end
 # range[2]), and the end of the part if range[1] <= s <= range[2] (all with range = nothing)
 _range_locations(bl, part, range, ls) = _range_locations(bl, part, range, ls...)
 function _range_locations(bl, (i1, i2), range, s, L, n, _...)
-  isnothing(range) || range[1] <= range[2] || error("Invalid s range $range")
+  isnothing(range) || range[1] <= range[2] || error(lazy"Invalid s range $range")
   inrange(x, upper) = isnothing(range) || (range[1] <= scalar(x) && upper(scalar(x), range[2]))
   locs = Tuple{Int,Int}[]
   for i in i1:i2-1, k in 0:n[i]-1
