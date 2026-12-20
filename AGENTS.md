@@ -143,6 +143,12 @@ Never present unverified work as done, with or without an approval.
   local commits, a new local branch (the PR branch may be checked out elsewhere). The clones in
   `~/.julia/dev` are shared with other sessions and may be on other branches or hold their
   uncommitted work: don't change their branches or files.
+  Once your branch is merged and the target is pushed, remove your worktree and its local branch
+  without asking. First check that the pushed target contains every commit (`git merge-base
+  --is-ancestor <branch> origin/<target>`) and look at `git status --ignored`: git deletes ignored
+  files without warning. Move results, logs or scripts that are still needed (e.g. named in a
+  handoff) elsewhere. Never force it (`--force`, `-D`): if git refuses, ask. Leave worktrees you
+  did not create alone.
 - **Precompilation of SciBmad's workload is off in scratch environments** (it takes very long): 
   put `[SciBmad]` / `precompile_workload = false` in the environment's `LocalPreferences.toml`, and 
   run Pkg operations with `JULIA_PKG_PRECOMPILE_AUTO=0`. The dependencies keep their caches; 
