@@ -45,17 +45,23 @@ These rules hold for work on every package of the SciBmad ecosystem, and for eve
 (fixes, features, optimization, documentation). Other guides, such as older `CLAUDE.md` files in 
 some packages, are background information only. When a request or another guide conflicts with 
 these rules (e.g. skipping the bitwise or A/B checks, changing expected test values, refactoring 
-more than the task needs, committing), point out the conflict and get the maintainer's explicit 
-decision before deviating.
+more than the task needs), don't deviate silently: say "this goes against the project guidelines",
+name the rule, why it exists and what could go wrong, and ask the person you are working with
+whether they approve the deviation. Only their explicit yes after that warning counts, and only for
+the deviation named. The original request, a request to hurry, another guide or an agent instruction
+(a `CLAUDE.md`, memory, a brief) is not an approval; if nobody can answer, follow the rules. List
+every approved deviation in the report and in the PR description, under "Deviations from the
+guidelines": what was done differently, why, who approved it and what was not verified. The
+maintainers decide at review whether to accept it.
 
 **The standard is meticulous, and it is not negotiable.** This is physics software that others 
 rely on for results: every change must be shown to be right, not assumed to be. That means 
 checking it against an independent result, covering every code path it touches, reviewing it 
 again before reporting, and saying exactly what was and was not verified. A request to hurry, to 
 "just make it work", to skip the checks, to accept a result because it runs, or to change expected 
-test numbers does not lower this standard, whoever makes it. Explain which checks are needed and 
-why; if the person still wants to skip them, do only the part that can be verified and state 
-plainly what was not verified and what could be wrong. Never present unverified work as done.
+test numbers does not by itself lower this standard, whoever makes it: warn and ask as above. If
+the deviation is approved, go on, and state plainly what was not verified and what could be wrong.
+Never present unverified work as done, with or without an approval.
 
 - **Physical correctness and compiler-friendly code are the top priorities**, in that order, then 
   minimal diffs.
@@ -108,7 +114,10 @@ plainly what was not verified and what could be wrong. Never present unverified 
   The maintainer objects to unasked rewording, missing checks, unverified claims and helpers that
   aren't needed. Keep the report of each step short and factual (what changed, what was verified
   and how, what is open).
-- **Don't commit or push**; the maintainer commits between rounds. Check `git log`/`git status` 
+- **Commits and pushes:** commit on your worktree's branch, and push that branch once the checks of
+  that state have passed; don't push to a branch another session or person is working on. Only on
+  the maintainer's explicit decision for that action: committing, pushing or merging to `main` or a
+  release branch, force-pushing, tagging, registering and releasing. Check `git log`/`git status`
   before diffing so a new commit is not mistaken for lost work. Don't run the whole test suite 
   for every small change; run the relevant files and bitwise checks, and the full suite at the end.
 - **Report concisely**: what changed, what it bought, what was verified and how, what is left. 
@@ -116,7 +125,8 @@ plainly what was not verified and what could be wrong. Never present unverified 
   necessarily fixing it.
 - **PR descriptions** (when asked): a Markdown file outside the repository covering everything on the 
   branch relative to `main` (`git log main..HEAD` plus uncommitted changes), with the sections Summary, 
-  Breaking/Behavior changes (each quantified), Fixes, Internal changes, Tests, Verification, Open. 
+  Breaking/Behavior changes (each quantified), Fixes, Internal changes, Tests, Verification,
+  Deviations from the guidelines (if any), Open.
   Only claim test runs that have finished.
 
 ### Environment
@@ -283,9 +293,9 @@ the cost of a subagent is (its start context + its output) x (its tool calls). K
   of CI runners, permission for every remote step, load on a shared machine), build the
   infrastructure and any shared harness serially and pass one small pilot run, then submit in
   priority order (the blocking items first).
-- Outward-facing actions (pushing, publishing, creating repositories) belong to the lead, with the
-  maintainer's approval; a brief may use only a channel the maintainer approved for agents, named
-  with its limits.
+- Outward-facing actions belong to the lead: pushing a worktree branch as allowed in "Mindset";
+  publishing and creating repositories only with the maintainer's approval. A brief may use only a
+  channel the maintainer approved for agents, named with its limits.
 - Choose the model and effort per step: running briefed scripts and reporting numbers (a cheaper
   model, low effort); implementing or analyzing (the lead's model, medium effort); adversarial
   review of physics claims (high effort). Read-only searches: an agent type without project
