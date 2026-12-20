@@ -24,7 +24,7 @@ All are local clones in `~/.julia/dev` (local branches may be ahead of GitHub):
 - `GTPSA` (+ `GTPSA_jll`), `TPSAInterface`: truncated power series.
 - `BatchSolve` (batched Newton), `FundamentalFrequencies` (NAFF), `AtomicAndPhysicalConstants`.
 - PySciBmad (Python package `pyscibmad`, `import scibmad as sb`), in `python/` of SciBmad: SciBmad
-  from Python, a thin generic layer on juliacall; see "PySciBmad" at the end of this file.
+  from Python, a thin generic layer on juliacall; see `agents/python.md`.
 
 The repository bmad-sim/SciBmad (SciBmad.jl until Dec 2026) holds the Julia package in `julia/`
 (registered with `subdir = "julia"`; paths of SciBmad's source in this file are relative to it),
@@ -104,10 +104,10 @@ plainly what was not verified and what could be wrong. Never present unverified 
 - **Bugs found along the way** are fixed with a test and a negative control when within reach of 
   the task (or reported, when they need a decision), never worked around or documented around, and 
   never left unmentioned.
-- **Working while the maintainer is away:** go step by step. Do one piece, review it as the 
-  maintainer would (anticipating their objections: unasked rewording, a missing check, an 
-  unverified claim, a helper that isn't needed), fix it, verify again, and only then move on. Keep 
-  the report of each step short and factual (what changed, what was verified and how, what is open).
+- **Working while the maintainer is away:** finish and verify one piece before starting the next.
+  The maintainer objects to unasked rewording, missing checks, unverified claims and helpers that
+  aren't needed. Keep the report of each step short and factual (what changed, what was verified
+  and how, what is open).
 - **Don't commit or push**; the maintainer commits between rounds. Check `git log`/`git status` 
   before diffing so a new commit is not mistaken for lost work. Don't run the whole test suite 
   for every small change; run the relevant files and bitwise checks, and the full suite at the end.
@@ -137,7 +137,7 @@ plainly what was not verified and what could be wrong. Never present unverified 
   put `[SciBmad]` / `precompile_workload = false` in the environment's `LocalPreferences.toml`, and 
   run Pkg operations with `JULIA_PKG_PRECOMPILE_AUTO=0`. The dependencies keep their caches; 
   SciBmad itself then precompiles in ~45 s.
-- SciBmad tests: `julia --project=<env> -e 'include(joinpath(ENV["HOME"], ".julia/dev/SciBmad/julia/test/runtests.jl"))'`. 
+- SciBmad tests: `julia --project=<env> -e 'include("<worktree>/julia/test/runtests.jl")'`.
   The precompile workload (`@compile_workload` block in `src/SciBmad.jl`) exercises many more paths 
   (tracking with spin, `twiss` orders 1–2, `chrom`, spin, parametric normal forms): run its body as 
   a script after changes, inside the module (`using SciBmad; Core.eval(SciBmad, quote … end)`: 
@@ -158,8 +158,9 @@ plainly what was not verified and what could be wrong. Never present unverified 
   `k1` is `Kn1`).
 - One SciBmad testset alone: copy the `@testset` block from `test/runtests.jl` into a script 
   starting with `using SciBmad, GTPSA, Test` and run it (the full file takes minutes). For a 
-  negative control, run the same script with the fix stashed (`git stash push -- <files>`, then 
-  `git stash pop`, and check that the files came back).
+  negative control, run the same script with the fix reverted: copy the changed files aside,
+  `git restore --source=<commit before the fix> -- <files>`, run, copy them back and check them with
+  `git diff`. Not `git stash`: all worktrees of a repository share one stash list.
 - In scripts, `2f0` is the Float32 literal 2.0, not `2*f0`.
 - Reference source: `git clone --depth 1` of the `bmad-sim` repositories. Bmad's Fortran source 
   (`bmad-sim/bmad-ecosystem`, e.g. `bmad/low_level/track_a_rfcavity.f90`) is the reference for Bmad 
@@ -168,8 +169,8 @@ plainly what was not verified and what could be wrong. Never present unverified 
 ### Verification
 
 - **Bitwise checks against the previous state:** a script that computes a fixed set of results 
-  and `serialize`s them to a file given as argument; run it before the change (`git stash`, copies 
-  of single files, or the maintainer's last commit) and after, compare with `isequal` per case, 
+  and `serialize`s them to a file given as argument; run it before the change (copies of single
+  files, or a worktree of the last commit before it) and after, compare with `isequal` per case,
   and rerun the "before" once to make sure the results are deterministic. Taylor series (`TPS`) 
   are compared coefficient by coefficient (`[t[i] for i in 0:GTPSA.numcoefs(t)-1]`). 
   Package-specific recipes: `BeamTracking/AGENTS.md` (tracking), "SciBmad: verification" below.
@@ -229,21 +230,22 @@ plainly what was not verified and what could be wrong. Never present unverified 
   `step_start > 0`; bitwise equal to `track!` per turn); `track`'s `elapsed_time` excludes 
   building them (about one turn of one particle).
 - `src/locations.jl`: the locations of a Beamline for `twiss`, `track`, their results and
-  `TwissExpr` (see "Locations" under "Matching" below).
+  `TwissExpr` (rules: `agents/matching.md`).
 - `src/twiss/`: `twiss.jl` (`twiss` and its phases), `twiss_operators.jl` (one function per 
   column, `_beta1(j, twi, cache, Val{as_tps})` etc.), `twiss_map.jl` (column name → function, units), 
   `twiss_df.jl` (`_twiss_df`, the row/column loop), `twiss_types.jl` (`Twiss`, `TwissSummary`, 
   `TwissInternal`, `TwissCache`).
-- `src/match/`: matching and optimization (see "Matching" below). `expressions.jl`
+- `src/match/`: matching and optimization (see `agents/matching.md`). `expressions.jl`
   (`LatticeExpr` nodes, `Knob`/`@knob`, `TwissExpr` and its locations, `ExprVector`, `lazy`,
   `deriv`), `engine.jl` (`value`, `value_and_jacobian`: plan, seed, one `twiss` per
   `TwissExpr`, extract, restore), `match.jl` (`Target`, `OptimizeProblem`, `optimize!`, `GN`,
-  `LM`, `OptimizeResult`).
+  `LM`, `OptimizeResult`), `da_source.jl` (`lz_dynamic_aperture`), `cmaes.jl` (`CMAES`,
+  `pareto_front`).
 - `src/dynamic_aperture.jl`, `src/trombone.jl` (`phase_trombone!`: a `MapParams` map from the 
   linear normal form), `src/adv.jl` (`AmplitudeDependentValue`), `src/utils.jl` (`grad`, `jac`, `val`), 
   `src/experimental/` (submodule `Experimental`).
-- `const BTBL = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)`: SciBmad uses 
-  `BTBL.resolve_reference!` to get the reference of a Beamline without tracking.
+- `const BTBL = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)`: SciBmad uses
+  `BTBL.prepare` to build the kernel chains once per call (see `src/track.jl` above).
 
 ### SciBmad: verification
 
