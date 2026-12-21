@@ -106,7 +106,7 @@ Never present unverified work as done, with or without an approval.
 - **Review your own work before reporting**, as the maintainer would: reread the whole diff; check 
   that new code follows the structure and conventions of the code around it (e.g. every twiss 
   operator is `_name(j, twi, cache, ::Val{as_tps})` and decides its cases itself), that comments 
-  are accurate, lines ≤ 100 characters, 2-space indentation; rerun the checks after every revision.
+  are accurate, 2-space indentation; rerun the checks after every revision.
 - **Bugs found along the way** are fixed with a test and a negative control when within reach of 
   the task (or reported, when they need a decision), never worked around or documented around, and 
   never left unmentioned.
@@ -123,7 +123,7 @@ Never present unverified work as done, with or without an approval.
 - **Report concisely**: what changed, what it bought, what was verified and how, what is left. 
   Flag anything surprising found along the way (bugs elsewhere, performance oddities) without 
   necessarily fixing it.
-- **PR descriptions** (when asked): a Markdown file outside the repository covering everything on the 
+- **PR descriptions** (when asked): written directly on the PR on GitHub, covering everything on the 
   branch relative to `main` (`git log main..HEAD` plus uncommitted changes), with the sections Summary, 
   Breaking/Behavior changes (each quantified), Fixes, Internal changes, Tests, Verification,
   Deviations from the guidelines (if any), Open.
