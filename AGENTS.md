@@ -3,7 +3,7 @@
 Guide for contributors and AI coding agents. Every package's `CLAUDE.md` imports this file, and 
 also the package's own `AGENTS.md` where there is one (e.g. `BeamTracking/AGENTS.md` for the 
 tracking kernels and the Beamlines extension). This file is the core: the rules for all
-packages, the environment, how to verify changes and SciBmad's source layout. The facts found
+packages, the environment and how to verify changes. The facts found
 so far are in topic files in `agents/` (index at the end): read the core in full, and the topic
 file of what you work on before changing code. Keep them up to date: when a session settles
 something (a convention, a pitfall, a measured result, an open question), add it to the topic
@@ -189,7 +189,7 @@ Never present unverified work as done, with or without an approval.
   files, or a worktree of the last commit before it) and after, compare with `isequal` per case,
   and rerun the "before" once to make sure the results are deterministic. Taylor series (`TPS`) 
   are compared coefficient by coefficient (`[t[i] for i in 0:GTPSA.numcoefs(t)-1]`). 
-  Package-specific recipes: `BeamTracking/AGENTS.md` (tracking), "SciBmad: verification" below.
+  Package-specific recipes: `BeamTracking/AGENTS.md` (tracking), `agents/scibmad.md` (`twiss`).
 - **Equivalence tests** are the strongest physics checks (e.g. an element with `n_slices = 2` 
   tracks and `twiss`es bitwise like two half elements). For a fix of a degenerate case, show that 
   the result is the limit of nearby non-degenerate cases (differences proportional to the 
@@ -233,57 +233,6 @@ Never present unverified work as done, with or without an approval.
   slowing the default paths, and report both.
 
 
-## SciBmad
-
-### Source layout
-
-- `src/SciBmad.jl`: module, re-exports, includes, the precompile workload.
-- `src/closed_orbit.jl`: `find_closed_orbit` (BatchSolve Newton over `track!`), `coast_check`;
-  its kernels run as loops on the CPU (why: `agents/status.md`, "Source details").
-- `src/track.jl`: `track`, `TrackConfig`, `TrackResult`, `track_spin`. `track` and 
-  `dynamic_aperture` build the kernel chains once per call (`BTBL.prepare`) and run all turns in 
-  one `track!(bunch, chains; n_turns, before_turn, <launch keywords>)` call (two when 
-  `step_start > 0`; bitwise equal to `track!` per turn); `track`'s `elapsed_time` excludes 
-  building them (about one turn of one particle).
-- `src/locations.jl`: the locations of a Beamline for `twiss`, `track`, their results and
-  `TwissExpr` (rules: `agents/matching.md`).
-- `src/twiss/`: `twiss.jl` (`twiss` and its phases), `twiss_operators.jl` (one function per 
-  column, `_beta1(j, twi, cache, Val{as_tps})` etc.), `twiss_map.jl` (column name → function, units), 
-  `twiss_df.jl` (`_twiss_df`, the row/column loop), `twiss_types.jl` (`Twiss`, `TwissSummary`, 
-  `TwissInternal`, `TwissCache`).
-- `src/match/`: matching and optimization (see `agents/matching.md`). `expressions.jl`
-  (`LatticeExpr` nodes, `Knob`/`@knob`, `TwissExpr` and its locations, `ExprVector`, `lazy`,
-  `deriv`), `engine.jl` (`value`, `value_and_jacobian`: plan, seed, one `twiss` per
-  `TwissExpr`, extract, restore), `match.jl` (`Target`, `OptimizeProblem`, `optimize!`, `GN`,
-  `LM`, `OptimizeResult`), `da_source.jl` (`lz_dynamic_aperture`), `cmaes.jl` (`CMAES`,
-  `pareto_front`).
-- `src/dynamic_aperture.jl`, `src/trombone.jl` (`phase_trombone!`: a `MapParams` map from the 
-  linear normal form), `src/adv.jl` (`AmplitudeDependentValue`), `src/utils.jl` (`grad`, `jac`, `val`), 
-  `src/experimental/` (submodule `Experimental`).
-- `const BTBL = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)`: SciBmad uses
-  `BTBL.prepare` to build the kernel chains once per call (see `src/track.jl` above).
-
-### SciBmad: verification
-
-- Bitwise `twiss` suite (recreate as a script): ESR default and `rf_on=false, chrom=2` with 
-  chromatic columns; an asymmetric FODO (two quads, sextupoles one tilted, a bend, a tiny skew 
-  multipole) with all linear and de Moivre columns, `as_taylor_series=true`, order 2 with driving 
-  terms, `chrom=3`, `base_cols=String[]`; the same with an RF cavity (6D: `phi3`, crab dispersion 
-  `zx…`, H3/B3/E3, order 2); spin (`n0x…`, `nx…`, `as`) on the docs FODO with and without RF, orders 1 
-  and 2; the three parametric normal-form cases of the precompile workload. Store each table column 
-  and summary value (TPS as coefficient vectors).
-- Column names that need specific settings: crab dispersion and `phi3`/H3 need synchrotron motion 
-  (RF on); `h<ijklmn>` needs `order` ≥ total order − 1. A small ring with RF needs a sensible 
-  synchrotron tune, and the `zero_phase` must match the ring's side of transition (a ring without 
-  bends is below transition).
-- Benchmarks: ESR `twiss(ring)` and `twiss(ring; rf_on=false, chrom=2, cols=["beta1", "dx", "dbeta1"])`, 
-  `find_closed_orbit(ring)`, with `ring = include("test/lattices/esr.jl")`. `benchmark/benchmarks.jl` 
-  (`SUITE`) has these plus FODO cases (order 2, spin, parametric); `.github/workflows/Benchmark.yml` 
-  runs it for a PR and its base branch on the same runner (results in the job summary;
-  AirspeedVelocity.jl, used before, cannot benchmark a package in a subdirectory). The script runs on both revisions, so it may only use API that exists in both 
-  (check it against the base branch's environment). Locally: `include("julia/benchmark/benchmarks.jl"); run(SUITE)`.
-
-
 ### Working with subagents (AI agents)
 
 Subagents load this core at their start and resend their whole context with every tool call, so
@@ -318,6 +267,7 @@ the cost of a subagent is (its start context + its output) x (its tool calls). K
 
 | File | Read when working on |
 |---|---|
+| `agents/scibmad.md` | any change to SciBmad's own source (`julia/`): source layout, the bitwise `twiss` suite, benchmarks |
 | `agents/twiss.md` | `twiss` (phases, orders, fixed point, `initial`, `r`/`m` columns, table), columns and their physics, NonlinearNormalForm |
 | `agents/matching.md` | `src/match/`: `optimize!`, lazy sources, GN/LM/CMAES, knobs, the engine, tolerances |
 | `agents/status.md` | tracking, `track`, closed orbit, dynamic aperture, contexts, trombones, precompile workload, measured performance and history, open items |
