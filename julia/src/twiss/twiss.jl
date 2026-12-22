@@ -73,19 +73,17 @@ tw = twiss(bl; cols=["beta1"])
 will compute only the horizontal-like beta function. We can also specify so-called 
 "resonance driving terms"/"detune coefficients" of the nonlinear effective Hamiltonian,
 ```julia
-tw = twiss(bl; cols=["beta1", "h3000"], order=2)
+tw = twiss(bl; cols=["beta1", "h3000"])
 ```
-where the total order of the `twiss` call has also been set appropriately to compute `h3000` 
-(without `order` and `chrom`, the orders that the columns need are chosen).
+The truncation orders of the Taylor series are chosen from the columns.
 
 An arbitrary order chromatic derivative of any scalar-valued column can be taken using the 
 syntax `d<column>_<order>`. If `order==1`, then the `_1` can be omitted. E.g., the linear and 
 2nd order dispersions, as well as ∂β₁/∂δ can be computed with
 ```julia
-tw = twiss(bl; cols=["dx", "dx_2","dbeta1"], chrom=2)
+tw = twiss(bl; cols=["dx", "dx_2","dbeta1"])
 ```
-where the `chrom` keyword argument, which specifies solely the truncation order of δ, has been 
-set appropriately. 
+The summary values are not columns: `chrom=1` gives the chromaticities, `tw.dq1` and `tw.dq2`.
 
 Chromatic derivatives need a beam without synchrotron motion: `rf_on=false` if there are RF
 cavities.
@@ -112,17 +110,20 @@ keyword arguments:
     transformed back to the reference curve coordinates. Default is `false`
 - `rf_on::Bool`: If `false`, then any `RFParams` in any `LatElement`s are ignored for the 
     entirety of the Twiss tracking and calculation. Default is `true`
-- `order::Integer`: TPSA truncation order for all phase space coordinates used in the Twiss 
-    calculation. If neither `order` nor `chrom` is given, both are chosen from `cols` (as 
-    [`TwissExpr`](@ref) does): 1 for the default columns, higher for chromatic derivatives 
-    (`chrom`) and resonance driving terms (`order`). Default is 1 if only `chrom` is given
-- `chrom::Integer`: TPSA truncation order for only δ, default is `order` if `order` is given
-- `tpsa`: The definition of the TPSA (a GTPSA `Descriptor`) to use for the Twiss 
-    calculation, required to provide to do parametric normal form and lattice function 
-    calculations. Default is 
-    `Descriptor(5, order; np=1, po=chrom, to=max(order, chrom), no=[order, order, order, order, 1, chrom])`
-    without synchrotron motion (δ is then a parameter of the TPSA, still its 6th differential, and
-    `z` is only needed to first order), else `Descriptor(6, order)`.
+- `order::Integer`: The order in the phase space coordinates of the Taylor series of the map. The
+    columns set the lowest one (e.g. 2 for "h3000"); a higher `order` gives the summary values as 
+    functions of the amplitudes: the tunes to first order in the actions (`tw.q1[J1=1]`) need 3, 
+    each further order 2 more. Default is 1
+- `chrom::Integer`: The number of derivatives in δ that every quantity is computed with, for beams
+    without synchrotron motion. With `chrom=1` these are the chromaticities (`tw.dq1`, `tw.q1[delta=1]`),
+    and the first derivative of the slip factor (`tw.etac[delta=1]`); the dispersion is a quantity 
+    of its own, computed by default. The columns set the lowest one (e.g. 1 for "dbeta1" and 
+    "dx_2"). Default is 0
+- `tpsa`: The definition of the TPSA (a GTPSA `Descriptor`) to use for the Twiss calculation, needed for
+    parametric normal forms and lattice functions. Default is, without synchrotron motion, 
+    `Descriptor(5, order; np=1, po=chrom+1, to=order+chrom, no=[order, order, order, order, 1, chrom+1])`
+    (δ is a parameter of the TPSA, its 6th differential, and `z` is only needed to first order), or 
+    lower orders if only columns are asked for; else `Descriptor(6, order)`.
 - `initial`: The lattice functions at the start of an "open" line (e.g. a transfer line), by name:
     `beta1`, `beta2` (required), `alpha1`, `alpha2`, the coupling `c11`, `c12`, `c21`, `c22`, the
     dispersion `dx`, `dpx`, `dy`, `dpy`, and the orbit `x`, `px`, `y`, `py`, `z`, `pz` (all 0 if
@@ -235,12 +236,12 @@ have derivatives in the amplitudes (the actions J₁, J₂, and J₃ with synchr
     row: ∂zᵢ/∂zⱼ, with z = (x, px, y, py, z, pz) at the row and zⱼ at the start, around the orbit
 - `m<ij>`  : Component [i,j] of the periodic matrix at the row (periodic tables only: from the row
     once through the beamline, or the part from `start` to `stop`, back to the row)
-- `w1a`    : Horizontal-like Montague function "a" component, requires `chrom > 1` and/or `order > 1`
-- `w2a`    : Vertical-like Montague function "a" component, requires `chrom > 1` and/or `order > 1`
-- `w1b`    : Horizontal-like Montague function "b" component, requires `chrom > 1` and/or `order > 1`
-- `w2b`    : Vertical-like Montague function "b" component, requires `chrom > 1` and/or `order > 1`
-- `w1`     : Horizontal-like Montague function, requires `chrom > 1` and/or `order > 1`
-- `w2`     : Vertical-like Montague function, requires `chrom > 1` and/or `order > 1`
+- `w1a`    : Horizontal-like Montague function "a" component, from ∂α/∂δ and ∂β/∂δ
+- `w2a`    : Vertical-like Montague function "a" component, from ∂α/∂δ and ∂β/∂δ
+- `w1b`    : Horizontal-like Montague function "b" component, from ∂α/∂δ and ∂β/∂δ
+- `w2b`    : Vertical-like Montague function "b" component, from ∂α/∂δ and ∂β/∂δ
+- `w1`     : Horizontal-like Montague function, from ∂α/∂δ and ∂β/∂δ
+- `w2`     : Vertical-like Montague function, from ∂α/∂δ and ∂β/∂δ
 - `H1`     : De Moivre-Ripken H¹ matrix (see E. Forest, _From Tracking Code to Analysis_)
 - `H2`     : De Moivre-Ripken H² matrix (see E. Forest, _From Tracking Code to Analysis_)
 - `H3`     : De Moivre-Ripken H³ matrix (see E. Forest, _From Tracking Code to Analysis_)
@@ -381,13 +382,12 @@ function twiss(
 
   # Without `order` and `chrom`, the truncation orders are those the columns need (as TwissExpr
   # chooses them); with synchrotron motion both are the same
+  orders = _twiss_auto_orders(cols)
   explicit_orders = !isnothing(order) || !isnothing(chrom)
   if explicit_orders
     order = something(order, 1)
-    chrom = something(chrom, order)
-    orders = (order, chrom, max(order, chrom))
-  else
-    orders = _twiss_auto_orders(cols)
+    chrom = something(chrom, 0)
+    orders = max.(orders, _explicit_orders(order, chrom))
   end
 
   if !isnothing(a_initial)
@@ -410,7 +410,7 @@ function twiss(
     @info "`tpsa` has been explicitly provided: ignoring `order`/`chrom` inputs"
   end
 
-  if !coast && explicit_orders && chrom != order
+  if !coast && explicit_orders && chrom != 0
     error("""
     You specified `chrom`, but this beamline has synchrotron motion. Please turn off RF 
     cavities to get delta-dependent lattice functions.

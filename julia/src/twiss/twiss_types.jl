@@ -58,7 +58,7 @@ function Base.getproperty(tw::Twiss, s::Symbol)
       n = isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])
       if !(q isa AmplitudeDependentValue) || !q.coast
         error(LazyString(
-          lazy"The chromaticity `$s` needs `chrom` (or `order`) of at least $(n+1) and a ",
+          lazy"The chromaticity `$s` needs `chrom` of at least $n and a ",
           "coasting beam (`rf_on=false` if there are RF cavities)"))
       end
       return q[delta=n]

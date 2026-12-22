@@ -31,7 +31,7 @@ pfodo.context.kqd = -0.36 + GTPSA.params(pdesc)[2]
 
 SUITE["twiss"] = BenchmarkGroup()
 SUITE["twiss"]["esr"] = @benchmarkable twiss($esr)
-SUITE["twiss"]["esr chrom=2"] = @benchmarkable twiss($esr; rf_on=false, chrom=2, cols=["beta1", "dx", "dbeta1"])
+SUITE["twiss"]["esr dbeta1"] = @benchmarkable twiss($esr; rf_on=false, cols=["beta1", "dx", "dbeta1"])
 SUITE["twiss"]["fodo order=2"] = @benchmarkable twiss($fodo; order=2, cols=["beta1", "h3000", "h2100", "h1011"])
 SUITE["twiss"]["fodo spin order=2"] = @benchmarkable twiss($fodo; spin=true, order=2, cols=["beta1", "nx", "ny", "nz"], as_taylor_series=true)
 SUITE["twiss"]["fodo parametric"] = @benchmarkable twiss($pfodo; GTPSA_descriptor=$pdesc)

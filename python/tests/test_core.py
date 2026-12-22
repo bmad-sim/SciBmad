@@ -154,7 +154,7 @@ def test_keyword_indexing(fodo):
     hint = "x(turn=n, particle=i)" if jl("isdefined(SciBmad, :_kwindex)") else \
            "x[turn=n, particle=i]"
     assert hint in repr(res.x)
-    tw = sb.twiss(bl, chrom=2)
+    tw = sb.twiss(bl, chrom=1)
     assert tw.q1(delta=1) == julia.seval("tw -> tw.q1[delta=1]")(tw)
 
 

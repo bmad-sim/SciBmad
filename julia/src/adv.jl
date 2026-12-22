@@ -55,8 +55,8 @@ getterm(a::AmplitudeDependentValue; delta::Integer=0, J1::Integer=0, J2::Integer
 function getterm(x::Real; delta::Integer=0, J1::Integer=0, J2::Integer=0, J3::Integer=0,
                  as_taylor_series::Bool=false)
   delta == J1 == J2 == J3 == 0 && return x
-  error("This value is a number, computed at the truncation order 1: its terms in δ and in the ",
-        "amplitudes need `chrom` (δ) or `order` (the amplitudes) of at least 2")
+  error("This value is a number, computed without derivatives in δ and in the amplitudes: they need ",
+        "`chrom` (δ) of at least 1 or `order` (the amplitudes) of at least 2")
 end
 function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylor_series}
   if a.coast && J3 != 0
@@ -129,10 +129,17 @@ function _has_orders(t, coast, v, d, s)
     TI.isvalidm(t, [k == i ? v : k == 6 ? max(s - v, 0) : 0 for k in 1:n])
   end
 end
-_orders_needed(coast, v, d, s) = !coast ? lazy"it needs `order` of at least $(max(v, s))" :
-  v <= 1 ? lazy"it needs `chrom` (or `order`) of at least $(max(d, s))" :
-  s <= v ? lazy"it needs `order` of at least $v" :
-           lazy"it needs `order` of at least $v and `chrom` (or `order`) of at least $s"
+function _orders_needed(coast, v, d, s)
+  coast || return lazy"it needs `order` of at least $(max(v, s))"
+  chrom = max(d - 1, s - max(v, 1)) # (_explicit_orders)
+  return v <= 1 ? lazy"it needs `chrom` of at least $chrom" :
+         chrom <= 0 ? lazy"it needs `order` of at least $v" :
+                      lazy"it needs `order` of at least $v and `chrom` of at least $chrom"
+end
+# The orders (v, d, s) (as _col_orders) of the keywords order and chrom: every quantity with chrom
+# derivatives in δ. The dispersion, the slip and r_i6 are derivatives in δ themselves (of the orbit and of
+# z): δ to one order more
+_explicit_orders(order, chrom) = (order, chrom + 1, order + chrom)
 
 subscript(i) = join(Char(0x2080 + d) for d in reverse!(digits(i)))
 

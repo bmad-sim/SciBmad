@@ -169,12 +169,12 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     tw = twiss(fodo, rf_on=false)
     tw = twiss(fodo, order=2)
     tw = twiss(fodo, order=2, rf_on=false)
-    tw = twiss(fodo, chrom=2, rf_on=false)
+    tw = twiss(fodo, chrom=1, rf_on=false)
     tw = twiss(fodo, spin=true)
     tw = twiss(fodo, rf_on=false, spin=true)
     tw = twiss(fodo, order=2, spin=true)
     tw = twiss(fodo, order=2, rf_on=false, spin=true)
-    tw = twiss(fodo, chrom=2, rf_on=false, spin=true)
+    tw = twiss(fodo, chrom=1, rf_on=false, spin=true)
 
     # Parametric normal form example
     @elements begin

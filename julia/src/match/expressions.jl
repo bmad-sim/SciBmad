@@ -168,7 +168,7 @@ only when they are needed (by [`value`](@ref), [`SciBmad.value_and_jacobian`](@r
 [`optimize!`](@ref)), and then only at the locations used. Returns a `SciBmad.TwissExpr`.
 `kwargs` are those of `twiss` (`rf_on`, `a_initial`, `spin`, `delta0`, ...) except `at`, `cols`,
 `base_cols`, `as_taylor_series` and `tpsa`, which are set from the expressions. The
-truncation orders are chosen from the quantities used; `order` can be given to use a higher one.
+truncation orders are chosen from the quantities used (`order` and `chrom` are ignored).
 
 `a_initial` may be the `a` of another lazy twiss, e.g. `lz_twiss(line; a_initial=tw.a[end])`,
 to continue the lattice functions of another beamline. `initial` may be a `Context`, whose variables
@@ -203,20 +203,21 @@ The same as for the columns of the result of `twiss` (see [`TwissColumn`](@ref))
 Vectors are elementwise: `tw.beta1["q*"]^2`, `tw.beta1["q*"] <= 30` (one target per element),
 with `sum`, `mean`, `maximum`, `minimum` and `norm`.
 """
-function lz_twiss(bl::Beamline; order::Integer=0, chrom::Integer=0, kwargs...)
+function lz_twiss(bl::Beamline; order=nothing, chrom=nothing, kwargs...)
+  isnothing(order) && isnothing(chrom) ||
+    @info "`lz_twiss` chooses the truncation orders from the quantities used: `order` and `chrom` are ignored" maxlog=1
   for k in (:at, :cols, :base_cols, :as_taylor_series, :tpsa)
     haskey(kwargs, k) && error(lazy"lz_twiss sets `$k` itself from the expressions used")
   end
-  return TwissExpr(bl, Dict{Symbol,Any}(kwargs), max(order, chrom))
+  return TwissExpr(bl, Dict{Symbol,Any}(kwargs))
 end
 
-lazy_twiss(bl::Beamline; order::Integer=0, chrom::Integer=0, kwargs...) = lz_twiss(bl; order, chrom, kwargs...)
+lazy_twiss(bl::Beamline; kwargs...) = lz_twiss(bl; kwargs...)
 
 # The result of lz_twiss
 struct TwissExpr
   bl::Beamline
   kwargs::Dict{Symbol,Any}
-  order::Int
 end
 
 const _TWISS_SUMMARY = (:q1, :q2, :q3, :etac, :alphac, :qspin, :damp1, :damp2, :damp3)
@@ -379,7 +380,7 @@ function _col_order(col)
   return last(_col_orders(col))
 end
 
-_source_order(tw::TwissExpr, leaves) = max(getfield(tw, :order), maximum(_leaf_order, leaves))
+_source_order(tw::TwissExpr, leaves) = maximum(_leaf_order, leaves)
 function _leaf_order(l::_TwissLeaf)
   if l.index == 0
     # (the degree of the map terms that give the term, as in _adv_get: the spin tune comes from the
