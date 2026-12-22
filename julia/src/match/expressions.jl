@@ -286,11 +286,13 @@ const _ADVANCES = Dict("phi1" => :phase, "phi2" => :phase, "phi3" => :phase, "da
 # alone (d<name>_n), else e.g. "phi1[delta=1, J1=2]" (as it is read)
 function _term_col(name, delta, J1, J2, J3)
   delta == J1 == J2 == J3 == 0 && return name
-  m = match(r"^d(.+?)(?:_([1-9]))?$", name) # (dphi1[J1=1] is phi1[delta=1, J1=1])
-  if !isnothing(m) && haskey(_ADVANCES, m.captures[1])
+  m = match(r"^d(.+?)(?:_([1-9]))?$", name) # (dphi1[J1=1] is phi1[delta=1, J1=1], dbeta1[delta=1] dbeta1_2)
+  if !isnothing(m) && !haskey(_TWISS_FCN_MAP, name) && haskey(_TWISS_FCN_MAP, m.captures[1])
     return _term_col(m.captures[1], delta + (isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])), J1, J2, J3)
   end
   J1 == J2 == J3 == 0 && return delta == 1 ? "d$name" : "d$(name)_$delta"
+  Symbol(name) in _TWISS_SUMMARY &&
+    error(lazy"`$name` is not a column but a summary value: read its derivatives from the result, e.g. tw.q1[J1=1]")
   haskey(_ADVANCES, name) || error(lazy"`$name` has no derivatives in the amplitudes J1, J2, J3: ",
                                    "those that have are ", join(sort(collect(keys(_ADVANCES))), ", "))
   return string(name, "[", join(("$k=$v" for (k, v) in (("delta", delta), ("J1", J1), ("J2", J2), ("J3", J3))
@@ -349,7 +351,7 @@ function _col_orders(col)
            !(ccol in _MATRIX_COLS) && !(ccol in _MAP_COLS)
       if ccol in ("x", "px", "y", "py", "n0x", "n0y", "n0z", "nx", "ny", "nz")
         return (1, n, n)
-      elseif occursin(r"^(?:[lm]0?[xyz]|phispin|zadv)$", ccol)
+      elseif occursin(r"^(?:[lm]0?[xyz]|phispin|zadv|z)$", ccol)
         return (1, n, max(n, 2)) # (numbers, not canonised for all δ, at the total order 1)
       elseif ccol in _W_COLS
         return (1, n + 1, n + 2)

@@ -221,7 +221,7 @@ this page):
 | `r11` … `r66` | The linear transfer matrix from the start of the table to the row |
 | `m11` … `m66` | The transfer matrix once through a periodic beamline, from the row back to it |
 | `zx`, `zpx`, `zy`, `zpy` | The crab dispersion (with synchrotron motion) |
-| `zadv` | The change of z from the start of the table, averaged over the phases of the oscillations (without synchrotron motion), see [Phase advances and slip with amplitudes](#twiss.advances) |
+| `zadv` | The change of z from the start of the table, of the orbit and, with amplitudes, of the oscillations (without synchrotron motion), see [Phase advances and slip with amplitudes](#twiss.advances) |
 | `phi1[J1=1]`, `slip[J1=1]`, ... | Derivatives of the phase advances, `slip` and `zadv` with respect to the amplitudes, see [Phase advances and slip with amplitudes](#twiss.advances) |
 | `n0x`, `n0y`, `n0z`, `nx`, `ny`, `nz` | The spin direction on the closed orbit, and the invariant spin field (with `spin=true`, see [Spin](#twiss.spin)) |
 | `lx` … `lz`, `mx` … `mz`, `l0x` … `l0z`, `m0x` … `m0z`, `phispin` | The directions orthogonal to the spin field, and the spin phase advance (with `spin=true`, see [Spin](#twiss.spin)) |
@@ -445,7 +445,7 @@ twsp = sb.twiss(fodo, spin=True)
 twsp.qspin
 ```
 
-The spin tune `qspin` is a Taylor series in δ here. With only horizontal bends, it is
+The spin tune `qspin` (from 0 to 1) is a Taylor series in δ here. With only horizontal bends, it is
 $a\gamma\,\theta/2\pi$ up to a whole number, where θ = π/10 is the total bending angle and
 aγ = 40.85 for 18 GeV electrons ($a$ is the anomalous magnetic moment). It changes with δ as aγ
 does.
@@ -467,7 +467,7 @@ rotation:
   there follow the motion of the spins. They do not repeat themselves.
 
 The spin phase advance `phispin` is the angle by which the second pair is rotated with respect to
-the first, from l towards m, in units of 2π and up to a whole number (from −1/2 to 1/2). At the end
+the first, from l towards m, in units of 2π and up to a whole number (from 0 to 1). At the end
 of the table it is the spin tune:
 
 ```{code-cell} julia

@@ -194,12 +194,13 @@ have derivatives in the amplitudes (the actions J₁, J₂, and J₃ with synchr
 - `dampdec1`: Horizontal-like damping decrement
 - `dampdec2`: Vertical-like damping decrement
 - `dampdec3`: Longitudinal-like damping decrement
-- `slip`   : Derivative of z/β₀ with δ from the start of the table (with `as_taylor_series=true` as
+- `slip`   : Derivative of z/β with δ (β the velocity of the particle) from the start of the table (with `as_taylor_series=true` as
     a function of δ and of the amplitudes): -c times the change of the
     arrival time per unit δ [m]
-- `zadv`   : Change of z from the start of the table without synchrotron motion, averaged over the
-    phases of the oscillations: of the orbit, and with `delta`, `J1`, `J2` (below) as a function of 
-    δ and of the amplitudes [m]
+- `zadv`   : Change of z from the start of the table without synchrotron motion [m]: of the orbit, and 
+    with `delta`, `J1`, `J2` (below) as a function of δ and of the amplitudes. As the phases, it is 
+    that of the canonical coordinates of the normal form; over whole turns the part with the amplitudes 
+    is the average of the change of z over the phases of the oscillations
 - `x`      : Orbit canonical x coordinate
 - `px`     : Orbit canonical px coordinate
 - `y`      : Orbit canonical y coordinate
@@ -222,7 +223,7 @@ have derivatives in the amplitudes (the actions J₁, J₂, and J₃ with synchr
     crosses 30° below the horizontal plane)
 - `l0x`, `l0y`, `l0z`, `m0x`, `m0y`, `m0z`: The spin directions on the closed orbit orthogonal to n0
     that are transported by the spin from l and m at the start of the table (not periodic)
-- `phispin`: Spin phase advance in units of [2π], modulo 1 (from -1/2 to 1/2): the angle by which l0 
+- `phispin`: Spin phase advance in units of [2π], modulo 1 (from 0 to 1, as `qspin`): the angle by which l0 
     and m0 are rotated with respect to l and m. At the end of a periodic table, the spin tune
 - `N`      : N matrix of the Sagan-Rubin coupling formalism
 - `Vi`     : V⁻¹ matrix of the Sagan-Rubin coupling formalism
@@ -358,12 +359,14 @@ function twiss(
   # it is added to the tracked coordinates and taken off the tracked maps again
   delta_orbit = coast ? Float64(v0_and_coast[1][6]) : 0.0
 
+  default_cols = nothing
   if isnothing(cols)
     if coast
       cols = TENG_EDWARDS_COAST
     else
       cols = TENG_EDWARDS
     end
+    default_cols = cols
   end
 
   cols = [_normalize_col(c) for c in cols]
@@ -372,7 +375,8 @@ function twiss(
     spinregex = r"^(?:d?(?:[lnm]0?[xyz]|phispin)(?:_[1-9])?|phispin\[.*|as)$"
     if !any(x->occursin(spinregex, x), cols)
       # Then add default cols:
-      cols = vcat(cols, ["n0x", "n0y", "n0z", "dnx", "dny", "dnz"])
+      default_cols = [something(default_cols, String[]); "n0x"; "n0y"; "n0z"; "dnx"; "dny"; "dnz"]
+      cols = [cols; default_cols[end-5:end]]
     end
   end
 
@@ -408,10 +412,15 @@ function twiss(
 
   if isnothing(tpsa)
     storedesc = GTPSA.desc_current
-    tpsa = isnothing(_knobs) ? _twiss_tpsa(orders, coast) : _knobs_tpsa!(_knobs, bl, orders, coast)
+    tpsa = isnothing(_knobs) ? _twiss_tpsa(orders, coast) : _knobs_tpsa!(_knobs, orders, coast)
     GTPSA.desc_current = storedesc # Don't reset the global
   elseif explicit_orders
     @info "`tpsa` has been explicitly provided: ignoring `order`/`chrom` inputs"
+  end
+
+  # Of the default columns those that the TPSA has with their dependence on the parameters
+  if coast && !isnothing(default_cols) && !_has_delta_params(tpsa)
+    filter!(c -> !(c in default_cols && _col_delta(c)), cols)
   end
 
   if !coast && explicit_orders && chrom != 0
@@ -563,6 +572,8 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
         a = a0 ∘ b
       end
     end
+    # z at the start is that of the orbit given there (the maps have its change in a turn)
+    coast && TI.seti!(a.v[5], v0_and_coast[1][5], 0)
     a_initial, r_and_tunes = a, (r, tunes)
   end
 
@@ -755,7 +766,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n) wh
   n0 = nothing
   if spin # (the numbers of the lattice, not to be changed meanwhile)
     track_n0() = _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref)
-    n0 = isnothing(knobs) ? track_n0() : lock(track_n0, knobs.lock)
+    n0 = isnothing(knobs) ? track_n0() : lock(track_n0, _KNOBS_LOCK)
   end
 
   tpsa1 = isnothing(knobs) ? Descriptor(6, 1) : _linear_tpsa(knobs)
@@ -789,7 +800,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n) wh
       return x
     end
     chunks = isnothing(knobs) ? [Int[]] : _fixed_chunks(knobs)
-    series = _map_threads(higher_orders, chunks)
+    series = isnothing(knobs) ? map(higher_orders, chunks) : _map_threads(higher_orders, knobs.cancel, chunks)
     terms = [Pair{Vector{Int},Float64}[] for _ in 1:nq]
     for (c, (index, x)) in enumerate(zip(chunks, series)), k in 1:nq
       TI.foreach_term(x[k]) do mono, v
@@ -804,13 +815,38 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n) wh
     end
   end
   isnothing(knobs) && (GTPSA.desc_current = storedesc)
-  return (; tr_steps, n0, orbit=[TI.scalar(m1.v[k]) for k in 1:5+!coast], terms)
+  return (; tr_steps, n0, orbit=[k == 5 && coast ? v0[5] : TI.scalar(m1.v[k]) for k in 1:5+!coast], terms)
 end
 
-# [f(x) for x in xs], in threads if there are several
-function _map_threads(f, xs)
-  Threads.nthreads() == 1 || length(xs) == 1 || get(task_local_storage(), :scibmad_serial, false) ?
-    map(f, xs) : fetch.([Threads.@spawn f(x) for x in xs])
+# [f(x) for x in xs], in threads if there are several. After an error the others are told to stop (cancel),
+# and it is thrown when all have ended: none of them sets knobs any more
+function _map_threads(f, cancel, xs)
+  if Threads.nthreads() == 1 || length(xs) == 1 || get(task_local_storage(), :scibmad_serial, false)
+    return map(f, xs)
+  end
+  tasks = map(xs) do x
+    Threads.@spawn try
+      f(x)
+    catch
+      cancel[] = true
+      rethrow()
+    end
+  end
+  interrupt = nothing
+  for t in tasks
+    while !istaskdone(t)
+      try
+        wait(t)
+      catch err
+        cancel[] = true
+        err isa TaskFailedException || (interrupt = err)
+      end
+    end
+  end
+  isnothing(interrupt) || throw(interrupt)
+  errors = [t.exception for t in tasks if istaskfailed(t)]
+  isempty(errors) || throw(errors[something(findfirst(e -> !(e isa _Cancelled), errors), 1)])
+  return fetch.(tasks)
 end
 _serial(f) = task_local_storage(f, :scibmad_serial, true) # (f() with _map_threads in one thread)
 
@@ -1083,10 +1119,7 @@ function _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref)
   up = 0.0
   angles = 0.0
   for (i, ele) in enumerate(bl.line)
-    # (from the dipole field: straight bends have no g_ref)
-    isnothing(ele.BMultipoleParams) && continue
-    tilt = isnothing(ele.BendParams) ? 0.0 : _number(ele.tilt_ref)
-    angle = abs(_number(ele.Kn0L)*cos(tilt) - _number(ele.Ks0L)*sin(tilt))
+    angle = _horizontal_angle(ele)
     up += angle*(n0y(i) + n0y(i+1))/2
     angles += angle
   end
@@ -1095,6 +1128,12 @@ function _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref)
     up = n0[(2, 3, 1)[k]]
   end
   return up < 0 ? -n0 : n0
+end
+# The angle by which the dipole field of ele bends horizontally (straight bends have no g_ref)
+function _horizontal_angle(ele)
+  isnothing(ele.BMultipoleParams) && return 0.0
+  tilt = _number(ele.tilt0) + (isnothing(ele.BendParams) ? 0.0 : _number(ele.tilt_ref))
+  return abs(_number(ele.Kn0L)*cos(tilt) + _number(ele.Ks0L)*sin(tilt))
 end
 _number(x::Number) = Float64(scalar(x))
 _number(x::BatchParam) = Float64(first(x.batch))
@@ -1126,6 +1165,7 @@ function _a_r_tunes(m::DAMap, n0=nothing)
     return a, r, SA[Q_x, Q_y, Q_s]
   else
     Q_spin = -atan(real(r.q.q2), real(r.q.q0))/pi # not two pi bc quaternion
+    Q_spin -= floor(TI.scalar(Q_spin)) # (from 0 to 1, as phispin: no jump at 1/2)
     return a, r, SA[Q_x, Q_y, Q_s, Q_spin]
   end
 end
@@ -1163,7 +1203,8 @@ function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phisp
                    spin_phase=spin_phase, compute_r=Val{false}())
   fac[j] = facj
   for (k, phi) in enumerate((phi1, phi2, phi3_or_slip))
-    phi[j] = j == 1 ? zero(phase[k]) : k == 3 && coast ? _z_advance(phase...) : copy(phase[k])
+    phi[j] = j == 1 ? zero(phase[k]) : k == 3 && coast ? _z_advance(phase..., coast) :
+             _resolved(phase[k], coast, :phase)
     if j != 1 && k <= 2 && !isnothing(turns)
       phi[j] += round(turns[k][j] - TI.scalar(phi[j]))
     elseif j != 1 && (k <= 2 || !coast)
@@ -1172,7 +1213,7 @@ function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phisp
   end
   if !isnothing(phispin) # (the spin may turn by more than half a turn between rows: modulo 1)
     nu = only(spin_phase)
-    phispin[j] = j != 1 ? nu - round(TI.scalar(nu)) : zero(nu)
+    phispin[j] = j != 1 ? _resolved(nu - floor(TI.scalar(nu)), coast, :spin) : zero(nu)
   end
   if damping
     damp1[j] = j != 1 ? copy(damp[1]) : zero(damp[1])
@@ -1187,8 +1228,8 @@ end
 # one order more in δ there (dφ/dδ of the phases φ); it is taken from the phases: the map is
 # symplectic, so that they and the change of z are derivatives of one function of J and δ,
 # ∂Δz/∂Jₖ = 2π ∂φₖ/∂δ. (In the variables of the phases, J₁ = z₁z₂ and J₂ = z₃z₄.)
-_z_advance(phi1, phi2, z) = z # (order 1: numbers)
-function _z_advance(phi1::T, phi2::T, z::T) where {T<:TI.AbstractTPS}
+_z_advance(phi1, phi2, z, coast) = z # (order 1: numbers)
+function _z_advance(phi1::T, phi2::T, z::T, coast) where {T<:TI.AbstractTPS}
   out = zero(z)
   TI.foreach_term(z) do mono, v
     all(==(0), view(mono, 1:4)) && TI.setm!(out, v, mono)
@@ -1205,7 +1246,7 @@ function _z_advance(phi1::T, phi2::T, z::T) where {T<:TI.AbstractTPS}
       end
     end
   end
-  return out
+  return _resolved(out, coast, :z)
 end
 
 # (in place: the TPS of an MVector can't be replaced)

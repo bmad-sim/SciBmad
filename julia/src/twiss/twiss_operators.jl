@@ -84,6 +84,7 @@ function _Hk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     ipk = cache.persistent_matrix[ipsym]
     NNF.setray!(tmp1.v, v_matrix=ipk)
     Hk = a1∘tmp1∘a1i
+    coast && TI.clear!(Hk.v[5]) # (not a matrix element, and not resolved)
     cache.map[sym] = Hk
     return as_tps ? Hk : NNF.jacobian(Hk, NNF.HVARS)
   end
@@ -160,6 +161,7 @@ function _Bk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     jpk = cache.persistent_matrix[jpsym]
     NNF.setray!(tmp1.v, v_matrix=jpk)
     Bk = a1∘tmp1∘a1i
+    coast && TI.clear!(Bk.v[5]) # (not a matrix element, and not resolved)
     cache.map[sym] = Bk
     return as_tps ? Bk : NNF.jacobian(Bk, NNF.HVARS)
   end
@@ -636,6 +638,12 @@ function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   end
 
   o = twi.a0[j].v[k]
+  if k == 5 && iscoasting(twi) && TI.is_tps(twi.phi3_or_slip[j]) isa TI.IsTPS
+    # (as a function of δ and the parameters: the canonised a has only the value)
+    o = TI.scalar(o) + _linear_coefficient(twi.phi3_or_slip[j], 0, 5)
+    cache.tps[sym] = o
+    return as_tps ? o : scalar(o)
+  end
   if k == 6 && iscoasting(twi) && twi.delta0 != 0 # (δ is a parameter of the maps, without its value)
     o = o + twi.delta0
   end
@@ -999,7 +1007,17 @@ function _frame(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
     cache.tps[:mz] = 1 - 2*(q1*q1 + q2*q2)
   end
 
-  return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+  as_tps || return scalar(cache.tps[sym])
+  # (l and m are canonised for all δ from the total order 2, see _col_orders)
+  return axis == 2 || !iscoasting(twi) ? cache.tps[sym] : _cut_unresolved(cache.tps[sym])
+end
+function _cut_unresolved(t)
+  out = zero(t)
+  TI.foreach_term(t) do mono, c
+    d = Int(mono[6])
+    (d == 0 || _has_orders(t, true, 1, d, max(d, 2), view(mono, 7:length(mono)))) && TI.setm!(out, c, mono)
+  end
+  return out
 end
 
 # On the closed orbit (a function of δ and the parameters)

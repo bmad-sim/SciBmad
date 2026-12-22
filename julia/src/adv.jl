@@ -130,14 +130,21 @@ function _has_orders(t, coast, v, d, s, params=zeros(Int, TI.ndiffs(t) - 6))
   coast || return all(i -> has(i, max(v, s), 0), 1:6)
   return has(0, 0, d) && all(i -> has(i, v, max(s - v, 0)), 1:4)
 end
+# Whether the TPSA (as in _has_power) has the products of δ and each other parameter
+function _has_delta_params(t)
+  n = TI.ndiffs(t)
+  return all(k -> !TI.isvalidm(t, [i == k for i in 1:n]) || TI.isvalidm(t, [i == k || i == 6 for i in 1:n]), 7:n)
+end
 # (the slip with synchrotron motion comes from the linear map, as a phase)
 _kind(quantity, coast) = quantity === :slip && !coast ? :phase : quantity
 
 # The terms of a function of δ, the amplitudes and the parameters that the truncation resolves
 function _resolved(t, coast, quantity)
+  TI.is_tps(t) isa TI.IsTPS || return t # (order 1: a number)
   out = zero(t)
   TI.foreach_term(t) do mono, c
     J1, J2, J3 = mono[1], mono[3], coast ? 0x00 : mono[5]
+    quantity === :slip && !coast && J1 + J2 + J3 > 0 && return
     (mono[2] == J1 && mono[4] == J2 && (coast ? mono[5] == 0 : mono[6] == J3)) || return
     delta = coast ? Int(mono[6]) : 0
     orders = _term_orders(_kind(quantity, coast), delta, Int(J1) + Int(J2) + Int(J3))

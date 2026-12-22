@@ -198,8 +198,7 @@ Dec 2026 (BeamTracking 0.10.6, its own vector math `VecMath` instead of SIMDMath
 Linux); on x86 with Julia 1.13, 4 `ibs_gauss` cases differ by ~5e-20 (open).
 
 Open items:
-- GTPSA aborts the Julia process (no exception) when two Descriptors are mixed or an invalid
-  monomial is indexed. A Float64 stored next to a TPS in a parameter group is converted with
+- GTPSA 2 throws `GTPSAError` when two Descriptors are mixed (GTPSA 1 ended the Julia process). A Float64 stored next to a TPS in a parameter group is converted with
   `GTPSA.desc_current`, so the Descriptor used for parameters must be the current one when they
   are set (creating another Descriptor in between changes it). Setting a number back into a
   parameter group that held a TPS keeps the TPS type: `scalarize!(ele)` (20 µs) is needed.
@@ -398,7 +397,10 @@ Open items:
   equal on the testset's ring (coasting and 6D, a setting without closed orbit), all entries
   equal to Float64. Needs BatchSolve 0.1.10 (PR #42, not released); no Metal test on
   CI. Speed against the CPU closed orbit not measured yet.
-- `twiss` without `order` and `chrom` takes the orders the columns need (`_twiss_auto_orders`,
+- (Until 0.9; since 0.10 the columns always set the lowest orders, `order` is the power of the phase
+  space variables, `chrom` the number of δ-derivatives, and an m-th amplitude derivative needs
+  `order` = 2m+1: `agents/twiss.md`, `_col_orders`, `_term_orders`.)
+  `twiss` without `order` and `chrom` takes the orders the columns need (`_twiss_auto_orders`,
   from `_col_order` as `TwissExpr`): driving terms raise `order`, the other columns `chrom`; with
   synchrotron motion both. Default columns: order 1 (bitwise unchanged). Summary values (e.g. the
   chromaticities) still need `chrom` given. A term of an amplitude-dependent value that the

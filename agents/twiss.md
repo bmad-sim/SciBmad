@@ -243,7 +243,11 @@ values kept alive for the save). With it off the kernels' native code is identic
   `_term_col`; kept in `Twiss` by `_twiss_advances`). The amplitude part of the change of z is not
   taken from `factorise` but from the phases (`_z_advance`): the map is symplectic, so that
   ∂Δz/∂J_k = 2π ∂φ_k/∂δ (φ in turns), which saves an order in δ. Checked by tracking on tori. At the
-  end of a periodic table they are the derivatives of `q1`, `qspin`, −`etac` c T₀.
+  end of a periodic table they are the derivatives of `q1`, `qspin`, −`etac` c T₀. At a row within the
+  ring `zadv[J1=1]` is, as the phases, that of the canonical coordinates of the normal form: the
+  average of z over the phases differs from it by the average of the periodic z row of `a` (its x² and px²
+  terms), row minus start. Terms that the truncation does not resolve are removed from the series
+  (`_resolved`): GTPSA has them, but with wrong values.
   The exact drifts alone give detuning: h2200 = 0.265 in the thin-quadrupole cell of `twiss.md`
   (a thin octupole adds K3L β²/16 = 0.146 for K3L = 1, as the formula below).
 - Damping decrements (`damp1`…, `dampdec1`…) are −ln|λ| of the one-turn matrix eigenvalues (to
@@ -255,7 +259,11 @@ values kept alive for the save). With it off the kernels' native code is identic
   small, as with snakes, up at the start, else along z, then x). `l`, `n`, `m` are the axes x, y, z
   rotated by the canonised spin part of `a`: periodic, l ⋅ (n × m) = 1. They jump where n0y crosses −1/2
   (canonisation), n and the spin tune do not. `l0`, `m0` start as l, m and are transported by the
-  spin: l0 = cos(2πν) l + sin(2πν) m, with ν = `phispin`, known modulo 1.
+  spin: l0 = cos(2πν) l + sin(2πν) m, with ν = `phispin`, known modulo 1 (from 0 to 1, as `qspin`: aγ
+  modulo 1 in a flat ring with positive bends; no jump at 1/2, where rings with snakes and the ESR are).
+  Without a spin rotation on the closed orbit (no bends) n0 is ŷ.
+- z of a coasting beam starts at the value given (`v0`, 0) with any columns and orders. (With a fixed point as a
+  function of δ, `a` kept z after one turn: until 0.9 with `chrom` ≥ 2.)
 - Amplitude detuning checked against NAFF of tracking (Nov 22 2026, FODO of `fma.md`, sextupoles
   Kn2 20/−30, 1024 turns; NAFF converged to 1e-11 with 4096): `q1[J1=0] + q1[J1=1] J +
   q1[J1=2] J²/2` agrees to 4e-12 at x = 1 mm, 4e-9 at 3 mm, 3e-7 at 6 mm, **with J the nonlinear

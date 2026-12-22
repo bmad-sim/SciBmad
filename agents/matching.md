@@ -204,16 +204,27 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   strengths and context variables); negative controls on the testset (no √c: 10 fail; c ≤ 0
   accepted: 4; g without tol: 2; objective without c: 1). The docs' comments `3e-15` and `8e-13`
   were stale on `main` already (4.5e-15, 4e-12 there too; updated).
-- Engine (`_evaluate_once`): collect the leaves per `TwissExpr` (dependencies such as
+- Engine (`_evaluate`, 0.10): collect the leaves per `TwissExpr` (dependencies such as
   `a_initial=tw.a[end]` first); the knobs that carry derivatives are those varied (order 1) plus
-  those of `deriv` (their own orders); one Descriptor for all `twiss` calls with **all six
-  variables at order v+n** (v: the largest order a quantity needs, `_col_order`/`_leaf_order`; n:
-  the total order in the knobs), which uses the single-tracking path of `twiss`; set `GTPSA.desc_current`, set each knob
-  to value + parameter, one `twiss(...; at, cols, tpsa)` per `TwissExpr`, then in
-  `finally` set the numbers back (with the Descriptor still current), `scalarize!` the elements
-  touched and restore `desc_current`. Each leaf is reduced to a Taylor series in the knobs alone
-  (`_to_p`: the part without phase space dependence, in a parameter-only Descriptor), and the
-  trees are evaluated with these (`_peval`); `deriv` is `GTPSA.deriv` there.
+  those of `deriv` (their own orders). Sources that take maps of others (`a_initial`, `initial`) or
+  are no `TwissExpr` share one Descriptor with **all six variables at order v+n** (v: the largest order a
+  quantity needs; n: the total order in the knobs), with the knobs set in the lattice; so do periodic ones
+  if a length depends on a knob (`_full_tpsa`). All others:
+  - `_split_leaves`: quantities with derivatives in δ and those without (h terms, tunes) in one or two
+    `twiss` calls; `_chunks`: the knobs together with δ a variable (`Descriptor(6, …)`), or one by one
+    with δ a parameter (`Descriptor(5, …)`: δ·k needs `ko` = d+1, which with several knobs would keep all
+    products of knobs), whichever `_pass_time` estimates faster (from the number of products of
+    coefficients). High orders in δ: one by one; h terms: together. Several threads: chunks too.
+  - `_TwissTask`: `twiss` with `_knobs` does all that reads the lattice as numbers and returns the
+    rest as a task. `_twiss_fixed` finds the fixed point as a function of δ and the knobs (linear maps, then
+    Taylor series in the parameters alone), and the table comes from one tracking around it.
+  - The lattice holds numbers except under `_KNOBS_LOCK` (`_with_knobs`: set, `BTBL.prepare`, reset); after
+    that a tracking does not read the elements. `_map_threads` waits for all tasks before an error goes on
+    and `cancel` stops the others: else they set knobs after the lattice was restored.
+  Each leaf is reduced to a Taylor series in the knobs alone (`_to_p`, `_store_leaves!`: the part without phase
+  space dependence, in a parameter-only Descriptor), and the trees are evaluated with these (`_peval`);
+  `deriv` is `GTPSA.deriv` there. Keywords of a periodic lazy twiss that depend on a knob, and a knob on
+  the reference energy, are errors.
 - Rows: a location is (beamline index, step); the end of an element is the beginning of the next
   (-1: the end of the beamline). The engine passes exactly the locations of its expressions to
   `twiss` (`at=_Locations(...)`, internal); the rows of the result are found with `Twiss.rows`.

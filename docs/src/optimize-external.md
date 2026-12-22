@@ -273,9 +273,12 @@ knobs are wrapped by `value` itself, so any value within their bounds is valid.
 
 The knobs are made parameters of the truncated power series that `twiss` computes with (see
 [Parametric Normal Form](parametric-nf.md)), with the truncation orders that the quantities and
-their derivatives need. One `twiss` calculation per lazy twiss then gives the values and all
-derivatives, and the lattice is restored afterwards. While this runs, the lattice holds these
-parameters, so {jl}`optimize!`, `value` and `value_and_jacobian`{py}`sb.optimize`, `sb.value` and
+their derivatives need. For each lazy twiss, the quantities and the knobs are divided into one or several
+`twiss` calculations, whichever is estimated to be faster, and the lattice is restored afterwards. If
+Julia has several threads, these calculations run in parallel ({jl}`julia --threads=8`{py}`sb.init(threads=8)`);
+with many knobs, also giving the garbage collector threads can help
+({jl}`julia --threads=8 --gcthreads=8`{py}the environment variable `JULIA_NUM_GC_THREADS=8`). While this
+runs, the lattice holds these parameters at times, so {jl}`optimize!`, `value` and `value_and_jacobian`{py}`sb.optimize`, `sb.value` and
 `sb.value_and_jacobian` must not be used from several threads
 at once on the same lattice.
 

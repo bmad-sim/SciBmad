@@ -186,11 +186,13 @@ end
   x = cfcn(j, twi, cache, Val{true}()) # as_tps=true !!!!!
   
   if as_tps
+    TI.is_tps(x) isa TI.IsTPS || error("This quantity has no derivative in δ here")
     for _ in 1:order
       x = TI.deriv(x, 6)            
     end
     return x
   else
+    TI.is_tps(x) isa TI.IsTPS || error("This quantity has no derivative in δ here")
     mono = zeros(UInt8, 6)
     mono[end] = order
     return factorial(order)*TI.getm(x, mono)
@@ -233,6 +235,8 @@ function _twiss_map_fcn(col, twi)
     return _advance_column(cfcn, quantity, coast, delta, J1, J2, J3)
   end
   if haskey(_TWISS_FCN_MAP, col)
+    col in _W_COLS && !iscoasting(twi) && error("$col is a derivative in δ: the beam must be coasting (no ",
+                                                "longitudinal oscillations), e.g. with `rf_on=false`")
     _check_orders(col, twi)
     return _TWISS_FCN_MAP[col]
   end
@@ -278,7 +282,9 @@ function _twiss_map_fcn(col, twi)
     _check_orders(col, twi)
     return (j, twi, cache, vas_tps) -> _chrom_derivative(cfcn, order, j, twi, cache, vas_tps)
   end
-  error(lazy"Unrecognized input col: $col")
+  Symbol(replace(col, r"^d|_[1-9]$|\[.*" => "")) in _TWISS_SUMMARY || Symbol(col) in _TWISS_SUMMARY ?
+    error(lazy"`$col` is not a column but from a summary value: read it from the result, e.g. tw.q1[J1=1]") :
+    error(lazy"Unrecognized input col: $col")
 end
 
 # An error if the TPSA does not resolve the column (_col_orders)
@@ -295,8 +301,7 @@ function _check_orders(col, twi)
   _has_orders(t, coast, v, d, s) ||
     error(lazy"The truncation orders are too low to compute $col: ", _orders_needed(coast, v, d, s))
   # The dependence of a derivative in δ on a parameter needs their products
-  if coast && _col_delta(col) && any(k -> TI.isvalidm(t, [i == k for i in 1:TI.ndiffs(t)]) &&
-                                     !TI.isvalidm(t, [i == k || i == 6 for i in 1:TI.ndiffs(t)]), 7:TI.ndiffs(t))
+  if coast && _col_delta(col) && !_has_delta_params(t)
     error("The dependence of $col on the parameters needs products of δ and a parameter, which the TPSA ",
           "does not have: with δ as a parameter it needs cross terms of parameters (`ko` of at least 2)")
   end
