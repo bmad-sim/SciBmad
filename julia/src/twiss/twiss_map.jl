@@ -291,6 +291,13 @@ function _check_orders(col, twi)
     error(coast ? lazy"$col: `J3` is not an amplitude of a beam without synchrotron motion, use `delta`" :
                   lazy"$col: `delta` is not a parameter of a beam with synchrotron motion, use `J3`")
   end
-  _has_orders(first(twi.a0[1].v), coast, v, d, s) ||
+  t = first(twi.a0[1].v)
+  _has_orders(t, coast, v, d, s) ||
     error(lazy"The truncation orders are too low to compute $col: ", _orders_needed(coast, v, d, s))
+  # The dependence of a derivative in δ on a parameter needs their products
+  if coast && _col_delta(col) && any(k -> TI.isvalidm(t, [i == k for i in 1:TI.ndiffs(t)]) &&
+                                     !TI.isvalidm(t, [i == k || i == 6 for i in 1:TI.ndiffs(t)]), 7:TI.ndiffs(t))
+    error("The dependence of $col on the parameters needs products of δ and a parameter, which the TPSA ",
+          "does not have: with δ as a parameter it needs cross terms of parameters (`ko` of at least 2)")
+  end
 end

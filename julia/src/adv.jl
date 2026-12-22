@@ -18,9 +18,10 @@ struct AmplitudeDependentValue
   # tunes, damping), :spin (spin phase), :z (change of z), :slip (its derivative in δ), and the
   # derivatives of a phase in δ, :dphase and :ddphase
   quantity::Symbol
+  # (without the terms that the truncation does not resolve, which are wrong)
+  AmplitudeDependentValue(taylor_series, coast, quantity=:phase) =
+    new(_resolved(taylor_series, coast, quantity), coast, quantity)
 end
-AmplitudeDependentValue(taylor_series, coast) =
-  AmplitudeDependentValue(taylor_series, coast, :phase)
 
 # The orders (v, d, s) (as _col_orders) of the terms of the map that give the term of a quantity with
 # the power delta of δ and J of all the amplitudes (J₃ is an amplitude with synchrotron motion). The
@@ -85,11 +86,11 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   if a.quantity === :slip && !a.coast && J1 + J2 + J3 > 0
     error("With synchrotron motion the slip is only known without amplitudes")
   end
-  orders = _term_orders(a.coast || a.quantity !== :slip ? a.quantity : :phase, delta, J1 + J2 + J3)
+  orders = _term_orders(_kind(a.quantity, a.coast), delta, J1 + J2 + J3)
   if !_has_orders(tps, a.coast, orders...)
     error(LazyString(
       lazy"The term (delta=$delta, J1=$J1, J2=$J2, J3=$J3) is not resolved by the truncation: ",
-      _orders_needed(a.coast, orders...)))
+      _orders_needed(a.coast, orders..., _order_of_vars(tps, a.coast ? 4 : 6))))
   end
 
   if !as_taylor_series
@@ -122,16 +123,31 @@ _has_power(t, i, n) = TI.isvalidm(t, [k == i ? n : 0 for k in 1:TI.ndiffs(t)])
 # Whether the TPSA (as in _has_power) resolves a quantity from terms of the map of order v in the
 # phase space variables (without δ if coast) and d in δ, of total order s: for a coasting beam each
 # variable but z (on which only z itself depends) to the power v, times δ^(s-v), and δ^d
-function _has_orders(t, coast, v, d, s)
-  coast || return all(i -> _has_power(t, i, max(v, s)), 1:6)
-  n = TI.ndiffs(t)
-  return _has_power(t, 6, d) && all(1:4) do i
-    TI.isvalidm(t, [k == i ? v : k == 6 ? max(s - v, 0) : 0 for k in 1:n])
-  end
+# (times the powers params of the parameters, the differentials 7, ...)
+function _has_orders(t, coast, v, d, s, params=zeros(Int, TI.ndiffs(t) - 6))
+  has(i, p, q) = TI.isvalidm(t, [(k == i ? p : 0) + (coast && k == 6 ? q : k > 6 ? Int(params[k-6]) : 0)
+                                 for k in 1:TI.ndiffs(t)])
+  coast || return all(i -> has(i, max(v, s), 0), 1:6)
+  return has(0, 0, d) && all(i -> has(i, v, max(s - v, 0)), 1:4)
 end
-function _orders_needed(coast, v, d, s)
+# (the slip with synchrotron motion comes from the linear map, as a phase)
+_kind(quantity, coast) = quantity === :slip && !coast ? :phase : quantity
+
+# The terms of a function of δ, the amplitudes and the parameters that the truncation resolves
+function _resolved(t, coast, quantity)
+  out = zero(t)
+  TI.foreach_term(t) do mono, c
+    J1, J2, J3 = mono[1], mono[3], coast ? 0x00 : mono[5]
+    (mono[2] == J1 && mono[4] == J2 && (coast ? mono[5] == 0 : mono[6] == J3)) || return
+    delta = coast ? Int(mono[6]) : 0
+    orders = _term_orders(_kind(quantity, coast), delta, Int(J1) + Int(J2) + Int(J3))
+    _has_orders(t, coast, orders..., view(mono, 7:length(mono))) && TI.setm!(out, c, mono)
+  end
+  return out
+end
+function _orders_needed(coast, v, d, s, order=v) # (order: the present one)
   coast || return lazy"it needs `order` of at least $(max(v, s))"
-  chrom = max(d - 1, s - max(v, 1)) # (_explicit_orders)
+  chrom = max(d - 1, s - max(v, order, 1)) # (_explicit_orders)
   return v <= 1 ? lazy"it needs `chrom` of at least $chrom" :
          chrom <= 0 ? lazy"it needs `order` of at least $v" :
                       lazy"it needs `order` of at least $v and `chrom` of at least $chrom"

@@ -297,11 +297,11 @@ function _term_col(name, delta, J1, J2, J3)
                                  if v != 0), ", "), "]")
 end
 
-# (name, delta, J1, J2, J3) of such a column in the amplitudes, nothing for another column
+# (name, delta, J1, J2, J3) of a column written as "name[delta=..., J1=...]", nothing for another one
 function _parse_term(col)
   endswith(col, "]") || return nothing
   m = match(r"^(\w+)\[([^\]]*)\]$", col)
-  (isnothing(m) || !haskey(_ADVANCES, m.captures[1])) && return nothing
+  isnothing(m) && return nothing
   orders = Dict("delta" => 0, "J1" => 0, "J2" => 0, "J3" => 0)
   for part in split(m.captures[2], ',')
     t = match(r"^\s*(delta|J1|J2|J3)\s*=\s*([0-9]+)\s*$", part)
@@ -311,19 +311,8 @@ function _parse_term(col)
   return (String(m.captures[1]), orders["delta"], orders["J1"], orders["J2"], orders["J3"])
 end
 
-# The names of the columns as the user gives them ("phi1[J1=1,delta=1]", "beta1[delta=1]") in the form
-# above
-function _normalize_col(col)
-  m = match(r"^(\w+)\[([^\]]*)\]$", col)
-  isnothing(m) && return String(col)
-  orders = Dict("delta" => 0, "J1" => 0, "J2" => 0, "J3" => 0)
-  for part in split(m.captures[2], ',')
-    t = match(r"^\s*(delta|J1|J2|J3)\s*=\s*([0-9]+)\s*$", part)
-    isnothing(t) && error(lazy"Column `$col`: expected e.g. `$(m.captures[1])[delta=1, J1=1]`")
-    orders[t.captures[1]] = parse(Int, t.captures[2])
-  end
-  return _term_col(String(m.captures[1]), orders["delta"], orders["J1"], orders["J2"], orders["J3"])
-end
+# A column as the user writes it ("phi1[J1=1,delta=1]", "beta1[delta=1]") in the form above
+_normalize_col(col) = (term = _parse_term(col); isnothing(term) ? String(col) : _term_col(term...))
 
 # The truncation orders a column needs without parameters (as checked in _twiss_map_fcn): (v, d, s),
 # for terms of the map of order v in the phase space variables and d in δ, of total order s. The
@@ -386,11 +375,14 @@ _leaf_orders(l::_TwissLeaf) = l.index != 0 ? _col_orders(l.col) :
   max.(_term_orders(_summary_quantity(l), l.mono[1], sum(l.mono[2:4])), 1)
 _summary_quantity(l) = l.col == "qspin" ? :spin : l.col in ("etac", "alphac") ? :slip : :phase
 function _leaf_delta(l::_TwissLeaf)
-  l.index == 0 && return l.mono[1] > 0 || l.col in ("etac", "alphac")
-  (l.col in _W_COLS || l.col == "slip" || occursin(r"^[rm][1-6]6$", l.col)) && return true
-  term = _parse_term(l.col)
+  return l.index == 0 ? l.mono[1] > 0 || l.col in ("etac", "alphac") : _col_delta(l.col)
+end
+# Whether a column is a derivative in δ (of the map without synchrotron motion)
+function _col_delta(col)
+  (col in _W_COLS || col == "slip" || occursin(r"^[rm][1-6]6$", col)) && return true
+  term = _parse_term(col)
   isnothing(term) || return term[2] > 0 || term[1] in ("slip", "zadv")
-  return startswith(l.col, "d") && !startswith(l.col, "dampdec")
+  return startswith(col, "d") && !startswith(col, "dampdec")
 end
 
 _source_order(tw::TwissExpr, leaves) = maximum(_leaf_order, leaves)

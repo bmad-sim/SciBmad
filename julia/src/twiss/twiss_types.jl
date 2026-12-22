@@ -52,6 +52,8 @@ function Base.getproperty(tw::Twiss, s::Symbol)
       return summ.sdict[s]
     elseif hasproperty(df, s)
       return TwissColumn(getproperty(df, s), tw, String(s))
+    elseif haskey(_TWISS_FCN_MAP, String(s)) && _has_derivatives(tw, String(s))
+      return _TwissDerivatives(tw, String(s))
     elseif (m = match(r"^dq([12])(?:_([1-9]))?$", String(s))) !== nothing
       # The chromaticities dq1, dq2 and their derivatives dq1_n = ∂ⁿq1/∂δⁿ
       q = summ.sdict[m.captures[1] == "1" ? :q1 : :q2]
@@ -146,28 +148,54 @@ function Base.getindex(c::TwissColumn, args...; delta::Integer=0, J1::Integer=0,
                          "(collect(column) is the vector of all rows)")
   locs, one = _column_locations(getfield(tw, :bl), _part(tw), args...)
   rows = [_twiss_row(tw, l) for l in locs]
-  if delta == J1 == J2 == J3 == 0
-    vals = c.v[rows]
-  else
-    col = _term_col(c.name, delta, J1, J2, J3)
-    name, orders... = @something _parse_term(col) _delta_term(col)
-    adv = getfield(tw, :advances)
-    if hasproperty(getfield(tw, :df), col)
-      vals = getproperty(getfield(tw, :df), col)[rows]
-    elseif haskey(adv, name)
-      reduced = haskey(adv, "$name/J1") ? _term_reduced(name, orders...) : nothing
-      if !isnothing(reduced)
-        name, orders = "$name/J$(reduced[2])", reduced[3]
-      end
-      as_taylor_series = eltype(c.v) <: TI.AbstractTPS
-      vals = [getindex(adv[name][r]; delta=orders[1], J1=orders[2], J2=orders[3], J3=orders[4],
-                       as_taylor_series) for r in rows]
-    else
-      error("The Twiss table does not have $col: ask for it with `cols=[\"$col\"]`")
-    end
-  end
+  vals = delta == J1 == J2 == J3 == 0 ? c.v[rows] :
+         _column_derivative(tw, c.name, delta, J1, J2, J3, eltype(c.v) <: TI.AbstractTPS)(rows)
   return one ? only(vals) : vals
 end
+
+# A function of the rows: the derivative of the column name in δ and the amplitudes there
+function _column_derivative(tw, name, delta, J1, J2, J3, as_taylor_series=false)
+  col = _term_col(name, delta, J1, J2, J3)
+  hasproperty(getfield(tw, :df), col) && return rows -> getproperty(getfield(tw, :df), col)[rows]
+  name, orders... = @something _parse_term(col) _delta_term(col)
+  adv = getfield(tw, :advances)
+  haskey(adv, name) && !isempty(adv[name]) ||
+    error("The Twiss table does not have $col: ask for it with `cols=[\"$col\"]`")
+  a = first(adv[name])
+  t = a.taylor_series
+  _has_orders(t, a.coast, _col_orders(col)...) ||
+    error(lazy"The truncation orders are too low to compute $col: ",
+          _orders_needed(a.coast, _col_orders(col)..., _order_of_vars(t, a.coast ? 4 : 6)))
+  reduced = haskey(adv, "$name/J1") ? _term_reduced(name, orders...) : nothing
+  if !isnothing(reduced)
+    name, orders = "$name/J$(reduced[2])", reduced[3]
+  end
+  return rows -> [getindex(adv[name][r]; delta=orders[1], J1=orders[2], J2=orders[3], J3=orders[4],
+                           as_taylor_series) for r in rows]
+end
+
+# A column of which the table has only derivatives (e.g. with cols=["phi1[J1=1]"]), read as
+# tw.phi1[location, J1=1]
+struct _TwissDerivatives
+  tw::Twiss
+  name::String
+end
+_has_derivatives(tw, name) = haskey(getfield(tw, :advances), name) ||
+  any(c -> c != name && (startswith(c, name * "[") || occursin(Regex("^d\\Q$name\\E(?:_[1-9])?\$"), c)),
+      names(getfield(tw, :df)))
+Base.firstindex(c::_TwissDerivatives, d...) = _part(c.tw)[1]
+Base.lastindex(c::_TwissDerivatives, d...) = _part(c.tw)[2]
+function Base.getindex(c::_TwissDerivatives, args...; delta::Integer=0, J1::Integer=0, J2::Integer=0,
+                       J3::Integer=0)
+  isempty(args) && error("Index the column with a location, e.g. [qd, J1=1]")
+  delta == J1 == J2 == J3 == 0 &&
+    error("The Twiss table does not have $(c.name), only derivatives of it: ask for it with `cols=[\"$(c.name)\"]`")
+  locs, one = _column_locations(getfield(c.tw, :bl), _part(c.tw), args...)
+  vals = _column_derivative(c.tw, c.name, delta, J1, J2, J3)([_twiss_row(c.tw, l) for l in locs])
+  return one ? only(vals) : vals
+end
+Base.show(io::IO, c::_TwissDerivatives) = print(io, "Derivatives of the Twiss column ", c.name,
+                                                " (index with a location and e.g. J1=1)")
 
 # (name, delta, 0, 0, 0) of the column d<name>_n
 function _delta_term(col)

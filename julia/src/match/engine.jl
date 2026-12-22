@@ -175,6 +175,7 @@ mutable struct _Knobs
   mixed::Int
   n::Int
   bls::Vector{Beamline} # those a function knob may change
+  vectors::Vector{Tuple{Any,Symbol,Any}} # (object, property, vector of numbers) with knobs as entries
   lock::ReentrantLock
   threads::Int # the threads for the twiss calls of one TwissExpr (the others share the rest)
   # Those of a twiss call: whether derivatives in δ and a knob are needed, the chunks of the knobs (their
@@ -183,10 +184,10 @@ mutable struct _Knobs
   chunks::Vector{Vector{Int}}
   full::Any
 end
-_Knobs(knobs, x0, orders, mixed, n, bls, threads=Threads.nthreads()) =
-  _Knobs(knobs, x0, orders, mixed, n, bls, ReentrantLock(), threads, true, Vector{Int}[], nothing)
+_Knobs(knobs, x0, orders, mixed, n, bls, vectors=Tuple{Any,Symbol,Any}[], threads=Threads.nthreads()) =
+  _Knobs(knobs, x0, orders, mixed, n, bls, vectors, ReentrantLock(), threads, true, Vector{Int}[], nothing)
 _copy_knobs(k::_Knobs, delta) =
-  _Knobs(k.knobs, k.x0, k.orders, k.mixed, k.n, k.bls, k.lock, k.threads, delta, Vector{Int}[], nothing)
+  _Knobs(k.knobs, k.x0, k.orders, k.mixed, k.n, k.bls, k.vectors, k.lock, k.threads, delta, Vector{Int}[], nothing)
 
 # The knobs index of all, those of one chunk
 struct _KnobChunk
@@ -255,6 +256,9 @@ function _set_knobs!(k::_Knobs, tpsa, offset=6, index=eachindex(k.knobs))
     scalarize!(ele)
   end
   GTPSA.desc_current = tpsa
+  for (obj, prop, a) in k.vectors # (copies that hold Taylor series of this TPSA)
+    setproperty!(obj, prop, copyto!(similar(a, typeof(first(a) + TI.mono(tpsa, 1))), a))
+  end
   for i in eachindex(k.knobs)
     i in index || _setknob!(k.knobs[i], k.x0[i])
   end
@@ -673,7 +677,7 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
       # (a tracking has an overhead that does not depend on the number of knobs: they are only divided if
       # there are fewer TwissExprs than threads)
       n_sources = count(g -> g.src isa TwissExpr && _own_tpsa(g.src, g.leaves), c.groups)
-      knobs = n > 0 ? _Knobs(seeds, x0, orders, mixed, n, bls, max(1, Threads.nthreads() ÷ max(1, n_sources))) :
+      knobs = n > 0 ? _Knobs(seeds, x0, orders, mixed, n, bls, saved, max(1, Threads.nthreads() ÷ max(1, n_sources))) :
                       nothing
       sources = Any[]
       # (first those that share the TPSA D: the others set the knobs in their own)

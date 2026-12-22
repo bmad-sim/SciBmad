@@ -1950,6 +1950,25 @@ using Test
       @test_throws ErrorException twiss(bl; kw..., cols=[c])
     end
     @test_throws ErrorException twiss(bl; kw..., tpsa=Descriptor(6, 2), cols=["phi1[J1=1]"])
+      # Terms the truncation does not resolve are not in the series (δ J₁ of the slip needs δ² of the phases)
+    te = twiss(bl; rf_on=false, order=3, chrom=1).etac
+    now = twiss(bl; rf_on=false, tpsa=Descriptor(6, 5), cols=["phi1"]) # (bl was optimized above)
+    @test_throws ErrorException te[delta=1, J1=1]
+    @test te.taylor_series[[1, 1, 0, 0, 0, 1]] == 0
+    @test te[J1=1] ≈ now.etac[J1=1] rtol=1e-9
+      # A column of which the table has only derivatives
+    tj = twiss(bl; rf_on=false, cols=["phi1[J1=1]", "dbeta1"])
+    @test tj.phi1[3, J1=1] ≈ now.phi1[3, J1=1] rtol=1e-9
+    @test tj.beta1[3, delta=1] == tj.dbeta1[3]
+    @test_throws ErrorException tj.phi1[3]
+    @test_throws ErrorException tj.beta2[3, delta=1]
+      # With δ a parameter of the TPSA the dependence of the dispersion on another one needs cross terms:
+      # without them an error (it was 0)
+    k0 = ele.Kn1
+    dx(D) = (ele.Kn1 = k0 + prms(D)[2]; x = try twiss(bl; rf_on=false, tpsa=D, cols=["dx"]).df.dx[6] finally scalarize!(bl) end; x)
+    v, J = value_and_jacobian([lz_twiss(bl; rf_on=false).dx[6]], [@knob(ele.Kn1)])
+    @test dx(Descriptor(5, 1; np=2, po=2, ko=2, to=2))[[0, 0, 0, 0, 0, 0, 1]] ≈ J[1] rtol=1e-8
+    @test_throws ErrorException dx(Descriptor(5, 1; np=2, to=2))
   end
 
   @testset "Truncation orders and layouts of the derivatives in knobs" begin
@@ -1994,7 +2013,7 @@ using Test
       end
         # In every layout: the knobs in chunks (as in several threads), δ a variable or a parameter
       kn = SciBmad._Knobs(knobs(b), [k.obj isa LatElement ? getproperty(k.obj, k.prop) : 0.0 for k in knobs(b)],
-                          [1, 1, 1], 1, 1, Beamline[], 2)
+                          [1, 1, 1], 1, 1, Beamline[], Tuple{Any,Symbol,Any}[], 2)
       @test length(SciBmad._fixed_chunks(kn)) == 2
       @test all(k -> getproperty(k.obj, k.prop) isa Float64, knobs(b)) # (set back)
     end
