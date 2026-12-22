@@ -230,6 +230,10 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   - The lattice holds numbers except under `_KNOBS_LOCK` (`_with_knobs`: set, `BTBL.prepare`, reset); after
     that a tracking does not read the elements. `_map_threads` waits for all tasks before an error goes on
     and `cancel` stops the others: else they set knobs after the lattice was restored.
+    `_with_knobs` runs in one thread (`_serial`): a getter can contain an evaluation, whose tasks would wait for the
+    lock while it waits for them (a deadlock). Tasks that a getter spawns itself still would.
+  - `_check_controller`: a `Controller` whose functions use the present value of what they set (`ele.Kn1 + d`) is an
+    error as a knob: the lattice depends on how often it was set, so that the evaluation was at another point.
   Each leaf is reduced to a Taylor series in the knobs alone (`_to_p`, `_store_leaves!`: the part without phase
   space dependence, in a parameter-only Descriptor), and the trees are evaluated with these (`_peval`);
   `deriv` is `GTPSA.deriv` there. Keywords of a periodic lazy twiss that depend on a knob, and a knob on

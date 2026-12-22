@@ -141,7 +141,9 @@ function OptimizeProblem(; vary, targets=Target[], minimize=LatticeExpr[])
       error(lazy"Expected expressions (LatticeExpr) to minimize, got a $(typeof(e))")
   end
   isempty(ts) && isempty(objs) && error("Nothing to optimize: give `targets` and/or `minimize`")
-  return OptimizeProblem(_knobs(vary), ts, LatticeExpr[objs...],
+  knobs = _knobs(vary)
+  foreach(_check_controller, knobs)
+  return OptimizeProblem(knobs, ts, LatticeExpr[objs...],
                         Ref{Union{Nothing,Matrix{Float64}}}(nothing))
 end
 

@@ -38,6 +38,9 @@ each entry. `index` (or `@knob obj.property[index]`) is one entry alone.
 
 A `Knob` is also a [`LatticeExpr`](@ref), so it can be used in expressions and targets.
 
+A `Controller` must set its parameters to functions of its variables alone: one that changes their present
+values, e.g. `(ele; d) -> ele.Kn1 + d`, cannot be a knob.
+
 Making a property a knob sets it, as `obj.property = value` does: if it was set to a deferred
 expression, that dependence is replaced by the value.
 

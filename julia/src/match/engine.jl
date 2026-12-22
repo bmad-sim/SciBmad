@@ -275,12 +275,13 @@ function _reset_knobs!(k::_Knobs)
   end
   return
 end
-# f() with the knobs set as in _set_knobs!
+# f() with the knobs set as in _set_knobs!. In one thread: tasks of an evaluation in f (a getter can contain one)
+# would wait for the lock, and this one for them
 function _with_knobs(f, k::_Knobs, args...)
   lock(_KNOBS_LOCK) do
     try
       _set_knobs!(k, args...)
-      f()
+      _serial(f)
     finally
       _reset_knobs!(k)
     end
@@ -301,6 +302,44 @@ function _scalarize_knob!(obj::Controller)
     _scalarize_knob!(target)
   end
   return
+end
+
+# An error if setting the knob twice to the same value does not give the same lattice: a Controller whose
+# functions use the present value of what they set, e.g. (ele; d) -> ele.Kn1 + d. The knobs are set several times
+_check_controller(k::Knob) = k.obj isa Controller && lock(() -> _check_controller(k, k.obj), _KNOBS_LOCK)
+function _check_controller(k::Knob, c::Controller)
+  saved = _controlled!(Tuple{Any,Symbol,Any}[], c)
+  values() = [getproperty(obj, prop) for (obj, prop, _) in saved if obj isa LatElement]
+  x = _knob_value(k)
+  x += 1e-3*max(1, abs(x))
+  once, twice = try
+    _setknob!(k, x)
+    v = values()
+    _setknob!(k, x)
+    v, values()
+  finally
+    for (obj, prop, v) in saved
+      obj isa Controller ? setfield!(obj, prop, v) : setproperty!(obj, prop, v)
+    end
+  end
+  isequal(once, twice) || error(LazyString(
+    lazy"Knob $(k.name): its Controller changes the present values of the parameters it controls (e.g. ",
+    "`(ele; d) -> ele.Kn1 + d`), so that they depend on how often it was set. Use functions of its variables ",
+    "alone, or a `DefExpr` and a variable of the Beamline's context."))
+  return
+end
+# (object, property, value) of all that a Controller sets, also through others, and of the variables of these
+function _controlled!(saved, c::Controller)
+  any(s -> s[1] === c, saved) && return saved
+  push!(saved, (c, :vars, c.vars))
+  for (obj, prop) in keys(c.fcns)
+    if obj isa Controller
+      _controlled!(saved, obj)
+    else # (a property that is not stored, e.g. Kn1L if Kn1 is, has no raw value)
+      push!(saved, (obj, prop, try rawget(obj, prop) catch; getproperty(obj, prop) end))
+    end
+  end
+  return saved
 end
 
 # The part of the Taylor series t with the phase space monomial varmono, as a Taylor series in the
@@ -709,6 +748,7 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
   end
   V = n + maximum(_source_order(g.src, g.leaves) for g in c.groups; init=1)
   x0 = Float64[_knob_value(k) for k in seeds]
+  foreach(_check_controller, seeds)
   st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}())
   isnothing(known) || merge!(st.vals, known)
   desc_old = GTPSA.desc_current

@@ -2301,6 +2301,53 @@ using Test
     @test read(`$(Base.julia_cmd()) -t 3 --project=$(Base.active_project()) -e $code`, String) == "3 true"
   end
 
+  @testset "Controllers as knobs, evaluations in getters" begin
+    qf, qd, d = Quadrupole(Kn1=0.36, L=0.5), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)
+    bl = Beamline([qf, d, qd, d]; species_ref=Species("electron"), E_ref=5e9)
+    t = lz_twiss(bl; rf_on=false)
+    e = [t.q1, t.q2]
+    J0 = value_and_jacobian(e, [@knob(qf.Kn1), @knob(qd.Kn1)])[2]
+      # (also of another Controller, and next to a deferred expression)
+    c = Controller((qf, :Kn1) => (ele; x) -> 0.36 + x, (qd, :Kn1) => (ele; x) -> -0.35 - 2*x; vars=(; x=0.0))
+    c2 = Controller((c, :x) => (ctrl; y) -> 3*y; vars=(; y=0.0))
+    for (k, f) in ((@knob(c.x), 1), (@knob(c2.y), 3))
+      v, J = value_and_jacobian(e, [k])
+      @test v == value(e) && J ≈ f*J0*[1, -2]
+      @test (qf.Kn1, qd.Kn1, c.x, c2.y) === (0.36, -0.35, 0.0, 0.0)
+    end
+    goal = (c.x = 0.01; value(t.q1))
+    c.x = 0.0
+    @test optimize!(vary=@knob(c.x), targets=[t.q1 == goal]).converged && c.x ≈ 0.01 && qf.Kn1 ≈ 0.37
+      # Those that change the present values: an error, and nothing is changed (the ring was evaluated at other
+      # values, and left there)
+    qf.Kn1, qd.Kn1 = 0.36, -0.35
+    r = Controller((qf, :Kn1) => (ele; x) -> ele.Kn1 + x, (qd, :Kn1) => (ele; x) -> -0.35; vars=(; x=0.0))
+    r2 = Controller((r, :x) => (ctrl; y) -> y; vars=(; y=0.0))
+    r.x = 0.01
+    for k in (@knob(r.x), @knob(r2.y))
+      @test_throws "present values" value_and_jacobian(e, [k])
+      @test_throws "present values" value(deriv(t.q1, k))
+      @test_throws "present values" optimize!(vary=k, targets=[t.q1 == goal])
+      @test (qf.Kn1, qd.Kn1, r.x, r2.y) === (0.37, -0.35, 0.01, 0.0)
+    end
+
+      # An evaluation in a getter, with several threads (each waited for the other)
+    code = """
+      using SciBmad
+      mk(k) = Beamline([Quadrupole(Kn1=k, L=0.5), Drift(L=1.0), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)];
+                       species_ref=Species("electron"), E_ref=5e9)
+      a, b = mk(0.36), mk(0.35)
+      t, u, w = lz_twiss(a; rf_on=false), lz_twiss(b; rf_on=false), lz_twiss(b; rf_on=false, delta0=1e-3)
+      knobs(bl) = [Knob(bl.line[1], :Kn1), Knob(bl.line[3], :Kn1)]
+      inner() = SciBmad.value_and_jacobian([u.q1, w.q1], knobs(b))[1][1]
+      task = Threads.@spawn SciBmad.value_and_jacobian([t.q1, lazy(inner)], knobs(a))
+      r = timedwait(() -> istaskdone(task), 60.0)
+      print(Threads.nthreads(), " ", r, " ", r == :ok && fetch(task)[1] ≈ [value(t.q1), value(u.q1)])
+      exit(0) # (also if it waits)
+      """
+    @test read(`$(Base.julia_cmd()) -t 3 --project=$(Base.active_project()) -e $code`, String) == "3 ok true"
+  end
+
   @testset "Derivatives in knobs from one tracking without them" begin
       # Against trackings with the knobs (tested above). They are different calculations, equal up to rounding
       # errors: bitwise equal numbers show that the tracking without knobs was not used
