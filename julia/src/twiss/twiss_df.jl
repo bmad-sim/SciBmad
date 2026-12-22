@@ -9,7 +9,7 @@ function _twiss_df(colnames, twi, include_start, include_end, ::Val{as_taylor_se
   tps_cache = build_cache(typeof(first(twi.a0[1].v)))
   float_cache = build_cache(Float64)
   matrix_cache = build_cache(Matrix{Float64})
-  vf_cache = build_cache(complex(typeof(zero(VectorField, twi.a0[1]))))
+  vf_cache = build_cache(complex(typeof(zero(VectorField, _orbital(twi.a0[1])))))
 
   persistent_matrix_cache = build_cache(Matrix{Float64})
   persistent_map_cache = build_cache(typeof(twi.a0[1]))

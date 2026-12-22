@@ -805,6 +805,9 @@ function _velocity_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   end
 end
 
+# The slip: the derivative in δ of the change of z/β, a function of δ (and the amplitudes) as a
+# Taylor series. (_phi with k = 3 is the whole change of z: its part that depends on the amplitudes
+# but not on δ is not in the slip)
 function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   # convert z (bmad) to tau (mad)
   # Need to include parameter/delta dependence in Lorentz beta...
@@ -817,7 +820,13 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   beta = rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)
 
   if iscoasting(twi)
-    return phi3 / beta
+    # z0: the change of z of the orbit itself (which phi3 does not have)
+    z0 = scalar(twi.a0[j].v[5]) - scalar(twi.a0[1].v[5])
+    if TI.is_tps(phi3) isa TI.IsTPS
+      return TI.deriv((z0 + phi3) / beta, 6)
+    else # phi3 is the derivative of the change of z
+      return phi3 / beta - z0*tilde_m*tilde_m*beta/rel_p^3
+    end
   end 
 
   # Else use the approximation of Etienne
@@ -1088,6 +1097,9 @@ end
 @inline _w1b(j, twi, cache, ::Val{as_tps}) where {as_tps} = _wkb(j, twi, cache, Val{as_tps}(), 1)
 @inline _w2b(j, twi, cache, ::Val{as_tps}) where {as_tps} = _wkb(j, twi, cache, Val{as_tps}(), 2)
 
+# The orbital part of a map (h does not depend on the spin)
+_orbital(m) = isnothing(m.q) ? m : DAMap(v0=m.v0, v=m.v, nv=NNF.nvars(m), np=NNF.nparams(m), s=m.s)
+
 function _make_ri_lin!(twi, cache)
   nhv = nhvars(twi)
   nv = nvars(twi)
@@ -1109,6 +1121,7 @@ function _make_ri_lin!(twi, cache)
   r = real(c ∘ rc ∘ ci)
   cache.persistent_map[:r] = r
   r_lin = zero(r)
+  isnothing(r_lin.q) || NNF.setquat!(r_lin.q, q=I) # (0 has no inverse)
   tmp = zero(r.v[1])
 
    # Gets the linear part but retains nonlinear parameter dependence
@@ -1155,8 +1168,8 @@ function _make_h!(j, twi, cache)
   end
 
   # Take log of (in curly Dragt notation): inv(A2) R A2 inv(R_linear)
-  a2 = twi.fac[j].a2
-  a1 = twi.fac[j].a1
+  a2 = _orbital(twi.fac[j].a2)
+  a1 = _orbital(twi.fac[j].a1)
 
   # R_linear needs to have nonlinear parameter dependence, so do that with r
   if !haskey(cache.persistent_map, :ri_lin)
@@ -1168,19 +1181,19 @@ function _make_h!(j, twi, cache)
   if !haskey(cache.persistent_cmap, :ci)
     cache.persistent_cmap[:ci] = ci_map(twi.fac[j].a)
   end
-  r = cache.persistent_map[:r]
-  ri_lin = cache.persistent_map[:ri_lin]
-  c = cache.persistent_cmap[:c]
-  ci = cache.persistent_cmap[:ci] 
+  r = _orbital(cache.persistent_map[:r])
+  ri_lin = _orbital(cache.persistent_map[:ri_lin])
+  c = _orbital(cache.persistent_cmap[:c])
+  ci = _orbital(cache.persistent_cmap[:ci])
   a2i = inv(a2)
   if !haskey(cache.map, :a1i)
-    cache.map[:a1i] = inv(a1)
+    cache.map[:a1i] = inv(twi.fac[j].a1)
   end
-  a1i = cache.map[:a1i]
+  a1i = _orbital(cache.map[:a1i])
   if !haskey(cache.persistent_map, :tmp1)
     cache.persistent_map[:tmp1] = zero(twi.fac[j].a)
   end
-  a1_lin = cache.persistent_map[:tmp1]
+  a1_lin = _orbital(cache.persistent_map[:tmp1])
   NNF.clear!(a1_lin)
   NNF.setray!(a1_lin.v, v_matrix=I) 
   NNF.setray!(a1_lin.v, v_matrix=NNF.jacobian(a1, NNF.HVARS))

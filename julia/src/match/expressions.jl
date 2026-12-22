@@ -270,18 +270,22 @@ Base.show(io::IO, c::_TwissExprColumn) = print(io, "TwissExpr column ", c.col,
                                           " (index it with a location, e.g. [ele] or [end])")
 
 const _MATRIX_COLS = ("N", "Vi", "H1", "H2", "H3", "B1", "B2", "B3", "E1", "E2", "E3")
+const _W_COLS = ("w1", "w2", "w1a", "w1b", "w2a", "w2b")
 const _MAP_COLS = ("a", "a0", "a1", "a2", "as")
 
-# Phase space order a column needs without parameters (as checked in _twiss_map_fcn)
-function _col_order(col)
+# The truncation orders a column needs without parameters (as checked in _twiss_map_fcn): (v, d, s),
+# for terms of the map of order v in the phase space variables and d in δ, of total order s. The
+# functions of the linear part of the map (β, α, phases, coupling, r_ik) need one variable, their
+# n-th derivative in δ also δ^n; the orbit, n0 and the change of z (slip, r_i6) are terms in δ alone
+function _col_orders(col)
   if haskey(_TWISS_FCN_MAP, col)
     col in ("index", "name", "kind") && error(lazy"`$col` is not a number")
-    col in _MATRIX_COLS && error(lazy"Matrix column `$col` is not supported in expressions yet")
-    return col in ("w1", "w2", "w1a", "w1b", "w2a", "w2b") ? 2 : 1
+    return col in _W_COLS ? (1, 1, 2) : (1, 1, 1)
   end
   m = match(r"^h([0-9]{4,6})$", col)
   if !isnothing(m)
-    return max(1, sum(parse(Int, c) for c in m.captures[1]) - 1)
+    v = max(1, sum(parse(Int, c) for c in m.captures[1]) - 1)
+    return (v, 1, v)
   end
   m = match(r"^d(.+?)(?:_([1-9]))?$", col)
   if !isnothing(m)
@@ -289,19 +293,28 @@ function _col_order(col)
     n = isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])
     mh = match(r"^h([0-9]{4,6})$", ccol)
     if !isnothing(mh)
-      return sum(parse(Int, c) for c in mh.captures[1]) - 1 + n
+      v = max(1, sum(parse(Int, c) for c in mh.captures[1]) - 1)
+      return (v, n, v + n)
     elseif haskey(_TWISS_FCN_MAP, ccol) && !(ccol in ("index", "name", "kind", "s")) &&
            !(ccol in _MATRIX_COLS) && !(ccol in _MAP_COLS)
       if ccol in ("x", "px", "y", "py", "n0x", "n0y", "n0z", "nx", "ny", "nz")
-        return n
-      elseif ccol in ("w1", "w2", "w1a", "w1b", "w2a", "w2b")
-        return n + 2
+        return (1, n, n)
+      elseif ccol in _W_COLS
+        return (1, n + 1, n + 2)
+      elseif ccol in ("dx", "dpx", "dy", "dpy", "slip") || occursin(r"^[rm][1-6]6$", ccol)
+        return (1, n + 1, n + 1) # (derivatives in δ themselves)
       else
-        return n + 1
+        return (1, n, n + 1)
       end
     end
   end
   error(lazy"A lazy twiss has no quantity `$col`. See the `twiss` docstring for the columns.")
+end
+
+# The total order a column needs, of the columns that expressions support
+function _col_order(col)
+  col in _MATRIX_COLS && error(lazy"Matrix column `$col` is not supported in expressions yet")
+  return last(_col_orders(col))
 end
 
 _source_order(tw::TwissExpr, leaves) = max(getfield(tw, :order), maximum(_leaf_order, leaves))

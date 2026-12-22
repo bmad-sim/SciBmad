@@ -1709,6 +1709,82 @@ using Test
            t6s.qspin[delta=1, J1=1]] rtol=1e-8
   end
 
+  @testset "Every column at its own truncation orders; slip with δ and amplitudes" begin
+      # Each column alone, with the orders twiss chooses for it (_col_orders), and the terms of the
+      # summary values at the lowest orders accepted, equal those of a complete order 5 (one lower
+      # is an error); a cell with coupling, dispersion in both planes, a kicked orbit and spin
+    @elements begin
+      qf = Quadrupole(Kn1=0.36, L=0.5)
+      sf = Sextupole(Kn2=1.2, L=0.2)
+      d = Drift(L=0.1)
+      b = SBend(L=1.2, angle=pi/24)
+      qd = Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02)
+      sd = Sextupole(Kn2=-1.2, L=0.2, tilt2=0.1)
+      k = Kicker(Kn0L=2e-5, L=0.1)
+    end
+    cell = Beamline([qf, sf, b, d, qd, sd, b, d, k]; species_ref=Species("electron"), E_ref=30e6)
+    kw = (; rf_on=false, spin=true, at=[1, 4, 7])
+    cols = ["beta1", "dbeta1", "dbeta2_2", "alpha1", "dphi1", "dphi2_2", "dc11", "x", "dx", "dpy", "dx_2",
+            "dx_3", "ddx", "slip", "dslip", "dslip_2", "r12", "dr11", "r16", "dr16", "dr56", "dm12", "m56",
+            "w1", "w2b", "dw1", "n0x", "dn0x", "dn0z_2", "h3000", "h2200", "dh2000", "dh2100"]
+    t5 = twiss(cell; kw..., order=5, cols)
+    for c in cols
+      @test twiss(cell; kw..., cols=[c]).df[!, c] ≈ t5.df[!, c] rtol=1e-9 atol=1e-12
+    end
+    for (q, term, ok, bad) in ((:q1, (delta=2,), (chrom=3,), (chrom=2,)),
+                               (:q2, (J1=1,), (order=3,), (order=2, chrom=3)),
+                               (:q1, (delta=1, J2=1), (order=3, chrom=4), (order=3,)),
+                               (:etac, (delta=1,), (chrom=2,), (order=1,)),
+                               (:etac, (J1=1,), (order=2, chrom=3), (order=2,)),
+                               (:alphac, (delta=1, J2=1), (order=2, chrom=4), (order=2, chrom=3)),
+                               (:qspin, (delta=2,), (chrom=2,), (order=1,)),
+                               (:qspin, (delta=1, J1=1), (order=2, chrom=3), (order=2,)))
+      @test getterm(getproperty(twiss(cell; kw..., ok...), q); term...) ≈
+            getterm(getproperty(t5, q); term...) rtol=1e-9
+      @test_throws ErrorException getterm(getproperty(twiss(cell; kw..., bad...), q); term...)
+    end
+      # h does not depend on the spin (with spin it divided by zero)
+    @test twiss(cell; rf_on=false, at=kw.at, cols=["h3000"]).df.h3000 ≈ t5.df.h3000 rtol=1e-9
+
+      # The slip as a Taylor series is the derivative in δ of the change of z, as the number (it was
+      # the whole change of z: dslip was the slip, and the slip of a TwissExpr 0)
+    ts = twiss(cell; rf_on=false, order=3, as_taylor_series=true, cols=["slip"], at=kw.at).df.slip
+    @test scalar.(ts) ≈ t5.df.slip rtol=1e-12
+    @test [t[[0, 0, 0, 0, 0, 1]] for t in ts] ≈ t5.df.dslip rtol=1e-9
+    @test value(lz_twiss(cell; rf_on=false).slip[4]) ≈ t5.df.slip[2] rtol=1e-12
+    slip(delta0) = twiss(cell; rf_on=false, delta0, cols=["slip"], at=kw.at).df.slip
+    @test (slip(1e-5) .- slip(-1e-5))./2e-5 ≈ t5.df.dslip rtol=1e-6
+
+      # Its amplitude dependence: the change of z in a turn Δz and the tunes q are derivatives of one
+      # function of J and δ (the map is symplectic), ∂Δz/∂J = -2π ∂q/∂δ, with the slip d(Δz/β)/dδ
+    mc2 = 0.51099895069e6
+    bg = sqrt((30e6/mc2)^2 - 1)
+    beta(x) = (1 + x)*bg/sqrt(1 + ((1 + x)*bg)^2)
+    dbi = bg^-2/(sqrt(1 + bg^-2)) # -d(1/β)/dδ
+    cT0 = sum(e -> e.L, cell.line)/beta(0)
+    for (q, J) in ((t5.q1, (J1=1,)), (t5.q2, (J2=1,)))
+      @test -getterm(t5.etac; J...)*cT0 ≈ 2pi*(q[delta=2]/beta(0) - q[delta=1]*dbi) rtol=1e-7
+    end
+      # and by tracking: the average change of z per turn on tori of given J and δ (a smooth window)
+    a = twiss(cell; rf_on=false, order=5, as_taylor_series=true, cols=["a"], at=[1]).df.a[1]
+    n = 1500
+    w = [exp(-1/(x*(1 - x))) for x in (1:n-1)./n]
+    function dtau(J1, delta) # the change of z/β
+      X = [sqrt(2*J1), 0, 0, 0, 0, delta]
+      v0 = zeros(1, 6)
+      for i in 1:4
+        SciBmad.TI.foreach_term((m, c) -> v0[1,i] += c*prod(X.^m), a.v[i])
+      end
+      v0[1,6] = delta
+      z = track(cell; v0, rf_on=false, n_turns=n, at=[1]).data.v[1, 5, 1, end-n+1:end]
+      return sum(w.*diff(z))/sum(w)/beta(delta)
+    end
+    J, h = 2e-8, 1e-3
+    d1(J1) = (8*(dtau(J1, h) - dtau(J1, -h)) - (dtau(J1, 2h) - dtau(J1, -2h)))/(12h)
+    @test -d1(0.0)/cT0 ≈ t5.etac[delta=0] rtol=1e-6
+    @test -(4*(d1(J) - d1(0.0)) - (d1(2J) - d1(0.0)))/(2J)/cT0 ≈ t5.etac[J1=1] rtol=1e-4
+  end
+
   @testset "Phases and tunes with few rows" begin
       # The phases of a row are known modulo 1 from its normal form; whole turns come from the
       # linear maps at every integration step when the rows are not all steps. A ring of 5 cells
