@@ -181,7 +181,9 @@ can then be knobs, e.g. to match the Twiss parameters at the start of a line:
   `tw.q1[delta=2]` (∂²q1/∂δ²) or `tw.q1[J1=1]`; `tw.dq1` and `tw.dq2` are short for the
   chromaticities `tw.q1[delta=1]` and `tw.q2[delta=1]`, `tw.dq1_n` for `tw.q1[delta=n]`.
 - Columns: `tw.<column>[location]` for every scalar column of `twiss`, including chromatic
-  derivatives (`tw.dbeta1`, `tw.dx_2`) and `tw.h<ijkl>`.
+  derivatives (`tw.dbeta1`, `tw.dx_2`) and `tw.h<ijkl>`. The advances of the phases, of the spin
+  phase and of z also have derivatives in the amplitudes, e.g. `tw.phi1[location, J1=1]` or
+  `tw.slip[location, delta=1, J2=1]`.
 
 ## Locations
 The same as for the columns of the result of `twiss` (see [`TwissColumn`](@ref)):
@@ -273,11 +275,69 @@ const _MATRIX_COLS = ("N", "Vi", "H1", "H2", "H3", "B1", "B2", "B3", "E1", "E2",
 const _W_COLS = ("w1", "w2", "w1a", "w1b", "w2a", "w2b")
 const _MAP_COLS = ("a", "a0", "a1", "a2", "as")
 
+# The columns that are functions of the amplitudes (and of δ): the advances of the phases, of z and of the
+# spin phase, and their kind (see AmplitudeDependentValue)
+const _ADVANCES = Dict("phi1" => :phase, "phi2" => :phase, "phi3" => :phase, "dampdec1" => :phase,
+                       "dampdec2" => :phase, "dampdec3" => :phase, "phispin" => :spin,
+                       "slip" => :slip, "zadv" => :z)
+
+# The column of a derivative of a column in δ and in the amplitudes: the usual name for one in δ
+# alone (d<name>_n), else e.g. "phi1[delta=1, J1=2]" (as it is read)
+function _term_col(name, delta, J1, J2, J3)
+  delta == J1 == J2 == J3 == 0 && return name
+  m = match(r"^d(.+?)(?:_([1-9]))?$", name) # (dphi1[J1=1] is phi1[delta=1, J1=1])
+  if !isnothing(m) && haskey(_ADVANCES, m.captures[1])
+    return _term_col(m.captures[1], delta + (isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])), J1, J2, J3)
+  end
+  J1 == J2 == J3 == 0 && return delta == 1 ? "d$name" : "d$(name)_$delta"
+  haskey(_ADVANCES, name) || error(lazy"`$name` has no derivatives in the amplitudes J1, J2, J3: ",
+                                   "those that have are ", join(sort(collect(keys(_ADVANCES))), ", "))
+  return string(name, "[", join(("$k=$v" for (k, v) in (("delta", delta), ("J1", J1), ("J2", J2), ("J3", J3))
+                                 if v != 0), ", "), "]")
+end
+
+# (name, delta, J1, J2, J3) of such a column in the amplitudes, nothing for another column
+function _parse_term(col)
+  endswith(col, "]") || return nothing
+  m = match(r"^(\w+)\[([^\]]*)\]$", col)
+  (isnothing(m) || !haskey(_ADVANCES, m.captures[1])) && return nothing
+  orders = Dict("delta" => 0, "J1" => 0, "J2" => 0, "J3" => 0)
+  for part in split(m.captures[2], ',')
+    t = match(r"^\s*(delta|J1|J2|J3)\s*=\s*([0-9]+)\s*$", part)
+    isnothing(t) && error(lazy"Column `$col`: expected e.g. `$(m.captures[1])[delta=1, J1=1]`")
+    orders[t.captures[1]] = parse(Int, t.captures[2])
+  end
+  return (String(m.captures[1]), orders["delta"], orders["J1"], orders["J2"], orders["J3"])
+end
+
+# The names of the columns as the user gives them ("phi1[J1=1,delta=1]", "beta1[delta=1]") in the form
+# above
+function _normalize_col(col)
+  m = match(r"^(\w+)\[([^\]]*)\]$", col)
+  isnothing(m) && return String(col)
+  orders = Dict("delta" => 0, "J1" => 0, "J2" => 0, "J3" => 0)
+  for part in split(m.captures[2], ',')
+    t = match(r"^\s*(delta|J1|J2|J3)\s*=\s*([0-9]+)\s*$", part)
+    isnothing(t) && error(lazy"Column `$col`: expected e.g. `$(m.captures[1])[delta=1, J1=1]`")
+    orders[t.captures[1]] = parse(Int, t.captures[2])
+  end
+  return _term_col(String(m.captures[1]), orders["delta"], orders["J1"], orders["J2"], orders["J3"])
+end
+
 # The truncation orders a column needs without parameters (as checked in _twiss_map_fcn): (v, d, s),
 # for terms of the map of order v in the phase space variables and d in δ, of total order s. The
 # functions of the linear part of the map (β, α, phases, coupling, r_ik) need one variable, their
 # n-th derivative in δ also δ^n; the orbit, n0 and the change of z (slip, r_i6) are terms in δ alone
 function _col_orders(col)
+  term = _parse_term(col)
+  if !isnothing(term)
+    name, delta, J1, J2, J3 = term
+    reduced = J3 == 0 ? _term_reduced(term...) : nothing
+    v, d, s = isnothing(reduced) ? _term_orders(_ADVANCES[name], delta, J1 + J2 + J3) :
+                                   _term_orders(reduced[1], delta, J1 + J2 - 1)
+    # (total order 2 at least: at 1 they are numbers, and not canonised for all δ)
+    return (max(v, 1), max(d, 1), max(s, 2))
+  end
   if haskey(_TWISS_FCN_MAP, col)
     col in ("index", "name", "kind") && error(lazy"`$col` is not a number")
     return col in _W_COLS ? (1, 1, 2) : (1, 1, 1)
@@ -299,8 +359,8 @@ function _col_orders(col)
            !(ccol in _MATRIX_COLS) && !(ccol in _MAP_COLS)
       if ccol in ("x", "px", "y", "py", "n0x", "n0y", "n0z", "nx", "ny", "nz")
         return (1, n, n)
-      elseif occursin(r"^(?:[lm]0?[xyz]|phispin)$", ccol)
-        return (1, n, max(n, 2)) # (canonised for all δ from the total order 2)
+      elseif occursin(r"^(?:[lm]0?[xyz]|phispin|zadv)$", ccol)
+        return (1, n, max(n, 2)) # (numbers, not canonised for all δ, at the total order 1)
       elseif ccol in _W_COLS
         return (1, n + 1, n + 2)
       elseif ccol in ("dx", "dpx", "dy", "dpy", "slip") || occursin(r"^[rm][1-6]6$", ccol)
@@ -325,8 +385,8 @@ function _leaf_order(l::_TwissLeaf)
     # (the degree of the map terms that give the term, as in _adv_get: the spin tune comes from the
     # constant part of the spin map, one order less than the orbital tunes)
     delta, J1, J2, J3 = l.mono
-    degree0 = l.col == "qspin" ? 0 : 1
-    return l.mono == (0, 0, 0, 0) ? 1 : max(1, degree0 + delta + 2*(J1 + J2 + J3))
+    quantity = l.col == "qspin" ? :spin : l.col in ("etac", "alphac") ? :slip : :phase
+    return l.mono == (0, 0, 0, 0) ? 1 : max(1, last(_term_orders(quantity, delta, J1 + J2 + J3)))
   end
   return _col_order(l.col)
 end
@@ -369,10 +429,13 @@ Base.getindex(a::ExprVector, i::AbstractVector{<:Integer}) = ExprVector(a.v[i])
 Base.getindex(a::ExprVector, ::Colon) = a
 Base.IndexStyle(::Type{ExprVector}) = IndexLinear()
 
-function Base.getindex(c::_TwissExprColumn, args...)
+function Base.getindex(c::_TwissExprColumn, args...; delta::Integer=0, J1::Integer=0, J2::Integer=0,
+                       J3::Integer=0)
   isempty(args) && error("Index the column with a location, e.g. [qd], [5] or [end]")
   locs, one = _column_locations(getfield(c.tw, :bl), _part(c), args...)
-  leaves = LatticeExpr[_TwissLeaf(c.tw, c.col, l[1], l[2], (0, 0, 0, 0)) for l in locs]
+  col = _term_col(c.col, delta, J1, J2, J3)
+  _col_order(col) # (errors for an unknown one)
+  leaves = LatticeExpr[_TwissLeaf(c.tw, col, l[1], l[2], (0, 0, 0, 0)) for l in locs]
   return one ? only(leaves) : ExprVector(leaves)
 end
 

@@ -14,16 +14,30 @@ With `as_taylor_series=true` the result is a Taylor series in the GTPSA paramete
 struct AmplitudeDependentValue
   taylor_series::TPS64{GTPSA.Dynamic}
   coast::Bool
-  # Degree in the phase space variables of the map terms that give the value without amplitudes:
-  # 1 for the orbital tunes and the slip (from the linear part of the map), 0 for the spin tune
-  # (0 too for the slip of a coasting beam, from the part of z without the variables)
-  degree0::Int
-  # Derivatives in δ already taken: 1 for the slip factor and the momentum compaction of a coasting
-  # beam (of the change of z in a turn)
-  delta0::Int
+  # What it is, for the terms of the map that its terms come from (_term_orders): :phase (phases,
+  # tunes, damping), :spin (spin phase), :z (change of z), :slip (its derivative in δ), and the
+  # derivatives of a phase in δ, :dphase and :ddphase
+  quantity::Symbol
 end
-AmplitudeDependentValue(taylor_series, coast, degree0=1) =
-  AmplitudeDependentValue(taylor_series, coast, degree0, 0)
+AmplitudeDependentValue(taylor_series, coast) =
+  AmplitudeDependentValue(taylor_series, coast, :phase)
+
+# The orders (v, d, s) (as _col_orders) of the terms of the map that give the term of a quantity with
+# the power delta of δ and J of all the amplitudes (J₃ is an amplitude with synchrotron motion). The
+# phases come from the part linear in one variable, times (x² + px²)/2 per amplitude, those of the
+# spin from its map without that variable. The change of z has the amplitudes from the phases:
+# ∂Δz/∂J = 2π ∂φ/∂δ (_z_advance), here with room for the term itself, J of order 2 in the variables
+function _term_orders(quantity, delta, J)
+  if quantity in (:phase, :dphase, :ddphase)
+    v, d = 1 + 2*J, delta + (quantity === :dphase) + 2*(quantity === :ddphase)
+  elseif quantity === :spin
+    v, d = 2*J, delta
+  else
+    d = delta + (quantity === :slip)
+    return J == 0 ? (0, d, d) : (2*J, d + 1, 2*J + d)
+  end
+  return (v, d, v + d)
+end
 
 Base.getindex(a::AmplitudeDependentValue; delta::Integer=0, J1::Integer=0, J2::Integer=0,
               J3::Integer=0, as_taylor_series::Bool=false) =
@@ -67,15 +81,15 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   if !TI.isvalidm(tps, mono)
     error(lazy"Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): GTPSA truncation order(s) must be higher")
   end
-  # The term comes from terms of the map of order v = degree0 + 2(J1 + J2 + J3) in the phase space
-  # variables and d = delta (+ delta0) in δ. With lower truncation orders it would be zero or wrong,
-  # silently
-  v = a.degree0 + 2*(J1 + J2 + J3)
-  d = delta + a.delta0
-  if !_has_orders(tps, a.coast, v, d, v + d)
+  # With lower truncation orders the term would be zero or wrong, silently
+  if a.quantity === :slip && !a.coast && J1 + J2 + J3 > 0
+    error("With synchrotron motion the slip is only known without amplitudes")
+  end
+  orders = _term_orders(a.coast || a.quantity !== :slip ? a.quantity : :phase, delta, J1 + J2 + J3)
+  if !_has_orders(tps, a.coast, orders...)
     error(LazyString(
       lazy"The term (delta=$delta, J1=$J1, J2=$J2, J3=$J3) is not resolved by the truncation: ",
-      _orders_needed(a.coast, v, d, v + d)))
+      _orders_needed(a.coast, orders...)))
   end
 
   if !as_taylor_series

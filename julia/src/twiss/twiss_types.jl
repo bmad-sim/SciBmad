@@ -29,7 +29,12 @@ struct Twiss
   start::Int                  # the beamline index of its beginning (of `start`)
   stop::Union{Int,Nothing}    # the beamline index of `stop` (nothing: the end of the beamline)
   rows::Dict{Tuple{Int,Int},Int} # the row of each location (beamline index, step in the element)
+  # The advances (_ADVANCES) at every row as functions of δ and of the amplitudes, by their columns
+  # (empty at the truncation order 1)
+  advances::Dict{String,Vector{AmplitudeDependentValue}}
 end
+Twiss(summ, df, bl, start, stop, rows) =
+  Twiss(summ, df, bl, start, stop, rows, Dict{String,Vector{AmplitudeDependentValue}}())
 Twiss(summ, df) = Twiss(summ, df, nothing, 1, nothing, Dict{Tuple{Int,Int},Int}())
 
 function Base.getproperty(tw::Twiss, s::Symbol)
@@ -42,10 +47,11 @@ function Base.getproperty(tw::Twiss, s::Symbol)
   else
     summ = getfield(tw, :summ)
     df = getfield(tw, :df)
+    endswith(String(s), "]") && (s = Symbol(_normalize_col(String(s)))) # (e.g. phi1[J1=1])
     if haskey(summ.sdict, s)
       return summ.sdict[s]
     elseif hasproperty(df, s)
-      return TwissColumn(getproperty(df, s), tw)
+      return TwissColumn(getproperty(df, s), tw, String(s))
     elseif (m = match(r"^dq([12])(?:_([1-9]))?$", String(s))) !== nothing
       # The chromaticities dq1, dq2 and their derivatives dq1_n = ∂ⁿq1/∂δⁿ
       q = summ.sdict[m.captures[1] == "1" ? :q1 : :q2]
@@ -90,6 +96,12 @@ the columns of a [`TwissExpr`](@ref):
 - `tw.beta1[(2.0, 10.0)]`, `tw.beta1[:]`: at every integration step in an s-range (and the end
   of the beamline if the range contains it), or of the whole beamline (a vector)
 
+With the keywords `delta`, `J1`, `J2` (and `J3` with synchrotron motion) a derivative in δ and in the
+amplitudes (the actions), as for the tunes: `tw.phi1[qd, J1=1]` is ∂φ₁/∂J₁, `tw.beta1[qd, delta=1]`
+is `tw.dbeta1[qd]`. The phase advances, `slip`, `zadv`, `phispin` and the damping decrements have
+derivatives in the amplitudes, if the truncation orders are high enough. (In `cols`: the same
+text, `"phi1[J1=1]"`.)
+
 In the table of a part of the beamline (`start`, `stop`), a vector has the locations in the part
 only, an element must be placed once in the part, and a beamline index outside it is an error.
 The table must have rows at these locations (it has with the default `at`). The column also
@@ -100,6 +112,7 @@ first and last rows.
 struct TwissColumn{T,V<:AbstractVector{T}}
   v::V
   tw::Twiss
+  name::String
 end
 Base.length(c::TwissColumn) = length(c.v)
 Base.size(c::TwissColumn) = size(c.v)
@@ -126,13 +139,40 @@ end
 Base.firstindex(c::TwissColumn, d...) = _part(c.tw)[1]
 Base.lastindex(c::TwissColumn, d...) = _part(c.tw)[2]
 
-function Base.getindex(c::TwissColumn, args...)
+function Base.getindex(c::TwissColumn, args...; delta::Integer=0, J1::Integer=0, J2::Integer=0,
+                       J3::Integer=0)
   tw = c.tw
   isempty(args) && error("Index the column with a location, e.g. [qd], [5] or [end] " *
                          "(collect(column) is the vector of all rows)")
   locs, one = _column_locations(getfield(tw, :bl), _part(tw), args...)
-  vals = [c.v[_twiss_row(tw, l)] for l in locs]
+  rows = [_twiss_row(tw, l) for l in locs]
+  if delta == J1 == J2 == J3 == 0
+    vals = c.v[rows]
+  else
+    col = _term_col(c.name, delta, J1, J2, J3)
+    name, orders... = @something _parse_term(col) _delta_term(col)
+    adv = getfield(tw, :advances)
+    if hasproperty(getfield(tw, :df), col)
+      vals = getproperty(getfield(tw, :df), col)[rows]
+    elseif haskey(adv, name)
+      reduced = haskey(adv, "$name/J1") ? _term_reduced(name, orders...) : nothing
+      if !isnothing(reduced)
+        name, orders = "$name/J$(reduced[2])", reduced[3]
+      end
+      as_taylor_series = eltype(c.v) <: TI.AbstractTPS
+      vals = [getindex(adv[name][r]; delta=orders[1], J1=orders[2], J2=orders[3], J3=orders[4],
+                       as_taylor_series) for r in rows]
+    else
+      error("The Twiss table does not have $col: ask for it with `cols=[\"$col\"]`")
+    end
+  end
   return one ? only(vals) : vals
+end
+
+# (name, delta, 0, 0, 0) of the column d<name>_n
+function _delta_term(col)
+  m = match(r"^d(.+?)(?:_([1-9]))?$", col)
+  return (String(m.captures[1]), isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2]), 0, 0, 0)
 end
 
 # The row of the table at location (i, k): k integration steps after the beginning of the element

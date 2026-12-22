@@ -805,6 +805,37 @@ function _velocity_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   end
 end
 
+# The change of z of the orbit itself from the start
+_z_orbit(j, twi) = scalar(twi.a0[j].v[5]) - scalar(twi.a0[1].v[5])
+
+# The change of z from the start of a coasting beam (averaged over the phases of the oscillations): of
+# the orbit, and as a function of δ and of the amplitudes
+function _zadv(j, twi, cache, ::Val{as_tps}) where {as_tps}
+  iscoasting(twi) || error("The change of z, `zadv`, is defined without synchrotron motion only: ",
+                           "with it, `phi3` is the phase advance")
+  z = twi.phi3_or_slip[j]
+  # (a number is the derivative in δ)
+  return TI.is_tps(z) isa TI.IsTPS && as_tps ? _z_orbit(j, twi) + z : _z_orbit(j, twi)
+end
+
+# The derivative of the change of z (or for name = "slip" of the slip) in the amplitude Jₖ, as a
+# function of δ and of the amplitudes, from the phase φₖ (see _z_advance): with lower truncation orders
+# than the term of Jₖ itself. (_term_reduced: the rest of a derivative (name, delta, J1, J2, J3))
+function _dadvance(name, j, twi, cache, k)
+  t = 2*pi*TI.deriv(k == 1 ? twi.phi1[j] : twi.phi2[j], 6)
+  if name == "slip"
+    rel_p = 1 + twi.delta0 + twi.a0[j].v[6]
+    tilde_m = 1/twi.beta_gamma_ref[j]
+    t = TI.deriv(t*sqrt(rel_p*rel_p + tilde_m*tilde_m)/rel_p, 6)
+  end
+  return t
+end
+function _term_reduced(name, delta, J1, J2, J3)
+  name in ("slip", "zadv") && J1 + J2 > 0 || return nothing
+  quantity = name == "slip" ? :ddphase : :dphase
+  return J1 > 0 ? (quantity, 1, (delta, J1 - 1, J2, J3)) : (quantity, 2, (delta, J1, J2 - 1, J3))
+end
+
 # The slip: the derivative in δ of the change of z/β, a function of δ (and the amplitudes) as a
 # Taylor series. (_phi with k = 3 is the whole change of z: its part that depends on the amplitudes
 # but not on δ is not in the slip)
@@ -820,8 +851,7 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   beta = rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)
 
   if iscoasting(twi)
-    # z0: the change of z of the orbit itself (which phi3 does not have)
-    z0 = scalar(twi.a0[j].v[5]) - scalar(twi.a0[1].v[5])
+    z0 = _z_orbit(j, twi) # (which phi3 does not have)
     if TI.is_tps(phi3) isa TI.IsTPS
       return TI.deriv((z0 + phi3) / beta, 6)
     else # phi3 is the derivative of the change of z

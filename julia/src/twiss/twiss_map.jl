@@ -11,6 +11,7 @@ const _TWISS_FCN_MAP = Dict{String,Function}(
   "phi2"   => _phi2   ,
   "phi3"   => _phi3   ,
   "slip"   => _slip   ,
+  "zadv"   => _zadv   ,
   "x"      => _x      ,
   "px"     => _px     ,
   "y"      => _y      ,
@@ -107,6 +108,7 @@ const _TWISS_COLUNIT_MAP = Dict{String,String}(
   "phi2"   => "[2π]"  ,
   "phi3"   => "[2π]"  ,
   "slip"   => "[m]"   ,
+  "zadv"   => "[m]"   ,
   "x"      => "[m]"   ,
   "px"     => "[1]"   ,
   "y"      => "[m]"   ,
@@ -208,7 +210,28 @@ function _twiss_map(cols, twi)
   return fcn, unit
 end 
 
+# The column function of a derivative in δ and the amplitudes of an advance (a Taylor series, cfcn)
+_advance_column(cfcn, quantity, coast, delta, J1, J2, J3) =
+  function (j, twi, cache, ::Val{as_tps}) where {as_tps}
+    a = AmplitudeDependentValue(cfcn(j, twi, cache, Val{true}()), coast, quantity)
+    # (nparams: δ is one of a coasting beam)
+    return getindex(a; delta, J1, J2, J3, as_taylor_series=as_tps && nparams(twi) > coast)
+  end
+
 function _twiss_map_fcn(col, twi)
+  term = _parse_term(col)
+  if !isnothing(term)
+    _check_orders(col, twi)
+    name, delta, J1, J2, J3 = term
+    cfcn, quantity = _TWISS_FCN_MAP[name], _ADVANCES[name]
+    coast = iscoasting(twi)
+    reduced = coast ? _term_reduced(term...) : nothing
+    if !isnothing(reduced)
+      quantity, k, (delta, J1, J2, J3) = reduced
+      cfcn = (j, twi, cache, ::Val{true}) -> _dadvance(name, j, twi, cache, k)
+    end
+    return _advance_column(cfcn, quantity, coast, delta, J1, J2, J3)
+  end
   if haskey(_TWISS_FCN_MAP, col)
     _check_orders(col, twi)
     return _TWISS_FCN_MAP[col]
@@ -263,6 +286,11 @@ function _check_orders(col, twi)
   col in ("index", "name", "kind") && return
   v, d, s = _col_orders(col)
   coast = iscoasting(twi)
+  term = _parse_term(col)
+  if !isnothing(term) && (coast ? term[5] != 0 : term[2] != 0)
+    error(coast ? lazy"$col: `J3` is not an amplitude of a beam without synchrotron motion, use `delta`" :
+                  lazy"$col: `delta` is not a parameter of a beam with synchrotron motion, use `J3`")
+  end
   _has_orders(first(twi.a0[1].v), coast, v, d, s) ||
     error(lazy"The truncation orders are too low to compute $col: ", _orders_needed(coast, v, d, s))
 end

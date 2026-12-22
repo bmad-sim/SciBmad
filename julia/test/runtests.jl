@@ -1757,7 +1757,7 @@ using Test
     @test (slip(1e-5) .- slip(-1e-5))./2e-5 ≈ t5.df.dslip rtol=1e-6
 
       # Its amplitude dependence: the change of z in a turn Δz and the tunes q are derivatives of one
-      # function of J and δ (the map is symplectic), ∂Δz/∂J = -2π ∂q/∂δ, with the slip d(Δz/β)/dδ
+      # function of J and δ (the map is symplectic), ∂Δz/∂J = 2π ∂q/∂δ, with the slip d(Δz/β)/dδ
     mc2 = 0.51099895069e6
     bg = sqrt((30e6/mc2)^2 - 1)
     beta(x) = (1 + x)*bg/sqrt(1 + ((1 + x)*bg)^2)
@@ -1866,6 +1866,90 @@ using Test
     for c in cols
       @test (dp[!, c] .- dm[!, c])./2e-5 ≈ t4[!, "d$c"] rtol=1e-5 atol=1e-6
     end
+  end
+
+  @testset "Advances as functions of δ and the amplitudes" begin
+    line(kn=0.36, ks=1.2) = [Quadrupole(Kn1=kn, L=0.5), Sextupole(Kn2=ks, L=0.2), SBend(L=1.2, angle=pi/24),
+                             Drift(L=0.3), Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02), Sextupole(Kn2=-1.2, L=0.2),
+                             SBend(L=1.2, angle=pi/24), Drift(L=0.3), Multipole(Kn3L=20.0), Kicker(Ks0L=2e-5)]
+    mk(l) = Beamline(l; species_ref=Species("electron"), E_ref=5e9)
+    bl = mk(line())
+    kw = (; rf_on=false, spin=true)
+    terms = [("phi1", (; J1=1)), ("phi1", (; J2=1)), ("phi2", (; delta=1, J2=1)), ("slip", (; J1=1)),
+             ("slip", (; delta=1, J2=1)), ("slip", (; J1=1, J2=1)), ("zadv", (; J2=1)), ("zadv", (; delta=2)),
+             ("phispin", (; J1=1)), ("phispin", (; delta=1, J1=1))]
+    str(name, t) = string(name, "[", join(("$k=$v" for (k, v) in pairs(t)), ","), "]")
+    t5 = twiss(bl; kw..., order=5)
+    for (name, t) in terms
+        # The column alone, with its own orders, the same read from a table of numbers with high enough
+        # orders, and the lazy twiss
+      own = getproperty(twiss(bl; kw..., cols=[str(name, t)]), Symbol(name == "zadv" && keys(t) == (:delta,) ?
+                        "dzadv_2" : str(name, t)))
+      if name != "zadv" # (not in the default columns)
+        @test getproperty(t5, Symbol(name == "phispin" ? "phi1" : name))[1] isa Float64
+      end
+      full = twiss(bl; kw..., order=5, cols=[name])
+      @test collect(own) ≈ [getindex(getproperty(full, Symbol(name)), i; t...) for i in [1:10; 11]] rtol=1e-9 atol=1e-10
+      @test value(getindex(getproperty(lz_twiss(bl; kw...), Symbol(name)), 6; t...)) ≈ own[6] rtol=1e-9
+    end
+      # At the end of a ring they are those of the ring
+    f5 = twiss(bl; kw..., order=5, cols=["phi1", "phi2", "slip", "zadv", "phispin"])
+    cT0 = twiss(bl; kw...).df.s[end]/sqrt(1 - (0.51099895069e6/5e9)^2)
+    for t in ((; J1=1), (; J2=1), (; delta=1), (; delta=1, J1=1), (; J1=1, J2=1))
+      @test getindex(f5.phi1, 11; t...) ≈ getindex(f5.q1; t...) rtol=1e-10
+      @test getindex(f5.phi2, 11; t...) ≈ getindex(f5.q2; t...) rtol=1e-10
+      @test getindex(f5.phispin, 11; t...) ≈ getindex(f5.qspin; t...) rtol=1e-9
+      @test getindex(f5.slip, 11; t...) ≈ -getindex(f5.etac; t...)*cT0 rtol=1e-7
+    end
+      # The change of z and the phases are derivatives of one function of J and δ, at every row
+    for i in (3, 6, 9)
+      @test f5.zadv[i, delta=1, J1=1] ≈ 2pi*f5.phi1[i, delta=2] rtol=1e-9
+      @test f5.zadv[i, J1=1, J2=1] ≈ 2pi*f5.phi2[i, delta=1, J1=1] rtol=1e-9
+    end
+      # They add up along the line: from element 6 on, started with a there
+    tw = twiss(bl; kw..., order=5, cols=["a"], as_taylor_series=true)
+    rest = twiss(bl; kw..., start=6, a_initial=tw.a[6], cols=["phi1", "phi2", "slip", "zadv", "phispin"])
+    for (name, t) in terms
+      c, r = getproperty(f5, Symbol(name)), getproperty(rest, Symbol(name))
+      @test getindex(r, 11; t...) ≈ getindex(c, 11; t...) - getindex(c, 6; t...) rtol=1e-7 atol=1e-7
+    end
+
+      # Derivatives in knobs, and optimized
+    ele, sx = bl.line[1], bl.line[2]
+    exprs(b) = (t = lz_twiss(b; kw...); [t.phi1[6, J1=1], t.slip[end, J1=1], t.phispin[9, J2=1], t.zadv[4, delta=1, J2=1]])
+    v, J = value_and_jacobian(exprs(bl), [@knob(ele.Kn1), @knob(sx.Kn2)])
+    h = 1e-5
+    d1 = (value(exprs(mk(line(0.36 + h)))) .- value(exprs(mk(line(0.36 - h)))))./2h
+    d2 = (value(exprs(mk(line(0.36, 1.2 + h)))) .- value(exprs(mk(line(0.36, 1.2 - h)))))./2h
+    @test v ≈ value(exprs(bl))
+    @test J ≈ [d1 d2] rtol=1e-6
+    t = lz_twiss(bl; rf_on=false)
+    goal = value(lz_twiss(mk(line(0.36, 1.3)); rf_on=false).slip[end, J1=1])
+    r = optimize!(vary=[@knob(sx.Kn2)], targets=[Target(t.slip[end, J1=1]; lower=goal, upper=goal)])
+    @test r.converged && sx.Kn2 ≈ 1.3
+    @test twiss(bl; rf_on=false, cols=["slip[J1=1]"]).df[end, "slip[J1=1]"] ≈ goal rtol=1e-6
+
+      # With synchrotron motion J3 is an amplitude, δ is not a parameter; damping
+    rf = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    b6 = mk([line(); rf])
+    t6 = twiss(b6; cols=["phi1[J3=1]", "phi3[J1=1]"])
+    @test t6.df[end, "phi1[J3=1]"] ≈ t6.df[end, "phi3[J1=1]"] rtol=1e-8 # (∂q1/∂J3 = ∂q3/∂J1)
+    @test_throws ErrorException twiss(b6; cols=["phi1[delta=1]"])
+    @test_throws ErrorException twiss(b6; order=3).slip[5, J1=1]
+
+      # Errors: not a function of the amplitudes, not in the table, orders too low, wrong text
+    t1 = twiss(bl; kw...)
+    @test_throws ErrorException t1.phi1[3, J1=1]
+    @test_throws ErrorException t1.beta1[3, J1=1]
+    @test_throws ErrorException t1.beta1[3, delta=1]
+    @test twiss(bl; kw..., cols=["beta1", "dbeta1"]).beta1[3, delta=1] ==
+          twiss(bl; kw..., cols=["dbeta1"]).dbeta1[3]
+    @test names(twiss(bl; rf_on=false, base_cols=String[], cols=["beta1[delta=2]", "phi1[ J1 = 1,delta=1 ]"]).df) ==
+          ["dbeta1_2", "phi1[delta=1, J1=1]"]
+    for c in ("phi1[J4=1]", "beta1[J1=1]", "phi1[J3=1]")
+      @test_throws ErrorException twiss(bl; kw..., cols=[c])
+    end
+    @test_throws ErrorException twiss(bl; kw..., order=2, cols=["phi1[J1=1]"])
   end
 
   @testset "Phases and tunes with few rows" begin

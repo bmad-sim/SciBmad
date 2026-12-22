@@ -173,7 +173,11 @@ section using `??twiss`
 
 Columns to include in `cols` are detailed below. As a reminder, an arbitrary order chromatic derivative 
 of *any* scalar-valued output can be computed using the syntax "d<column>_<order>" (e.g. "dx_1" is the 
-linear dispersion).
+linear dispersion). The advances (`phi1`, `phi2`, `phi3`, `slip`, `zadv`, `phispin`, `dampdec1` ...) also
+have derivatives in the amplitudes (the actions J₁, J₂, and J₃ with synchrotron motion): e.g.
+"phi1[J1=1]" is ∂φ₁/∂J₁ and "slip[delta=1, J2=1]" is ∂²slip/∂δ∂J₂, read with
+`tw.phi1[location, J1=1]`. Between two rows they are those of the canonical normal form (see
+`factorise`); over a whole turn they are the derivatives of the tunes.
 
 - `index`  : Beamline index of the containing `LatElement`
 - `name`   : Name of the containing `LatElement`
@@ -192,6 +196,9 @@ linear dispersion).
 - `slip`   : Derivative of z/β₀ with δ from the start of the table (with `as_taylor_series=true` as
     a function of δ and of the amplitudes): -c times the change of the
     arrival time per unit δ [m]
+- `zadv`   : Change of z from the start of the table without synchrotron motion, averaged over the
+    phases of the oscillations: of the orbit, and with `delta`, `J1`, `J2` (below) as a function of 
+    δ and of the amplitudes [m]
 - `x`      : Orbit canonical x coordinate
 - `px`     : Orbit canonical px coordinate
 - `y`      : Orbit canonical y coordinate
@@ -354,8 +361,10 @@ function twiss(
     end
   end
 
+  cols = [_normalize_col(c) for c in cols]
+
   if spin
-    spinregex = r"^(?:d?(?:[lnm]0?[xyz]|phispin)(?:_[1-9])?|as)$"
+    spinregex = r"^(?:d?(?:[lnm]0?[xyz]|phispin)(?:_[1-9])?|phispin\[.*|as)$"
     if !any(x->occursin(spinregex, x), cols)
       # Then add default cols:
       cols = vcat(cols, ["n0x", "n0y", "n0z", "dnx", "dny", "dnz"])
@@ -601,7 +610,32 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
          _twiss_summ(twi, cache)
   # The row of each location (beamline index, step in the element) in the table
   return Twiss(summ, df, bl, 1, nothing,
-               Dict{Tuple{Int,Int},Int}(l => r for (r, l) in enumerate(rows)))
+               Dict{Tuple{Int,Int},Int}(l => r for (r, l) in enumerate(rows)),
+               orbit_only ? Dict{String,Vector{AmplitudeDependentValue}}() :
+               _twiss_advances(twi, cache, include_start, include_end))
+end
+
+# The advances at the rows of the table as functions of δ and of the amplitudes (see Twiss)
+function _twiss_advances(twi, cache, include_start, include_end)
+  advances = Dict{String,Vector{AmplitudeDependentValue}}()
+  TI.is_tps(twi.phi1[1]) isa TI.IsTPS || return advances
+  coast = iscoasting(twi)
+  rows = (include_start ? 1 : 2):(length(twi.s) - !include_end)
+  for (name, quantity) in _ADVANCES
+    name in (coast ? ("phi3",) : ("slip", "zadv")) && continue
+    startswith(name, "dampdec") && isnothing(twi.damp1) && continue
+    name == "phispin" && isnothing(twi.phispin) && continue
+    f = _TWISS_FCN_MAP[name]
+    advances[name] = [AmplitudeDependentValue(f(j, twi, cache, Val{true}()), coast, quantity)
+                      for j in rows]
+    if name in ("slip", "zadv") # (their derivatives in the amplitudes: _term_reduced)
+      for (k, key) in ((1, "$name/J1"), (2, "$name/J2"))
+        advances[key] = [AmplitudeDependentValue(_dadvance(name, j, twi, cache, k), coast,
+                                                 name == "slip" ? :ddphase : :dphase) for j in rows]
+      end
+    end
+  end
+  return advances
 end
 
 # The table of the part with the indexes and s of the whole beamline bl (the last row, the end of
@@ -629,7 +663,7 @@ function _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
   end
   stop = i_stop <= length(bl.line) ? i_stop : nothing
   rows = Dict{Tuple{Int,Int},Int}(l => r for (r, l) in enumerate(locs))
-  return Twiss(tw.summ, df, bl, i_start, stop, rows)
+  return Twiss(tw.summ, df, bl, i_start, stop, rows, getfield(tw, :advances))
 end
 
 function co_and_coast(bl, v0, rf_on, coast_tol, batch_index)
@@ -1049,7 +1083,7 @@ function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phisp
                    spin_phase=spin_phase, compute_r=Val{false}())
   fac[j] = facj
   for (k, phi) in enumerate((phi1, phi2, phi3_or_slip))
-    phi[j] = j == 1 ? zero(phase[k]) : k == 3 && coast ? _cut_slip(phase[k]) : copy(phase[k])
+    phi[j] = j == 1 ? zero(phase[k]) : k == 3 && coast ? _z_advance(phase...) : copy(phase[k])
     if j != 1 && k <= 2 && !isnothing(turns)
       phi[j] += round(turns[k][j] - TI.scalar(phi[j]))
     elseif j != 1 && (k <= 2 || !coast)
@@ -1068,31 +1102,28 @@ function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phisp
   return
 end
 
-# Without the terms of a higher order in the variables than the highest one that the TPSA has of all
-# of them: it may have some of them (x*px, but not x^2, if δ is one of its variables), which are wrong
-function _cut_vars(t)
-  v = _order_of_vars(t)
-  out = zero(t)
-  TI.foreach_term(t) do mono, val
-    sum(view(mono, 1:4)) <= v && TI.setm!(out, val, mono)
+# The change of z of a coasting beam as a function of δ and of the amplitudes, from the phases and the
+# change of z of factorise. The latter gives the part without amplitudes. The part with them needs
+# one order more in δ there (dφ/dδ of the phases φ); it is taken from the phases: the map is
+# symplectic, so that they and the change of z are derivatives of one function of J and δ,
+# ∂Δz/∂Jₖ = 2π ∂φₖ/∂δ. (In the variables of the phases, J₁ = z₁z₂ and J₂ = z₃z₄.)
+_z_advance(phi1, phi2, z) = z # (order 1: numbers)
+function _z_advance(phi1::T, phi2::T, z::T) where {T<:TI.AbstractTPS}
+  out = zero(z)
+  TI.foreach_term(z) do mono, v
+    all(==(0), view(mono, 1:4)) && TI.setm!(out, v, mono)
   end
-  return out
-end
-
-# The change of z of a coasting beam from factorise without the terms of the amplitudes that it does
-# not resolve: they contain dφ/dδ of the phases φ, for which a term of the map with one order more in
-# δ and one less in a variable is needed
-_cut_slip(t) = copy(t)
-function _cut_slip(t::TI.AbstractTPS)
-  out = zero(t)
-  TI.foreach_term(t) do mono, v
-    i = findfirst(!=(0), view(mono, 1:4))
-    needed = Int.(mono)
-    if !isnothing(i)
-      needed[i] -= 1
-      needed[6] += 1
+  for (k, phi) in ((1, phi1), (3, phi2))
+    TI.foreach_term(phi) do mono, v
+      d = Int(mono[6])
+      # (J₁ᵃJ₂ᵇ with a > 0 from φ₁, J₂ᵇ from φ₂)
+      if d > 0 && (k == 1 || mono[1] == 0) && mono[1] == mono[2] && mono[3] == mono[4]
+        mono[k] += 1
+        mono[k+1] += 1
+        mono[6] -= 1
+        TI.isvalidm(out, mono) && TI.setm!(out, 2*pi*d*v/Int(mono[k]), mono)
+      end
     end
-    TI.isvalidm(t, needed) && TI.setm!(out, v, mono)
   end
   return out
 end
@@ -1149,20 +1180,13 @@ function _twiss_summ(twi, cache)
     summ[:q3] = oper(_phi3(j, twi, cache, Val{true}()))
   end
 
-  if coast && !isnothing(twi.r_and_tunes) && TI.is_tps(twi.phi3_or_slip[j]) isa TI.IsTPS
-    # The change of z in a turn from the normal form: the one of factorise lacks the terms of the
-    # amplitudes that need one order more in δ
-    twi.phi3_or_slip[j] = _cut_vars(twi.r_and_tunes[2][3])
-  end
   etac = -_slip(j, twi, cache, Val{true}()) / (C_LIGHT * twi.t_ref[end])
   alphac = -_z_slip(j, twi, cache, Val{true}()) / twi.s[end] +
             _velocity_slip(j, twi, cache, Val{true}())
   if coast && TI.is_tps(alphac) isa TI.IsTPS
     alphac = TI.deriv(alphac, 6)
   end
-  # (of a coasting beam: terms of the change of z without the variables, one more order in δ)
-  oper_slip = x -> (TI.is_tps(x) isa TI.IsTPS ?
-                    AmplitudeDependentValue(x, coast, coast ? 0 : 1, coast ? 1 : 0) : x)
+  oper_slip = x -> (TI.is_tps(x) isa TI.IsTPS ? AmplitudeDependentValue(x, coast, :slip) : x)
   summ[:etac] = oper_slip(etac)
   summ[:alphac] = oper_slip(alphac)
 
@@ -1171,7 +1195,7 @@ function _twiss_summ(twi, cache)
     if !(TI.is_tps(q1) isa TI.IsTPS) && !coast
       qspin = scalar(qspin)
     else
-      qspin = AmplitudeDependentValue(qspin, coast, 0)
+      qspin = AmplitudeDependentValue(qspin, coast, :spin)
     end
     summ[:qspin] = qspin
   end
