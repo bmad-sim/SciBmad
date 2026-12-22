@@ -208,6 +208,14 @@ linear dispersion).
 - `n0x`    : Closed orbit periodic spin direction x-component
 - `n0y`    : Closed orbit periodic spin direction y-component
 - `n0z`    : Closed orbit periodic spin direction z-component
+- `lx`, `ly`, `lz`, `mx`, `my`, `mz`: The two directions orthogonal to the invariant spin field n
+    that complete the invariant frame field (l, n, m): one-turn periodic functions of phase space, 
+    chosen by the canonization of the spin part of `a` (see `factorise`; they jump where n0 
+    crosses 30° below the horizontal plane)
+- `l0x`, `l0y`, `l0z`, `m0x`, `m0y`, `m0z`: The spin directions on the closed orbit orthogonal to n0
+    that are transported by the spin from l and m at the start of the table (not periodic)
+- `phispin`: Spin phase advance in units of [2π], modulo 1 (from -1/2 to 1/2): the angle by which l0 
+    and m0 are rotated with respect to l and m. At the end of a periodic table, the spin tune
 - `N`      : N matrix of the Sagan-Rubin coupling formalism
 - `Vi`     : V⁻¹ matrix of the Sagan-Rubin coupling formalism
 - `c11`    : [1,1] component of the Sagan-Rubin coupling matrix C
@@ -347,7 +355,7 @@ function twiss(
   end
 
   if spin
-    spinregex = r"^(?:nx|ny|nz|n0x|n0y|n0z|d(?:nx|ny|nz|n0x|n0y|n0z)(?:_[1-9])?)$"
+    spinregex = r"^(?:d?(?:[lnm]0?[xyz]|phispin)(?:_[1-9])?|as)$"
     if !any(x->occursin(spinregex, x), cols)
       # Then add default cols:
       cols = vcat(cols, ["n0x", "n0y", "n0z", "dnx", "dny", "dnz"])
@@ -462,6 +470,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   tr_steps = nothing
   a0_rows = nothing
   if isnothing(a_initial)
+    n0 = spin ? _twiss_n0(bl, v0_and_coast[1], rf_on, batch_index, p_over_q_ref) : nothing
     eye = _twiss_make_identity(v0_and_coast[1], tpsa, Val{coast}(), Val{spin}())
     if _check_cachable(tpsa, coast)
       if sparse && !spin && TI.ndiffs(tpsa) == 6 && TI.totalord(tpsa) == 1
@@ -474,7 +483,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                           in_body_coordinates, delta_orbit, p_over_q_ref)
         maps = _twiss_maps(eye, tr, axes(tr.data.v, 3))
       end
-      a, r, tunes = _a_r_tunes(maps[end])
+      a, r, tunes = _a_r_tunes(maps[end], n0)
     elseif coast && TI.ndiffs(tpsa) == 6
       # δ is the only parameter: its fixed point a0 comes from the linear maps (which also give the
       # whole turns of the phases) and orbits as Taylor series in δ alone
@@ -491,12 +500,12 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                         in_body_coordinates, delta_orbit, p_over_q_ref)
       maps = _twiss_maps(a0_rows, tr, axes(tr.data.v, 3))
       m0 = inv(a0_rows) ∘ _twiss_map(a0_rows, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
-      b, r, tunes = _a_r_tunes(m0)
+      b, r, tunes = _a_r_tunes(m0, n0)
       a = a0_rows ∘ b
     else
       tr0 = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
                          in_body_coordinates, delta_orbit, p_over_q_ref)
-      a, r, tunes = _a_r_tunes(_twiss_map(eye, view(tr0.bunch.v, 1, :), _view_q(tr0.bunch.q)))
+      a, r, tunes = _a_r_tunes(_twiss_map(eye, view(tr0.bunch.v, 1, :), _view_q(tr0.bunch.q)), n0)
       # With phase space variables below the maximum order, the one-turn map around the closed
       # orbit lacks terms (e.g. x^2) that the fixed point's dependence on δ and on parameters
       # turns into terms of lower order in x, so a is only right to first order in them. Tracking
@@ -519,7 +528,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
           tr0 = tr
         end
         m0 = inv(a0) ∘ _twiss_map(a0, view(tr0.bunch.v, 1, :), _view_q(tr0.bunch.q))
-        b, r, tunes = _a_r_tunes(m0)
+        b, r, tunes = _a_r_tunes(m0, n0)
         a = a0 ∘ b
       end
     end
@@ -565,12 +574,12 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   if isnothing(maps)
     tr = _twiss_track(a_initial, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
                       in_body_coordinates, delta_orbit, p_over_q_ref)
-    fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3 =
+    fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phispin =
       _twiss_push_a(tr, a_initial, canonise, phase, damp, coast, turns, orbit_only, transfer,
                     no_summary)
   else
     a_right = isnothing(a0_rows) ? a_initial : inv(a0_rows) ∘ a_initial
-    fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3 =
+    fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phispin =
       _twiss_push_a(maps, a_right, canonise, phase, damp, coast, turns, orbit_only, transfer,
                     no_summary)
   end
@@ -578,7 +587,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                     tr === tr_steps ? step_save .+ 1 : axes(tr.data.v, 3))
 
   twi = TwissInternal(s, names, kinds, idxs, beta_gamma_ref, t_ref, fac, a0s, transfers, phi1,
-                      phi2, phi3_or_slip, damp1, damp2, damp3, r_and_tunes, delta_orbit)
+                      phi2, phi3_or_slip, damp1, damp2, damp3, phispin, r_and_tunes, delta_orbit)
 
   # Finally, construct the summ and the dataframe (with provided columns)
   # And post-process with the provided columns
@@ -887,6 +896,7 @@ function _twiss_push_a(maps_or_tr, a_initial, canonise, phase, damp, coast, turn
   n = tracked ? size(maps_or_tr.data.v, 3) : length(maps_or_tr)
   fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3 = _twiss_make_base_columns(n, a_initial,
                                                                                phase, damp)
+  phispin = isnothing(a_initial.q) ? nothing : Vector{eltype(phase)}(undef, n)
   a0s = Vector{typeof(a_initial)}(undef, n)
   transfers = Vector{typeof(a_initial)}(undef, transfer ? n : 0)
   a_start_inv = nothing
@@ -908,12 +918,12 @@ function _twiss_push_a(maps_or_tr, a_initial, canonise, phase, damp, coast, turn
     if orbit_only && (1 < j < n || no_summary)
       a0s[j] = factorise_a0(a)
     else
-      _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, a, canonise, phase, damp,
+      _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phispin, a, canonise, phase, damp,
                     j, coast, turns; jprev=orbit_only ? 1 : j - 1)
       a0s[j] = fac[j].a0
     end
   end
-  return fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3
+  return fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phispin
 end
 _view_q(q) = isnothing(q) ? nothing : view(q, 1, :)
 
@@ -943,8 +953,50 @@ function _twiss_track(v::Matrix, q, bl, rf_on, batch_index, t_ref0, locations, s
   return _track(bl, b0, config, nothing, 0, locations, step_save, n_steps_turn, Val(true))
 end
 
-function _a_r_tunes(m::DAMap)
+# n0 on the closed orbit v0 at the start of a periodic beamline, with the sign for which it points up in
+# the arcs: -n0 is as good an axis, with the opposite spin tune. That is the sign of the mean of n0y
+# in the bends, weighted by their horizontal bending angles, from the spin tracked once along the closed
+# orbit. If the mean is small (Siberian snakes), n0 points up at the start, or along z, then x, if it is
+# nearly horizontal there. (nothing if every spin is periodic)
+function _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref)
+  step0 = _line_steps(bl)[4]
+  tr = _twiss_track(copy(v0), [1. 0. 0. 0.], bl, rf_on, batch_index, 0.0,
+                    (Float64[], Int[], String[], String[], Int[]), step0, false, p_over_q_ref;
+                    scalar_params=true)
+  q(j) = Quaternion(ntuple(k -> tr.data.q[1,k,j,2], 4)...)
+  n0 = NNF.vect(q(length(step0)))
+  norm(n0) < 1e-12 && return nothing
+  n0 = n0/norm(n0)
+  n0y(j) = (p = q(j)*Quaternion(0., n0...)*inv(q(j)); p.q2)
+  up = 0.0
+  angles = 0.0
+  for (i, ele) in enumerate(bl.line)
+    isnothing(ele.BendParams) && continue
+    angle = abs(_number(ele.g_ref)*_number(ele.L)*cos(_number(ele.tilt_ref)))
+    up += angle*(n0y(i) + n0y(i+1))/2
+    angles += angle
+  end
+  if abs(up) <= 0.2*angles
+    k = findfirst(i -> abs(n0[i]) > 0.1, (2, 3, 1))
+    up = n0[(2, 3, 1)[k]]
+  end
+  return up < 0 ? -n0 : n0
+end
+_number(x::Number) = Float64(scalar(x))
+_number(x::BatchParam) = Float64(first(x.batch))
+_number(x) = 0.0 # (time dependent)
+
+# The normalizing map a of the one-turn map m, its normal form r and the tunes, for spin with the axis n0
+function _a_r_tunes(m::DAMap, n0=nothing)
   a = normal(m)
+  if !isnothing(n0)
+    q = Quaternion(ntuple(k -> TI.scalar(a.q[k]), 4)...)
+    if dot(NNF.vect(q*Quaternion(0., 0., 1., 0.)*inv(q)), n0) < 0 # (ŷ rotated by the spin part: n0 of a)
+      turn = one(a) # (the half turn around x reverses it, and the spin tune)
+      NNF.setquat!(turn.q, q=[0, 1, 0, 0])
+      a = a ∘ turn
+    end
+  end
   c = c_map(m) # Transform to phasor basis
   r = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
   # (without the terms lost in the division by the variable)
@@ -987,13 +1039,14 @@ end
 # added so that the phase is next to that of the previous row jprev (which differs by less than
 # half a turn if the rows are all integration steps), or for the transverse modes next to the phase
 # advance turns[k][j] followed through every step (if given: rows that may be further apart)
-function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, a, canonise, phase, damp, j,
+function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phispin, a, canonise, phase, damp, j,
                        coast, turns; jprev=j-1)
   damping = !isnothing(damp)
   _clear!(phase)
   damping && _clear!(damp)
+  spin_phase = isnothing(phispin) ? nothing : [zero(phase[1])]
   facj = factorise(a; canonise=canonise, phase=phase, damp=damp, damping=damping,
-                   compute_r=Val{false}())
+                   spin_phase=spin_phase, compute_r=Val{false}())
   fac[j] = facj
   for (k, phi) in enumerate((phi1, phi2, phi3_or_slip))
     phi[j] = j == 1 ? zero(phase[k]) : k == 3 && coast ? _cut_slip(phase[k]) : copy(phase[k])
@@ -1002,6 +1055,10 @@ function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, a, ca
     elseif j != 1 && (k <= 2 || !coast)
       phi[j] += round(TI.scalar(phi[jprev]) - TI.scalar(phi[j]))
     end
+  end
+  if !isnothing(phispin) # (the spin may turn by more than half a turn between rows: modulo 1)
+    nu = only(spin_phase)
+    phispin[j] = j != 1 ? nu - round(TI.scalar(nu)) : zero(nu)
   end
   if damping
     damp1[j] = j != 1 ? copy(damp[1]) : zero(damp[1])

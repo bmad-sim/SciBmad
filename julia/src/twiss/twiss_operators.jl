@@ -943,84 +943,80 @@ end
 @inline _zy( j, twi, cache, ::Val{as_tps}) where {as_tps} = _zeta(j, twi, cache, Val{as_tps}(), 3)
 @inline _zpy(j, twi, cache, ::Val{as_tps}) where {as_tps} = _zeta(j, twi, cache, Val{as_tps}(), 4)
 
-function _nk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
-  if k == 1
-    sym = :nx
-  elseif k == 2
-    sym = :ny
-  elseif k == 3
-    sym = :nz
-  else
-    error("ISF index must be between 1 and 3")
-  end
-
+# The invariant frame field l, n, m (the invariant spin field and two directions orthogonal to it,
+# all periodic): x̂, ŷ and ẑ rotated by the canonised spin part of a, around the orbit (as a Taylor
+# series, for the δ and the parameters of the series): with b = inv(a0) ∘ a, the quaternion b.q as a
+# function of the coordinates, b.q ∘ inv(b). (Not from the column as: its terms are around the orbit
+# at δ = 0, and shifting them to the one at δ needs terms beyond the truncation.)
+const _FRAME_SYMS = ((:lx, :ly, :lz), (:nx, :ny, :nz), (:mx, :my, :mz))
+function _frame(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
   if isnothing(twi.fac[j].a.q)
-    error("Unable to compute the invariant spin field n: please set `spin=true`")
+    error("Unable to compute the invariant spin field n and the spin directions l and m: please ",
+          "set `spin=true`")
   end
 
+  sym = _FRAME_SYMS[axis][k]
   if !haskey(cache.tps, sym)
-    if !haskey(cache.persistent_map, :i2)
-      i2 = zero(twi.fac[j].a)
-      NNF.setray!(i2.v; v_matrix=I)
-      TI.seti!(i2.q.q2, 1, 0)
-      cache.persistent_map[:i2] = i2
-    else
-      i2 = cache.persistent_map[:i2]
-    end
-
-    a = twi.fac[j].a
-    a0 = twi.a0[j]
-    a_isf = inv(a0) ∘ a
-    ai_isf = inv(a_isf)
-
-    n = a_isf ∘ i2 ∘ ai_isf
-    cache.tps[:nx] = n.q.q1
-    cache.tps[:ny] = n.q.q2
-    cache.tps[:nz] = n.q.q3
+    q0, q1, q2, q3 = NNF._as(inv(twi.a0[j]) ∘ twi.fac[j].a).q
+    cache.tps[:lx] = 1 - 2*(q2*q2 + q3*q3)
+    cache.tps[:ly] = 2*(q1*q2 + q0*q3)
+    cache.tps[:lz] = 2*(q1*q3 - q0*q2)
+    cache.tps[:nx] = 2*(q1*q2 - q0*q3)
+    cache.tps[:ny] = 1 - 2*(q1*q1 + q3*q3)
+    cache.tps[:nz] = 2*(q2*q3 + q0*q1)
+    cache.tps[:mx] = 2*(q1*q3 + q0*q2)
+    cache.tps[:my] = 2*(q2*q3 - q0*q1)
+    cache.tps[:mz] = 1 - 2*(q1*q1 + q2*q2)
   end
 
   return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
 end
 
+# On the closed orbit (a function of δ and the parameters)
 function _n0k(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
-  if k == 1
-    osym = :nx
-  elseif k == 2
-    osym = :ny
-  elseif k == 3
-    osym = :nz
-  else
-    error("ISF index must be between 1 and 3")
-  end
-
-  if !haskey(cache.tps, osym)
-    n0k = _nk(j, twi, cache, Val{as_tps}(), k)
-  else
-    n0k = cache.tps[osym]
-  end
-
-  if !as_tps
-    return scalar(n0k)
-  end
-
-  # Get parameter-dependent part only
-  if !haskey(cache.persistent_map, :tmp1)
-    cache.persistent_map[:tmp1] = zero(twi.fac[j].a)
-  end
-  tmp1 = cache.persistent_map[:tmp1]
-  NNF.clear!(tmp1)
-  TI.seti!(tmp1.q.q0, 1, 0)
-  return n0k ∘ tmp1
+  n = _frame(j, twi, cache, Val{as_tps}(), 2, k)
+  return as_tps ? _linear_coefficient(n, 0, nvars(twi)) : n
 end
-  
+
+# l0 and m0 on the closed orbit: l and m at the start of the table, transported by the spin (not
+# periodic). l and m at the row, rotated around n0 by the spin phase advance ν from the start:
+# l0 = cos(2πν) l + sin(2πν) m, m0 = -sin(2πν) l + cos(2πν) m
+function _lm0(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
+  l = _frame(j, twi, cache, Val{as_tps}(), 1, k)
+  m = _frame(j, twi, cache, Val{as_tps}(), 3, k)
+  phi = 2*pi*_phispin(j, twi, cache, Val{as_tps}())
+  if as_tps
+    nv = nvars(twi)
+    l, m = _linear_coefficient(l, 0, nv), _linear_coefficient(m, 0, nv)
+    TI.is_tps(phi) isa TI.IsTPS && (phi = _linear_coefficient(phi, 0, nv))
+  end
+  return axis == 1 ? cos(phi)*l + sin(phi)*m : cos(phi)*m - sin(phi)*l
+end
+
+@inline function _phispin(j, twi, cache, ::Val{as_tps}) where {as_tps}
+  isnothing(twi.phispin) && error("Unable to compute the spin phase advance: please set `spin=true`")
+  return as_tps ? twi.phispin[j] : scalar(twi.phispin[j])
+end
 
 @inline _n0x(j, twi, cache, ::Val{as_tps}) where {as_tps} = _n0k(j, twi, cache, Val{as_tps}(), 1)
 @inline _n0y(j, twi, cache, ::Val{as_tps}) where {as_tps} = _n0k(j, twi, cache, Val{as_tps}(), 2)
 @inline _n0z(j, twi, cache, ::Val{as_tps}) where {as_tps} = _n0k(j, twi, cache, Val{as_tps}(), 3)
 
-@inline _nx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 1)
-@inline _ny(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 2)
-@inline _nz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 3)
+@inline _lx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 1, 1)
+@inline _nx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 2, 1)
+@inline _mx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 3, 1)
+@inline _l0x(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 1, 1)
+@inline _m0x(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 3, 1)
+@inline _ly(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 1, 2)
+@inline _ny(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 2, 2)
+@inline _my(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 3, 2)
+@inline _l0y(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 1, 2)
+@inline _m0y(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 3, 2)
+@inline _lz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 1, 3)
+@inline _nz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 2, 3)
+@inline _mz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 3, 3)
+@inline _l0z(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 1, 3)
+@inline _m0z(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 3, 3)
 
 # Without the terms that the Montague functions lack: β and α are known where the product with the
 # variable 2k-1 is in the TPSA, their derivatives in δ where that with δ and the variable 2k-1 is

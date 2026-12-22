@@ -299,6 +299,8 @@ function _col_orders(col)
            !(ccol in _MATRIX_COLS) && !(ccol in _MAP_COLS)
       if ccol in ("x", "px", "y", "py", "n0x", "n0y", "n0z", "nx", "ny", "nz")
         return (1, n, n)
+      elseif occursin(r"^(?:[lm]0?[xyz]|phispin)$", ccol)
+        return (1, n, max(n, 2)) # (canonised for all δ from the total order 2)
       elseif ccol in _W_COLS
         return (1, n + 1, n + 2)
       elseif ccol in ("dx", "dpx", "dy", "dpy", "slip") || occursin(r"^[rm][1-6]6$", ccol)

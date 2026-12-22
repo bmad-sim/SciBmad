@@ -35,6 +35,19 @@ const _TWISS_FCN_MAP = Dict{String,Function}(
   "n0x"     => _n0x   ,
   "n0y"     => _n0y   ,
   "n0z"     => _n0z   ,
+  "lx"     => _lx     ,
+  "ly"     => _ly     ,
+  "lz"     => _lz     ,
+  "mx"     => _mx     ,
+  "my"     => _my     ,
+  "mz"     => _mz     ,
+  "l0x"    => _l0x    ,
+  "l0y"    => _l0y    ,
+  "l0z"    => _l0z    ,
+  "m0x"    => _m0x    ,
+  "m0y"    => _m0y    ,
+  "m0z"    => _m0z    ,
+  "phispin" => _phispin,
   "N"      => _N      ,
   "Vi"     => _Vi     ,
   "c11"    => _c11    ,
@@ -118,6 +131,19 @@ const _TWISS_COLUNIT_MAP = Dict{String,String}(
   "n0x"     =>  ""    ,
   "n0y"     =>  ""    ,
   "n0z"     =>  ""    ,
+  "lx"      =>  ""    ,
+  "ly"      =>  ""    ,
+  "lz"      =>  ""    ,
+  "l0x"     =>  ""    ,
+  "l0y"     =>  ""    ,
+  "l0z"     =>  ""    ,
+  "mx"      =>  ""    ,
+  "my"      =>  ""    ,
+  "mz"      =>  ""    ,
+  "m0x"     =>  ""    ,
+  "m0y"     =>  ""    ,
+  "m0z"     =>  ""    ,
+  "phispin" => "[2π]" ,
   "N"      =>  ""  ,
   "Vi"     =>  ""  ,
   "c11"    =>  ""  ,
@@ -211,7 +237,7 @@ function _twiss_map_fcn(col, twi)
     order = isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])
     cfcn = _TWISS_FCN_MAP[m.captures[1]]
     # note unlike others we can always compute dnx_1, dnx_2, dnx_5, etc. when coasting
-    if !(cfcn in (_nx, _ny, _nz)) && !iscoasting(twi)
+    if !(cfcn in (_nx, _ny, _nz, _lx, _ly, _lz, _mx, _my, _mz)) && !iscoasting(twi)
       error(lazy"
         To compute $col, beam must be coasting (no longitudinal oscillations).
         Try setting the twiss keyword argument `rf_on=false`

@@ -2,6 +2,7 @@ using SciBmad
 using SciBmad: value_and_jacobian # (not exported: DifferentiationInterface exports one too)
 using GTPSA
 using DelimitedFiles
+using LinearAlgebra: norm
 using Random
 using Test
 
@@ -1783,6 +1784,88 @@ using Test
     d1(J1) = (8*(dtau(J1, h) - dtau(J1, -h)) - (dtau(J1, 2h) - dtau(J1, -2h)))/(12h)
     @test -d1(0.0)/cT0 ≈ t5.etac[delta=0] rtol=1e-6
     @test -(4*(d1(J) - d1(0.0)) - (d1(2J) - d1(0.0)))/(2J)/cT0 ≈ t5.etac[J1=1] rtol=1e-4
+  end
+
+  @testset "Sign of n0 and the spin frame l, n, m" begin
+    cell(sgn=1, dk=0) = [Quadrupole(Kn1=0.36 + dk, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=sgn*pi/12),
+                         Kicker(Ks0L=1e-4), Drift(L=0.4), Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02),
+                         SBend(L=1.2, angle=sgn*pi/12), Drift(L=0.4)]
+      # (a half turn of the spin around x or z, nothing else)
+    snake(axis) = Marker(transport_map=(v, q, p=nothing) -> (v, isnothing(q) ? q :
+      axis == :x ? (-q[2], q[1], -q[4], q[3]) : (-q[4], -q[3], q[2], q[1])))
+    mk(line; E_ref=5e9) = Beamline(line; species_ref=Species("electron"), E_ref)
+    tune(tw) = scalar(tw.qspin isa Number ? tw.qspin : getterm(tw.qspin))
+    n0cols = ["n0x", "n0y", "n0z"]
+
+      # n0 points up in the arcs, whatever the bending direction and the start: in the ESR n0 is
+      # longitudinal at the start, with |n0y| ~ 1e-10 of either sign. The spin tune has the sign of
+      # the precession, aγ > 0 per turn: aγ = 40.8 here, and dν/dδ ≈ aγ
+    ring = include(joinpath(@__DIR__, "lattices", "esr.jl"))
+    tw = twiss(ring; rf_on=false, spin=true, chrom=2, cols=n0cols)
+    angle = [isnothing(e.BendParams) ? 0.0 : abs(e.g_ref*e.L) for e in ring.line[tw.df.index[1:end-1]]]
+    @test abs(tw.df.n0y[1]) < 1e-6 && abs(tw.df.n0z[1]) > 0.999
+    @test sum(angle.*tw.df.n0y[1:end-1])/sum(angle) > 0.95
+    @test tw.qspin[delta=1] ≈ 40 rtol=1e-2
+    for kw in ((rf_on=false, at=[1]), (; at=[1]), (rf_on=false, order=2, at=[length(ring.line)]))
+      t = twiss(ring; spin=true, cols=n0cols, kw...)
+      @test tune(t) ≈ tune(tw) atol=1e-6
+      kw.at == [1] && @test t.df.n0z[1] ≈ tw.df.n0z[1]
+    end
+    for sgn in (1, -1)
+      t = twiss(mk(cell(sgn)); rf_on=false, spin=true, cols=n0cols)
+      @test minimum(t.df.n0y) > 0.9 && sign(t.qspin[delta=1]) == sgn
+    end
+      # Snakes: with one, n0 is horizontal, with two around x and z it points up in one arc and down in
+      # the other: spin tune 1/2, the sign from n0 at the start, the same after tiny changes
+    for dk in (0, 1e-9, -1e-9)
+      t1 = twiss(mk([cell(1, dk); snake(:z); cell()]); rf_on=false, spin=true, cols=n0cols, at=[1, 5])
+      t2 = twiss(mk([cell(1, dk); snake(:z); cell(); cell(); snake(:x); cell()]); rf_on=false, spin=true,
+                 cols=n0cols, at=[1, 12])
+      @test abs(tune(t1)) ≈ 0.5 atol=1e-3
+      @test abs(tune(t2)) ≈ 0.5 atol=1e-3
+      @test t1.df.n0z[1] > 0.99 && t2.df.n0y[1] > 0.99 && t2.df.n0y[2] < -0.99
+    end
+
+      # l0, n0, m0 are transported by the spin along the closed orbit; l, n, m are orthonormal and
+      # periodic; the spin phase at the end is the spin tune. Also behind a snake, and with RF
+    vec3(df, v) = Matrix(df[:, ["$(v)x", "$(v)y", "$(v)z"]])
+    qmul(p, q) = (p[1]*q[1] - p[2]*q[2] - p[3]*q[3] - p[4]*q[4], p[1]*q[2] + p[2]*q[1] + p[3]*q[4] - p[4]*q[3],
+                  p[1]*q[3] - p[2]*q[4] + p[3]*q[1] + p[4]*q[2], p[1]*q[4] + p[2]*q[3] - p[3]*q[2] + p[4]*q[1])
+    rotate(q, s) = collect(qmul(qmul(q, (0.0, s...)), (q[1], -q[2], -q[3], -q[4])))[2:4]
+    frame = ["$v$c" for v in ("l", "m", "n", "l0", "m0", "n0") for c in ("x", "y", "z")]
+    rf = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    for (line, kw) in ((cell(), (; rf_on=false)), ([cell(); snake(:x); cell(); snake(:x); cell()], (; rf_on=false)),
+                       ([cell(); rf], (;))), order in (1, 2)
+      bl = mk(line)
+      tw = twiss(bl; kw..., spin=true, order, cols=[frame; "phispin"; "x"; "px"; "y"; "py"; "pz"])
+      df = tw.df
+      v0 = [df.x[1] df.px[1] df.y[1] df.py[1] 0.0 df.pz[1]]
+      q = track(bl; v0, kw..., spin=true, at=:).data.q[1, :, :, end]
+      @test maximum(norm(rotate(q[:, i], vec3(df, v)[1, :]) .- vec3(df, v)[i, :])
+                    for v in ("l0", "n0", "m0"), i in axes(df, 1)) < 1e-12
+      for i in axes(df, 1)
+        F = [vec3(df, "l")[i, :] vec3(df, "n")[i, :] vec3(df, "m")[i, :]]
+        @test F'*F ≈ [1 0 0; 0 1 0; 0 0 1] atol=1e-12
+        @test sum(F[:, 1].*[F[2,2]*F[3,3] - F[3,2]*F[2,3], F[3,2]*F[1,3] - F[1,2]*F[3,3],
+                            F[1,2]*F[2,3] - F[2,2]*F[1,3]]) ≈ 1 atol=1e-12 # (l ⋅ (n × m))
+      end
+      @test all(v -> vec3(df, v)[1, :] ≈ vec3(df, v)[end, :], ("l", "n", "m"))
+      @test abs(rem(df.phispin[end] - tune(tw), 1, RoundNearest)) < 1e-10
+    end
+      # The dependence on δ, each column with its own orders, against a complete order 4 and against
+      # differences of the columns at other δ
+    bl = mk(cell())
+    kw = (; rf_on=false, spin=true, at=[1, 4, 7])
+    cols = ["lx", "mz", "nx", "l0x", "m0z", "n0x", "phispin"]
+    t4 = twiss(bl; kw..., order=4, cols=["d$c$e" for c in cols for e in ("", "_2")]).df
+    for c in names(t4)
+      startswith(c, "d") && @test twiss(bl; kw..., cols=[c]).df[!, c] ≈ t4[!, c] rtol=1e-9 atol=1e-11
+    end
+    shifted(delta0) = twiss(bl; kw..., delta0, cols).df
+    dp, dm = shifted(1e-5), shifted(-1e-5)
+    for c in cols
+      @test (dp[!, c] .- dm[!, c])./2e-5 ≈ t4[!, "d$c"] rtol=1e-5 atol=1e-6
+    end
   end
 
   @testset "Phases and tunes with few rows" begin

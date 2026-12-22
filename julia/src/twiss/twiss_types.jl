@@ -169,7 +169,7 @@ function Base.show(io::IO, tw::Twiss)
   show(io, df; eltypes=true, column_labels = [names(df), units], reserved_display_lines = 2+count+4)
 end
 
-struct TwissInternal{T,F,M,P,D,R}
+struct TwissInternal{T,F,M,P,D,S,R}
   s::Vector{T}
   name::Vector{String}
   kind::Vector{String}
@@ -185,6 +185,7 @@ struct TwissInternal{T,F,M,P,D,R}
   damp1::D
   damp2::D
   damp3::D
+  phispin::S # the spin phase advance from the start, modulo 1 (nothing without spin)
   r_and_tunes::R
   delta0::Float64 # δ of the orbit of a coasting beam
 end
