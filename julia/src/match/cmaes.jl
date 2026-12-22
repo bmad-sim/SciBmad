@@ -266,8 +266,7 @@ function _cma_linear(prob)
   v0, J0 = zeros(length(idx)), zeros(length(idx), n)
   try
     for (k, x) in enumerate(points)
-      setknobs!(knobs, x)
-      v, J = _evaluate(exprs, knobs, true)
+      v, J = _evaluate_at(exprs, knobs, x, true)
       if k == 1
         v0, J0 = v, J
         continue
@@ -282,8 +281,6 @@ function _cma_linear(prob)
   catch err
     err isa InterruptException && rethrow()
     lin .= false # (some cannot be computed or differentiated)
-  finally
-    setknobs!(knobs, x0)
   end
   keep = let J0 = J0 # (J0 is reassigned above: captured, it would be boxed)
     [i for i in eachindex(idx) if lin[i] && any(!=(0), view(J0, i, :)) &&
@@ -613,9 +610,7 @@ function _optimize!(prob::OptimizeProblem, solver::CMAES, maxiter, verbose, call
       break
     end
   end
-  res = _cma_result(prob, solver, maxiter, st, x0, evaluations, history, t_start, status)
-  setknobs!(prob, res.x)
-  return res
+  return _cma_result(prob, solver, maxiter, st, x0, evaluations, history, t_start, status)
 end
 
 # The result of CMAES from its state: the best of the runs of each weight vector among those at

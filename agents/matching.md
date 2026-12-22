@@ -227,11 +227,22 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     reference, no row within a changed element. Cost hardly depends on the number of knobs: 252 chromatic and
     driving terms in 34 knobs on an ESR with 5507 elements, 1.13, one thread: 5.5 s (52 s with the knobs in the
     TPSA; 0.9.4: 143 s); agrees with 0.9.4 to 2e-9. `_VARIATION` forces one or the other in tests.
-  - The lattice holds numbers except under `_KNOBS_LOCK` (`_with_knobs`: set, `BTBL.prepare`, reset); after
-    that a tracking does not read the elements. `_map_threads` waits for all tasks before an error goes on
-    and `cancel` stops the others: else they set knobs after the lattice was restored.
-    `_with_knobs` runs in one thread (`_serial`): a getter can contain an evaluation, whose tasks would wait for the
-    lock while it waits for them (a deadlock). Tasks that a getter spawns itself still would.
+  - Simultaneous calls: the knobs are set in a `withvalues` of Beamlines (`_with_knobs`: set, `BTBL.prepare`), so that
+    only the task that does it sees them, in elements, contexts and Controllers, also in what a `DefExpr` or a
+    function captured; the lattice is never changed. After `prepare` a tracking does not read the elements.
+    `_at(f, knobs, x)` is an evaluation at `x`. Only `optimize!` sets the knobs, at its end (`_optimize_and_set!`;
+    `set_knobs=false`: not). `_registered`: an `optimize!` that sets them and another call on the same Beamline at the
+    same time are an error.
+  - Knobs whose state is not in the lattice (`_is_shared`: function knobs, objects of the user) cannot be private: an
+    evaluation with one runs alone (`_exclusive`; all others wait, as they may read what it sets: `DefExpr(() ->
+    mine.k)`), and its tasks set them one after the other (`_locked`, `_KNOBS_LOCK`). `_with_knobs` is then in one
+    thread (`_serial`): a getter can contain an evaluation, whose tasks would wait for the lock while it waits for
+    them (a deadlock). Two evaluations at the same time that both start one with a shared knob in a getter would
+    wait for each other.
+  - A function knob or a Controller can set parameters to other values than they have: `_evaluate` sets them first
+    (private), else the trackings with and without the knobs are of different lattices.
+  - The current Descriptor is that of `GTPSA.with_descriptor` in `_with_knobs` and `_twiss_track` (a transport map
+    can convert numbers). `_map_threads` waits for all tasks before an error goes on, and `cancel` stops the others.
   - `_check_controller`: a `Controller` whose functions use the present value of what they set (`ele.Kn1 + d`) is an
     error as a knob: the lattice depends on how often it was set, so that the evaluation was at another point.
   Each leaf is reduced to a Taylor series in the knobs alone (`_to_p`, `_store_leaves!`: the part without phase

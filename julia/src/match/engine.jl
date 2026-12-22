@@ -3,7 +3,8 @@
 # The knobs are set to value + GTPSA parameter, every TwissExpr used is computed with one twiss
 # call (only the columns and rows used), each quantity is reduced to a Taylor series in the knobs
 # alone (a parameter-only Descriptor), and the expression trees are evaluated with these. The
-# lattice is always restored.
+# knobs are set in a withvalues of Beamlines: only the task that does it sees them, and the lattice
+# is not changed. So any number of evaluations can run at the same time, also with one lattice.
 #
 # Truncation orders: each quantity has its orders in the variables, in δ and in total (_leaf_orders), and
 # the knobs add the orders of the derivatives taken in them. The quantities of a TwissExpr are
@@ -12,9 +13,9 @@
 # (_layout). twiss finds the closed orbit as a function of the knobs in small TPSAs first (_twiss_fixed). With
 # many knobs, or high orders in δ, a coasting beam is tracked without them instead, and only the elements that
 # they change once more with each (_twiss_variation).
-# The lattice holds numbers, except while the elements are prepared for a tracking (_prepare_with), one
-# tracking at a time. (The sources that share a TPSA, see below, and those with lengths that depend on knobs,
-# are computed with the knobs set in the lattice, first and alone.)
+# The knobs are Taylor series only while the elements are prepared for a tracking (_prepare_with). (The sources
+# that share a TPSA, see below, and those with lengths that depend on knobs, are computed with the knobs set,
+# first and alone.) Knobs whose state is not in the lattice (_is_shared) cannot be private: see _exclusive.
 #
 # If a TwissExpr starts from the map of another one or from given parameters (a_initial, initial), all
 # share one TPSA: for a quantity that needs phase space order v and derivatives of total order n in
@@ -159,6 +160,9 @@ function _knob_value(k::Knob)
     error(LazyString(
       lazy"Knob $(k.name) is a vector: give one entry (e.g. `@knob obj.property[1]`), or vary ",
       "it in optimize!/value_and_jacobian, where it is one knob per entry."))
+  elseif k.obj isa AbstractParams
+    # (setting a parameter of the element can replace the group: the knob would then change nothing)
+    error(lazy"Knob $(k.name) is on a parameter group of an element: give the element, e.g. `Knob(qf, :Kn1)`")
   elseif !(x isa Union{AbstractFloat,Integer,Rational})
     error(LazyString(
       lazy"Knob $(k.name) holds a $(typeof(x)), not a plain number. If it is left over from ",
@@ -177,8 +181,7 @@ mutable struct _Knobs
   orders::Vector{Int}
   mixed::Int
   n::Int
-  bls::Vector{Beamline} # those a function knob may change
-  vectors::Vector{Tuple{Any,Symbol,Any}} # (object, property, vector of numbers) with knobs as entries
+  shared::Vector{Knob} # those that all tasks see (_is_shared)
   threads::Int # the threads for the twiss calls of one TwissExpr (the others share the rest)
   cancel::Threads.Atomic{Bool} # an error in one thread: no other tracking is started
   # Those of a twiss call: whether derivatives in δ and a knob are needed, and the chunks of the knobs (their
@@ -186,15 +189,73 @@ mutable struct _Knobs
   delta::Bool
   chunks::Vector{Vector{Int}}
 end
-_Knobs(knobs, x0, orders, mixed, n, bls, vectors=Tuple{Any,Symbol,Any}[], threads=Threads.nthreads()) =
-  _Knobs(knobs, x0, orders, mixed, n, bls, vectors, threads, Threads.Atomic{Bool}(false), true, Vector{Int}[])
+_Knobs(knobs, x0, orders, mixed, n, threads) =
+  _Knobs(knobs, x0, orders, mixed, n, filter(_is_shared, knobs), threads, Threads.Atomic{Bool}(false), true, Vector{Int}[])
 _copy_knobs(k::_Knobs, delta) =
-  _Knobs(k.knobs, k.x0, k.orders, k.mixed, k.n, k.bls, k.vectors, k.threads, k.cancel, delta, Vector{Int}[])
+  _Knobs(k.knobs, k.x0, k.orders, k.mixed, k.n, k.shared, k.threads, k.cancel, delta, Vector{Int}[])
 
-# Held while the knobs are Taylor series in the lattice, and while Descriptors are made: a new one becomes the
-# current one of GTPSA, with which numbers set next to a knob are converted. (One for all evaluations, as
-# the current Descriptor is one for all threads. Several at once need different lattices)
+# Whether the state of a knob is not (only) in the lattice: that of a function knob, whose functions may use
+# anything, or of an object of the user. All tasks see it when it is set (withvalues cannot make it private)
+_is_shared(k::Knob) =
+  isnothing(k.prop) || !(k.obj isa Union{LatElement,Context,Controller,Beamline,Branch,Lattice})
+
+# An evaluation with such knobs runs alone (_exclusive), as others, also without them, may use what they set: it waits
+# for those that run, and others for it. Its tasks set the knobs one after the other (_locked), each setting all back
+const _EVALUATIONS = Vector{Tuple{Any,Bool}}() # those that run: (their private values, whether alone)
+const _EVALUATIONS_CHANGED = Threads.Condition(ReentrantLock())
+_exclusive(f, shared) = withvalues() do
+  _running(() -> isempty(shared) ? f() : _set_back(f, shared), Beamlines._private(), !isempty(shared))
+end
+# f() as an evaluation with the private values me, alone or not
+function _running(f, me, alone)
+  lock(_EVALUATIONS_CHANGED) do
+    # (not for the evaluation in whose getter this one is)
+    while any(e -> (alone || e[2]) && !_is_within(me, e[1]), _EVALUATIONS)
+      wait(_EVALUATIONS_CHANGED)
+    end
+    push!(_EVALUATIONS, (me, alone))
+  end
+  try
+    return f()
+  finally
+    lock(_EVALUATIONS_CHANGED) do
+      filter!(e -> e[1] !== me, _EVALUATIONS)
+      notify(_EVALUATIONS_CHANGED)
+    end
+  end
+end
 const _KNOBS_LOCK = ReentrantLock()
+_locked(f, shared) = isempty(shared) ? f() : lock(() -> _set_back(f, shared), _KNOBS_LOCK)
+function _set_back(f, shared)
+  # (an entry of a vector may have been set in place, or in a copy that holds Taylor series)
+  saved = [(k, _getknob(k), k.index == 0 ? nothing : getproperty(k.obj, k.prop)) for k in shared]
+  try
+    return f()
+  finally
+    withvalues() do # (what the functions set in the lattice was private already)
+      for (k, x, a) in saved
+        isnothing(a) || setproperty!(k.obj, k.prop, a)
+        _setknob!(k, x)
+      end
+    end
+  end
+end
+
+# The values of the knobs, and the knobs set to x in the lattice, not while another evaluation has set shared ones
+function _knob_values(knobs)
+  values() = Float64[_knob_value(k) for k in knobs]
+  return any(_is_shared, knobs) ? _exclusive(values, filter(_is_shared, knobs)) : values()
+end
+_commit!(knobs, x) = any(_is_shared, knobs) ?
+  _running(() -> setknobs!(knobs, x), Beamlines.PrivateValues(Beamlines._private()), true) : setknobs!(knobs, x)
+
+# f() with the knobs set to x, only for this task and those it starts
+function _at(f, knobs, x)
+  shared = filter(_is_shared, knobs)
+  run() = withvalues(() -> (setknobs!(knobs, x); f()))
+  return isempty(shared) ? run() : _exclusive(run, shared)
+end
+_evaluate_at(exprs, knobs, x, jac; kwargs...) = _at(() -> _evaluate(exprs, knobs, jac; kwargs...), knobs, x)
 
 # The knobs index of all, those of one chunk
 struct _KnobChunk
@@ -207,7 +268,7 @@ function _knobs_tpsa!(k::_Knobs, orders, coast)
   chunk, single = coast && k.n == 1 ? _chunks(k, orders, k.delta) : (length(first(_fixed_chunks(k))), false)
   # (one TPSA for all, also for a last chunk with fewer knobs)
   k.chunks = collect.(Iterators.partition(eachindex(k.knobs), chunk))
-  return lock(() -> _layout(k, 1:chunk, orders, coast, single), _KNOBS_LOCK)
+  return _layout(k, 1:chunk, orders, coast, single)
 end
 # The TPSA if lengths depend on the knobs: all variables to the highest order. The identity is tracked once,
 # with the knobs set in the lattice
@@ -240,51 +301,26 @@ end
 # The TPSAs of the fixed point: linear maps with all knobs, and functions of δ and of the knobs index alone to
 # order n (δ the first differential, then the knobs)
 _linear_tpsa(k::_Knobs, np=length(k.knobs)) =
-  lock(() -> np == 0 ? Descriptor(6, 1) : Descriptor(6, 1; np, to=1), _KNOBS_LOCK)
+  np == 0 ? Descriptor(6, 1) : Descriptor(6, 1; np, to=1)
 function _parameter_tpsa(k::_Knobs, index, n)
   orders = min.(k.orders[index], n)
-  isempty(index) && return lock(() -> Descriptor(1, n), _KNOBS_LOCK)
+  isempty(index) && return Descriptor(1, n)
   po = max(min(k.mixed, n), maximum(orders))
-  return lock(() -> Descriptor(1, n; np=length(index), po, ko=min(k.mixed, n), to=n, no=[n; orders]), _KNOBS_LOCK)
+  return Descriptor(1, n; np=length(index), po, ko=min(k.mixed, n), to=n, no=[n; orders])
 end
 
-# The knobs index set to their values plus the differentials offset+1, ... of the TPSA
-function _set_knobs!(k::_Knobs, tpsa, offset=6, index=eachindex(k.knobs))
-  GTPSA.desc_current = tpsa
-  for (obj, prop, a) in k.vectors # (copies that hold Taylor series)
-    setproperty!(obj, prop, copyto!(similar(a, typeof(first(a) + TI.mono(tpsa, 1))), a))
-  end
-  for (j, i) in enumerate(index)
-    _setknob!(k.knobs[i], k.x0[i] + TI.mono(tpsa, offset + j))
-  end
-  return
-end
-# The knobs set back to their values, and the parameters next to them in an element to numbers
-function _reset_knobs!(k::_Knobs)
-  for (obj, prop, a) in k.vectors
-    setproperty!(obj, prop, a)
-  end
-  for i in eachindex(k.knobs)
-    _setknob!(k.knobs[i], k.x0[i])
-  end
-  for knob in k.knobs
-    _scalarize_knob!(knob.obj)
-  end
-  for bl in k.bls, ele in bl.line
-    scalarize!(ele)
-  end
-  return
-end
-# f() with the knobs set as in _set_knobs!. In one thread: tasks of an evaluation in f (a getter can contain one)
-# would wait for the lock, and this one for them
-function _with_knobs(f, k::_Knobs, args...)
-  lock(_KNOBS_LOCK) do
-    try
-      _set_knobs!(k, args...)
-      _serial(f)
-    finally
-      _reset_knobs!(k)
+# f() with the knobs index set to their values plus the differentials offset+1, ... of the TPSA, to which numbers
+# next to them are converted, only for this task. In one thread if there are shared knobs: tasks of an evaluation
+# in f (a getter can contain one) would wait for the lock, and this one for them
+function _with_knobs(f, k::_Knobs, tpsa, offset=6, index=eachindex(k.knobs))
+  run() = withvalues() do
+    for (j, i) in enumerate(index)
+      _setknob!(k.knobs[i], k.x0[i] + TI.mono(tpsa, offset + j))
     end
+    f()
+  end
+  return GTPSA.with_descriptor(tpsa) do
+    _locked(isempty(k.shared) ? run : () -> _serial(run), k.shared)
   end
 end
 # For _track: prepares the elements with these knobs set
@@ -295,51 +331,31 @@ struct _Cancelled <: Exception end
 # A factor of the estimated time of _twiss_variation (for tests: Inf never uses it, 0 whenever it is possible)
 const _VARIATION = Ref(1.0)
 
-_scalarize_knob!(obj) = nothing
-_scalarize_knob!(obj::LatElement) = (scalarize!(obj); nothing)
-function _scalarize_knob!(obj::Controller)
-  for (target, _) in keys(obj.fcns)
-    _scalarize_knob!(target)
-  end
-  return
-end
-
 # An error if setting the knob twice to the same value does not give the same lattice: a Controller whose
 # functions use the present value of what they set, e.g. (ele; d) -> ele.Kn1 + d. The knobs are set several times
-_check_controller(k::Knob) = k.obj isa Controller && lock(() -> _check_controller(k, k.obj), _KNOBS_LOCK)
+_check_controller(k::Knob) = k.obj isa Controller && withvalues(() -> _check_controller(k, k.obj))
 function _check_controller(k::Knob, c::Controller)
-  saved = _controlled!(Tuple{Any,Symbol,Any}[], c)
-  values() = [getproperty(obj, prop) for (obj, prop, _) in saved if obj isa LatElement]
+  set = _controlled!(Tuple{LatElement,Symbol}[], Controller[], c)
+  values() = [getproperty(ele, prop) for (ele, prop) in set]
   x = _knob_value(k)
   x += 1e-3*max(1, abs(x))
-  once, twice = try
-    _setknob!(k, x)
-    v = values()
-    _setknob!(k, x)
-    v, values()
-  finally
-    for (obj, prop, v) in saved
-      obj isa Controller ? setfield!(obj, prop, v) : setproperty!(obj, prop, v)
-    end
-  end
-  isequal(once, twice) || error(LazyString(
+  _setknob!(k, x)
+  once = values()
+  _setknob!(k, x)
+  isequal(once, values()) || error(LazyString(
     lazy"Knob $(k.name): its Controller changes the present values of the parameters it controls (e.g. ",
     "`(ele; d) -> ele.Kn1 + d`), so that they depend on how often it was set. Use functions of its variables ",
     "alone, or a `DefExpr` and a variable of the Beamline's context."))
   return
 end
-# (object, property, value) of all that a Controller sets, also through others, and of the variables of these
-function _controlled!(saved, c::Controller)
-  any(s -> s[1] === c, saved) && return saved
-  push!(saved, (c, :vars, c.vars))
+# (element, property) of all that a Controller sets, also through others
+function _controlled!(set, seen, c::Controller)
+  any(s -> s === c, seen) && return set
+  push!(seen, c)
   for (obj, prop) in keys(c.fcns)
-    if obj isa Controller
-      _controlled!(saved, obj)
-    else # (a property that is not stored, e.g. Kn1L if Kn1 is, has no raw value)
-      push!(saved, (obj, prop, try rawget(obj, prop) catch; getproperty(obj, prop) end))
-    end
+    obj isa Controller ? _controlled!(set, seen, obj) : push!(set, (obj, prop))
   end
-  return saved
+  return set
 end
 
 # The part of the Taylor series t with the phase space monomial varmono, as a Taylor series in the
@@ -534,16 +550,7 @@ function _run_tasks!(st::_EvalState, sources, pzero)
     end
   end
   cancel = last(first(first(sources))).knobs.cancel
-  tables = try
-    _map_threads(run_source, cancel, sources)
-  catch err
-    # Threads share GTPSA's current Descriptor: a transport map that converts numbers to Taylor series
-    # fails (Taylor series of different Descriptors)
-    err isa GTPSA.GTPSAError && Threads.nthreads() > 1 || rethrow()
-    cancel[] = false
-    @warn "Computing the derivatives in several threads failed, now in one. A transport map that converts numbers to Taylor series?" exception=err maxlog=1
-    _serial(() -> map(run_source, sources))
-  end
+  tables = _map_threads(run_source, cancel, sources)
   for (calls, ts) in zip(sources, tables)
     k = 0
     for (leaves, task) in calls
@@ -606,10 +613,8 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
                       as_taylor_series=(!isnothing(pzero) || needmaps), _orders=orders,
                       _knobs=knobs, kw...)::Union{Twiss,_TwissTask}
   if full
-    t = lock(_KNOBS_LOCK) do
-      tpsa = _full_tpsa(knobs, orders)
-      _with_knobs(() -> run(tpsa, nothing, nothing), knobs, tpsa)
-    end
+    tpsa = _full_tpsa(knobs, orders)
+    t = _with_knobs(() -> run(tpsa, nothing, nothing), knobs, tpsa)
   else
     t = run(D, orders, knobs)
   end
@@ -695,11 +700,53 @@ function _knobs(ks)
   return knobs
 end
 
+# The values of the leaves of the collection c, as Taylor series in the knobs seeds, in an _EvalState
+function _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
+  x0 = Float64[_knob_value(k) for k in seeds]
+  foreach(_check_controller, seeds)
+  st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}())
+  isnothing(known) || merge!(st.vals, known)
+  knobs = nothing
+  # The TPSA of the parameters alone, and that of the sources that share one
+  V = n + maximum(_source_order(g.src, g.leaves) for g in c.groups; init=1)
+  st.pvars = n > 0 ? vars(Descriptor(length(orders), n; no=orders)) : nothing
+  po = max(n, maximum(orders; init=0))
+  D = n > 0 ? Descriptor(6, V; np=length(orders), po, ko=po, to=V, no=[fill(V, 6); orders]) : Descriptor(6, V)
+  pzero = n > 0 ? zero(st.pvars[1]) : nothing
+  dzero = zero(first(vars(D)))
+  own(g) = g.src isa TwissExpr && _own_tpsa(g.src, g.leaves)
+  if n > 0
+    # (a tracking has an overhead that does not depend on the number of knobs: they are only divided if
+    # there are fewer TwissExprs than threads)
+    knobs = _Knobs(seeds, x0, orders, mixed, n, max(1, Threads.nthreads() ÷ max(1, count(own, c.groups))))
+  end
+  # First the sources that share the TPSA D and the getters, with the knobs set in it
+  shared() = begin
+    for g in c.groups
+      (own(g) || !isnothing(known) && haskey(known, first(g.leaves))) && continue
+      _run_group!(st, _at_level(g.src, fidelity), g.leaves, D, dzero, pzero)
+    end
+    for g in c.getters
+      st.vals[g] = _to_p(g.f(), (0, 0, 0, 0, 0, 0), pzero)
+    end
+  end
+  isnothing(knobs) ? shared() : _with_knobs(shared, knobs, D)
+  # Then the others, each with its own TPSAs
+  sources = Any[]
+  for g in c.groups
+    own(g) && (isnothing(known) || !haskey(known, first(g.leaves))) || continue
+    calls = filter(!isnothing, _run_group!(st, _at_level(g.src, fidelity), g.leaves, D, dzero, pzero, knobs))
+    isempty(calls) || push!(sources, calls)
+  end
+  isempty(sources) || _run_tasks!(st, sources, pzero)
+  return st
+end
+
 # Values of the expressions and, if jac, their derivatives in the knobs vary. known: values of
 # leaves computed already (of whole sources, by a batched run), whose sources are not run.
 # (@constprop: with complex_ok=false, inference then knows the values are real)
 Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{Knob},
-                                               jac::Bool; complex_ok::Bool=false, known=nothing)
+                                               jac::Bool; complex_ok::Bool=false, known=nothing, fidelity=nothing)
   for e in exprs
     e isa Union{LatticeExpr,Real} || error(LazyString(
       lazy"Expected expressions (LatticeExpr), got a $(typeof(e)). (A vector of expressions ",
@@ -746,57 +793,20 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
       length(m) + varied > 1 && (mixed = max(mixed, sum(last, m) + (jac && !isempty(vary))))
     end
   end
-  V = n + maximum(_source_order(g.src, g.leaves) for g in c.groups; init=1)
-  x0 = Float64[_knob_value(k) for k in seeds]
-  foreach(_check_controller, seeds)
-  st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}())
-  isnothing(known) || merge!(st.vals, known)
-  desc_old = GTPSA.desc_current
-  knobs = nothing
-  try
-    # The TPSA of the parameters alone, and that of the sources that share one
-    st.pvars, D = lock(_KNOBS_LOCK) do
-      pvars = n > 0 ? vars(Descriptor(length(orders), n; no=orders)) : nothing
-      po = max(n, maximum(orders; init=0))
-      pvars, (n > 0 ? Descriptor(6, V; np=length(orders), po, ko=po, to=V, no=[fill(V, 6); orders]) : Descriptor(6, V))
-    end
-    pzero = n > 0 ? zero(st.pvars[1]) : nothing
-    dzero = zero(first(vars(D)))
-    own(g) = g.src isa TwissExpr && _own_tpsa(g.src, g.leaves)
-    if n > 0
-      # Vectors with varied entries hold the Taylor series in copies, and get the original back
-      vectors = Tuple{Any,Symbol,Any}[]
-      for k in seeds
-        k.index == 0 || any(s -> s[1] === k.obj && s[2] === k.prop, vectors) ||
-          push!(vectors, (k.obj, k.prop, getproperty(k.obj, k.prop)))
+  sources() = GTPSA.with_descriptor(() -> _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity))
+  st = _registered(false, exprs) do
+    # A function knob or a Controller may set parameters to other values than they have now: first set, so that
+    # the trackings with and without the knobs are of the same lattice
+    if any(k -> isnothing(k.prop) || k.obj isa Controller, seeds)
+      _exclusive(filter(_is_shared, seeds)) do
+        for k in seeds
+          _setknob!(k, _knob_value(k))
+        end
+        sources()
       end
-      bls = any(k -> isnothing(k.prop), seeds) ?
-            unique(bl for g in c.groups for bl in _source_beamlines(g.src)) : Beamline[]
-      # (a tracking has an overhead that does not depend on the number of knobs: they are only divided if
-      # there are fewer TwissExprs than threads)
-      knobs = _Knobs(seeds, x0, orders, mixed, n, bls, vectors, max(1, Threads.nthreads() ÷ max(1, count(own, c.groups))))
+    else
+      _exclusive(sources, filter(_is_shared, seeds))
     end
-    # First the sources that share the TPSA D and the getters, with the knobs set in it
-    shared() = begin
-      for g in c.groups
-        (own(g) || !isnothing(known) && haskey(known, first(g.leaves))) && continue
-        _run_group!(st, g.src, g.leaves, D, dzero, pzero)
-      end
-      for g in c.getters
-        st.vals[g] = _to_p(g.f(), (0, 0, 0, 0, 0, 0), pzero)
-      end
-    end
-    isnothing(knobs) ? shared() : _with_knobs(shared, knobs, D)
-    # Then the others, each with its own TPSAs
-    sources = Any[]
-    for g in c.groups
-      own(g) && (isnothing(known) || !haskey(known, first(g.leaves))) || continue
-      calls = filter(!isnothing, _run_group!(st, g.src, g.leaves, D, dzero, pzero, knobs))
-      isempty(calls) || push!(sources, calls)
-    end
-    isempty(sources) || _run_tasks!(st, sources, pzero)
-  finally
-    lock(() -> GTPSA.desc_current = desc_old, _KNOBS_LOCK)
   end
   # Complex values (e.g. h terms) are values (complex_ok), but not residuals of a match
   rs = Any[_peval(e, st) for e in exprs]
@@ -824,6 +834,9 @@ end
 # The keywords of a source that a fidelity level (see CMAES) can set
 _fidelity_keys(src) = ()
 
+# The source with the keywords of a fidelity level that it takes
+_at_level(src, fidelity) = src
+
 # The sources of the expressions exprs
 function _sources(exprs)
   c = _Collection()
@@ -848,7 +861,7 @@ end
 
 # The values of the expressions for each candidate X[c, :] of the knobs (rows of vals), and
 # whether they could be computed (ok[c]). Sources that batch (_run_group_batch) are run once for
-# all candidates, the others once per candidate. The knobs are set back afterwards. fidelity:
+# all candidates, the others once per candidate. The knobs are not changed. fidelity:
 # keyword arguments that replace those of the sources that take them, during the evaluation
 function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMatrix;
                          fidelity=nothing)
@@ -864,22 +877,12 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
   end
   n = size(Xw, 1)
   known = [IdDict{Any,Any}() for _ in 1:n]
-  x0 = Float64[_knob_value(k) for k in knobs]
   vals = fill(NaN, n, length(exprs))
   ok = fill(true, n)
-  saved = Tuple{Dict{Symbol,Any},Symbol,Any}[] # (the keyword arguments replaced, and the old ones)
-  try
-    if !isnothing(fidelity)
-      _check_fidelity(exprs, fidelity)
-      for g in c.groups, k in keys(fidelity)
-        k in _fidelity_keys(g.src) || continue
-        kw = getfield(g.src, :kwargs)
-        push!(saved, (kw, k, get(kw, k, _NoValue())))
-        kw[k] = fidelity[k]
-      end
-    end
+  isnothing(fidelity) || _check_fidelity(exprs, fidelity)
+  _registered(false, exprs) do
     for g in c.groups
-      b = _run_group_batch(g.src, g.leaves, knobs, Xw)
+      b = _exclusive(() -> _run_group_batch(_at_level(g.src, fidelity), g.leaves, knobs, Xw), Knob[])
       isnothing(b) && continue
       for k in 1:n
         merge!(known[k], b[k])
@@ -887,8 +890,7 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
     end
     for k in 1:n
       v = try
-        setknobs!(knobs, view(Xw, k, :))
-        _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k])[1]
+        _at(() -> _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k], fidelity)[1], knobs, view(Xw, k, :))
       catch err
         err isa InterruptException && rethrow()
         ok[k] = false
@@ -898,15 +900,40 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
                                  "`real` or `imag` of it")
       vals[k, :] .= v
     end
-  finally
-    setknobs!(knobs, x0)
-    for (kw, k, v) in reverse(saved)
-      v isa _NoValue ? delete!(kw, k) : (kw[k] = v)
-    end
   end
   return vals, ok
 end
-struct _NoValue end
+
+# The calls that run: (their private values, the Beamlines they use, whether they set knobs in the lattice at
+# their end). A call that does cannot overlap with another one on the same Beamline, which would find other
+# values in the middle of its calculations
+const _CALLS = Vector{Tuple{Any,Vector{Beamline},Bool}}()
+const _CALLS_LOCK = ReentrantLock()
+# f(), of a call that sets knobs at its end (writes) with set(f()), on the Beamlines of the expressions
+function _registered(f, writes, exprs, set=identity)
+  bls = unique!(Beamline[bl for src in _sources(exprs) for bl in _source_beamlines(src)])
+  call = nothing
+  try
+    r = withvalues() do
+      me = Beamlines._private()
+      within(p) = !isnothing(me.parent) && _is_within(me.parent, p) # (an evaluation of an optimization, or in a getter)
+      lock(_CALLS_LOCK) do
+        any(c -> (writes || c[3]) && !within(c[1]) && any(b -> any(x -> x === b, bls), c[2]), _CALLS) && error(LazyString(
+          "Another evaluation or optimization of this Beamline is running, and one of the two is an `optimize!` ",
+          "that sets the knobs at its end. Use `optimize!(...; set_knobs=false)` for all that run at the same time: ",
+          "the result has the values of the knobs, and `setknobs!(res.problem, res.x)` sets them."))
+        push!(_CALLS, (me, bls, writes))
+      end
+      call = me
+      f()
+    end
+    set(r)
+    return r
+  finally
+    isnothing(call) || lock(() -> filter!(c -> c[1] !== call, _CALLS), _CALLS_LOCK)
+  end
+end
+_is_within(p, call) = p === call || (!isnothing(p.parent) && _is_within(p.parent, call))
 
 # A source that batches: the values of its leaves for each candidate X[c, :] of the knobs, from
 # one run; nothing for the others
@@ -934,11 +961,12 @@ Not exported, because DifferentiationInterface exports a function of the same na
 The current values of the expressions ([`LatticeExpr`](@ref)s) `exprs` and their exact derivatives
 in the `knobs` ([`Knob`](@ref)s, or `obj => :property` pairs): `jacobian[i, j]` is the derivative of
 `exprs[i]` (in the order of `vec(exprs)`) in `knobs[j]`. For a single expression, the value and its
-gradient are returned. With `x`, the knobs are first set to the values `x` (and stay there).
+gradient are returned. With `x`, they are those at the values `x` of the knobs. The knobs are not changed, so
+that several tasks can call this at the same time, also for the same lattice.
 
 The derivatives are computed by automatic differentiation: the knobs are made parameters of the
 truncated power series (GTPSA) of one `twiss` call per [`lz_twiss`](@ref), with the truncation
-orders the expressions need, and the knobs are set back to their values afterwards.
+orders the expressions need.
 """
 function value_and_jacobian(e::Union{LatticeExpr,Real}, knobs)
   vals, J = _evaluate(Any[e], _knobs(knobs), true; complex_ok=true)
@@ -949,8 +977,8 @@ function value_and_jacobian(e::AbstractArray, knobs)
   return reshape(vals, size(e)), J
 end
 function value_and_jacobian(e, knobs, x)
-  setknobs!(knobs, x)
-  return value_and_jacobian(e, knobs)
+  ks = _knobs(knobs)
+  return _at(() -> value_and_jacobian(e, ks), ks, x)
 end
 
 """

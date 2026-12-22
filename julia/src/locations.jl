@@ -13,7 +13,7 @@ end
 function _is_or_inherits(ele, sel)
   while true
     ele === sel && return true
-    pdict = getfield(ele, :pdict)
+    pdict = Beamlines._pdict(ele)
     haskey(pdict, InheritParams) || return false
     ele = pdict[InheritParams].parent
   end
@@ -27,7 +27,7 @@ function _placements(line, sels)
     while true
       idxs = get(found, ele, nothing)
       isnothing(idxs) || push!(idxs, i)
-      pdict = getfield(ele, :pdict)
+      pdict = Beamlines._pdict(ele)
       haskey(pdict, InheritParams) || break
       ele = pdict[InheritParams].parent
     end

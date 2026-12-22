@@ -412,9 +412,8 @@ function twiss(
   end
 
   if isnothing(tpsa)
-    storedesc = GTPSA.desc_current
-    tpsa = isnothing(_knobs) ? _twiss_tpsa(orders, coast) : _knobs_tpsa!(_knobs, orders, coast)
-    GTPSA.desc_current = storedesc # Don't reset the global
+    # (with_descriptor: it does not become the current one)
+    tpsa = GTPSA.with_descriptor(() -> isnothing(_knobs) ? _twiss_tpsa(orders, coast) : _knobs_tpsa!(_knobs, orders, coast))
   elseif explicit_orders
     @info "`tpsa` has been explicitly provided: ignoring `order`/`chrom` inputs"
   end
@@ -612,9 +611,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
     if isnothing(tr_steps) && !sparse && !isnothing(maps) && isnothing(a0_rows)
       tr_steps = tr # (the identity, tracked to every step)
     elseif isnothing(tr_steps)
-      storedesc = GTPSA.desc_current
-      tpsa1 = Descriptor(6, 1)
-      GTPSA.desc_current = storedesc
+      tpsa1 = GTPSA.with_descriptor(() -> Descriptor(6, 1))
       eye1 = _twiss_make_identity(v0_and_coast[1], tpsa1, Val{coast}(), Val{false}())
       # (with the numbers of TPS parameters of the lattice, and a time of that type)
       tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, 0.0, no_locations,
@@ -795,18 +792,16 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
   no_locations = (similar(s, 0), Int[], String[], String[], Int[])
   v0 = v0_and_coast[1]
   nq = coast ? 4 : 6 # (the coordinates that have a fixed point)
+  shared = isnothing(knobs) ? Knob[] : knobs.shared
   n_knobs = length(index_all) # (all knobs or none)
-  # (without knobs, the Descriptors made here are not left the current one)
-  storedesc = GTPSA.desc_current
   track(v; kw...) = _twiss_track(v, nothing, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
                                  in_body_coordinates, p_over_q_ref; kw...).bunch.v
   n0 = nothing
-  if spin # (the numbers of the lattice, not to be changed meanwhile)
-    track_n0() = _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref)
-    n0 = isnothing(knobs) ? track_n0() : lock(track_n0, _KNOBS_LOCK)
+  if spin
+    n0 = _locked(() -> _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref), shared)
   end
 
-  tpsa1 = isnothing(knobs) ? Descriptor(6, 1) : _linear_tpsa(knobs, n_knobs)
+  tpsa1 = GTPSA.with_descriptor(() -> isnothing(knobs) ? Descriptor(6, 1) : _linear_tpsa(knobs, n_knobs))
   eye1 = _twiss_make_identity(v0, tpsa1, Val{coast}(), Val{false}())
   tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, zero(s[1]), no_locations,
                           every_step ? collect(0:last(step_save)) : Int[], in_body_coordinates,
@@ -824,7 +819,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
     function higher_orders(index)
       x = nothing
       for o in 2:n
-        tpsa_p = isnothing(knobs) ? Descriptor(1, o) : _parameter_tpsa(knobs, index, o)
+        tpsa_p = GTPSA.with_descriptor(() -> isnothing(knobs) ? Descriptor(1, o) : _parameter_tpsa(knobs, index, o))
         p = [TI.mono(tpsa_p, i) for i in 1:1+length(index)]
         zer = zero(p[1])
         x = isnothing(x) ? [sum(eta[k,q]*p[i] for (i, q) in enumerate([1; 1 .+ index]); init=zer) for k in 1:nq] :
@@ -851,19 +846,19 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
       end
     end
   end
-  isnothing(knobs) && (GTPSA.desc_current = storedesc)
   return (; tr_steps, n0, orbit=[k == 5 && coast ? v0[5] : TI.scalar(m1.v[k]) for k in 1:5+!coast], terms)
 end
 
 # [f(x) for x in xs], in threads if there are several. After an error the others are told to stop (cancel),
-# and it is thrown when all have ended: none of them sets knobs any more
+# and it is thrown when all have ended
 function _map_threads(f, cancel, xs)
   if Threads.nthreads() == 1 || length(xs) == 1 || get(task_local_storage(), :scibmad_serial, false)
     return map(f, xs)
   end
+  private = Beamlines._private() # (the values of the knobs. On Julia 1.10 a task does not inherit them in all cases)
   tasks = map(xs) do x
     Threads.@spawn try
-      f(x)
+      isnothing(private) ? f(x) : Beamlines._with_private(() -> f(x), private)
     catch
       cancel[] = true
       rethrow()
@@ -918,7 +913,7 @@ function _twiss_variation(setup, fixed, knobs, orders)
   (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, step_save, v0_and_coast, delta_orbit, tpsa) = setup
   v, d = orders[1], orders[2]
   to = TI.totalord(tpsa)
-  tpsa_f, tpsa_w, tpsa_k = lock(_KNOBS_LOCK) do
+  tpsa_f, tpsa_w, tpsa_k = GTPSA.with_descriptor() do
     Descriptor(5, v + 1; np=1, po=d, to=max(to, v + 1), no=[fill(v + 1, 4); 1; d]),
     Descriptor(5, v; np=1, po=d, to=max(v, min(to - 1, v + d)), no=[fill(v, 4); 1; d]),
     _layout(knobs, 1:1, orders, true, true)
@@ -928,7 +923,7 @@ function _twiss_variation(setup, fixed, knobs, orders)
                 p_over_q_ref=p_over_q_ref)
   prepare(bl) = BTBL.prepare(bunch, bl; scalar_params=false, rf_on, batch_start=batch_index)
   # The elements that a knob changes (one chain each, at a constant reference energy), then those of each knob
-  chains0 = lock(() -> prepare(bl), _KNOBS_LOCK)
+  chains0 = _locked(() -> prepare(bl), knobs.shared)
   length(chains0) == length(bl.line) && all(c -> c.p_over_q_ref_exit === p_over_q_ref, chains0) || return nothing
   chains = _with_knobs(() -> prepare(bl), knobs, _linear_tpsa(knobs))
   at = findall(i -> chains[i] !== chains0[i], eachindex(chains))
@@ -1143,7 +1138,7 @@ function _twiss_initial_map(initial, tpsa)
   detc = c11*c22 - c12*c21
   scalar(detc) < 1 || error("`initial`: the coupling matrix has a determinant >= 1")
   g = sqrt(1 - detc)
-  # (Any: a literal with Taylor series would convert the zeros with GTPSA.desc_current)
+  # (Any: a literal with Taylor series would convert the zeros with the current Descriptor)
   V = Any[g 0 c11 c12; 0 g c21 c22; -c22 c12 g 0; c21 -c11 0 g]
   b1, b2 = sqrt(vals[:beta1]), sqrt(vals[:beta2])
   N = Any[b1 0 0 0; -vals[:alpha1]/b1 1/b1 0 0; 0 0 b2 0; 0 0 -vals[:alpha2]/b2 1/b2]
@@ -1290,8 +1285,9 @@ function _twiss_track(v::Matrix, q, bl, rf_on, batch_index, t_ref0, locations, s
   config = TrackConfig(; in_body_coordinates, rf_on, batch_start=batch_index,
                           save_reference=true, use_KA=false, scalar_params)
   n_steps_turn = isempty(step_save) ? 0 : last(step_save)
-  return _track(bl, b0, config, nothing, 0, locations, step_save, n_steps_turn, Val(true);
-                prepare_with)
+  run() = _track(bl, b0, config, nothing, 0, locations, step_save, n_steps_turn, Val(true); prepare_with)
+  # (a transport map can convert numbers to Taylor series)
+  return eltype(v) <: TI.AbstractTPS ? GTPSA.with_descriptor(run, _tpsa(first(v))) : run()
 end
 
 # n0 on the closed orbit v0 at the start of a periodic beamline, with the sign for which it points up in
