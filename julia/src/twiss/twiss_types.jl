@@ -76,7 +76,7 @@ Base.propertynames(tw::Twiss) = vcat(propertynames(tw.summ), propertynames(tw.df
     TwissColumn
 
 A column of a `Twiss` table (e.g. `tw.beta1`), indexed with locations of the beamline exactly as
-the columns of a [`TwissExpr`](@ref):
+the columns of [`lz_twiss`](@ref):
 
 - `tw.beta1[qd]`, `tw.beta1[5]`: at the beginning of the element `qd` (one value; `qd` must be
   placed once in the beamline, else it is an error), or of the element with beamline index 5.

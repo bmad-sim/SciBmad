@@ -231,6 +231,10 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
               targets=[tw.q1 == t0.q1 + 0.01, tw.q2 == t0.q2 - 0.01, tw.beta1[qd] <= 100])
     r = optimize!(vary=[@knob(fodo.context.ksf), @knob(fodo.context.ksd)],
                   targets=[tw.dq1 == 1, tw.dq2 == 1])
+    # (as with many knobs: from one tracking without them)
+    _VARIATION[] = 0.0
+    value_and_jacobian([tw.dq1, tw.w1a[qd], real(tw.h3000[qd])], [@knob(fodo.context.ksf), @knob(fodo.context.ksd)])
+    _VARIATION[] = 1.0
     value(tw.beta1[qd]^2 - 5*mean(tw.alpha1[[b], :]))
     # CMA-ES with a linear target (repaired) and a constraint
     kf = fodo.context.kqf
