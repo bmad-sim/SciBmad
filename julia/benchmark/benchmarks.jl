@@ -25,16 +25,20 @@ const fodo = Beamline([qf, sf, b, d, qd, sd, b, d], species_ref=Species("electro
   pqd = Quadrupole(Kn1=DefExpr(c -> c.kqd), L=0.5)
 end
 const pfodo = Beamline([pqf, sf, b, d, pqd, sd, b, d], species_ref=Species("electron"), pc_ref=18e9)
-const pdesc = Descriptor([1, 1, 1, 1, 1, 1], 2, [1, 1], 1)
-pfodo.context.kqf = 0.36 + GTPSA.params(pdesc)[1]
-pfodo.context.kqd = -0.36 + GTPSA.params(pdesc)[2]
+# (SciBmad 0.10, with GTPSA 2, renamed these: the base branch may be older)
+const new_api = pkgversion(SciBmad) >= v"0.10"
+const pdesc = new_api ? Descriptor(6, 1; np=2) : Descriptor([1, 1, 1, 1, 1, 1], 2, [1, 1], 1)
+const pkwargs = new_api ? (; tpsa=pdesc) : (; GTPSA_descriptor=pdesc)
+const dk = new_api ? GTPSA.prms(pdesc) : GTPSA.params(pdesc)
+pfodo.context.kqf = 0.36 + dk[1]
+pfodo.context.kqd = -0.36 + dk[2]
 
 SUITE["twiss"] = BenchmarkGroup()
 SUITE["twiss"]["esr"] = @benchmarkable twiss($esr)
 SUITE["twiss"]["esr dbeta1"] = @benchmarkable twiss($esr; rf_on=false, cols=["beta1", "dx", "dbeta1"])
 SUITE["twiss"]["fodo order=2"] = @benchmarkable twiss($fodo; order=2, cols=["beta1", "h3000", "h2100", "h1011"])
 SUITE["twiss"]["fodo spin order=2"] = @benchmarkable twiss($fodo; spin=true, order=2, cols=["beta1", "nx", "ny", "nz"], as_taylor_series=true)
-SUITE["twiss"]["fodo parametric"] = @benchmarkable twiss($pfodo; GTPSA_descriptor=$pdesc)
+SUITE["twiss"]["fodo parametric"] = @benchmarkable twiss($pfodo; $pkwargs...)
 
 SUITE["find_closed_orbit"] = BenchmarkGroup()
 SUITE["find_closed_orbit"]["esr"] = @benchmarkable find_closed_orbit($esr)
