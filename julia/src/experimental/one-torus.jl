@@ -420,7 +420,7 @@ function walk_one_torus(
     if !isnothing(ais)
       if coord == 0 # use twiss a for all inputs
         tw = twiss(bl; at=[1], cols=["a"])
-        ais[:,:,:,i] .= reshape(view(NNF.jacobian(tw.table.a[1]), 1:6, 1:4), 1, 6, 4)
+        ais[:,:,:,i] .= reshape(view(NNF.jacobian(tw.df.a[1]), 1:6, 1:4), 1, 6, 4)
       else # compute from Fourier modes
         if n_particles > 1
           error("Returning `ais` for n_particles > 1 not implemented yet")
