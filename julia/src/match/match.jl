@@ -227,7 +227,7 @@ function value(prob::OptimizeProblem, x)
     _evaluate_at(Any[(t.expr for t in prob.targets)..., prob.minimize...], prob.knobs, x, false;
                  complex_ok=true)[1]
   catch err
-    err isa InterruptException && rethrow()
+    _not_of_lattice(err) && rethrow()
     return fill(Inf, length(prob.minimize)), fill(Inf, nt)
   end
   eltype(vals) <: Real || error("A target or objective is complex (e.g. an h term): it needs " *
@@ -310,7 +310,7 @@ function penalty(prob::OptimizeProblem, x)
   try
     return sum(abs2, residuals(prob, x))
   catch err
-    err isa InterruptException && rethrow()
+    _not_of_lattice(err) && rethrow()
     return Inf
   end
 end
@@ -583,11 +583,12 @@ function _optimize_and_set!(solve, prob::OptimizeProblem, set_knobs)
   exprs = Any[(t.expr for t in prob.targets)..., prob.minimize...]
   function set(res, call)
     set_knobs || return
+    last.x[] = res.x # (for an interrupt from here on)
     isnothing(last.jacobian[]) || (getfield(prob, :jacobian)[] = last.jacobian[])
     _commit!(prob.knobs, res.x, call)
   end
   interrupted(call) = set_knobs && !isnothing(last.x[]) && _commit!(prob.knobs, last.x[], call)
-  return _registered(() -> solve(last), set_knobs, exprs, set, interrupted)
+  return _registered(() -> solve(last), set_knobs, exprs, set, interrupted; knobs=prob.knobs)
 end
 # callback for the solver: it sees and can change the lattice itself, not the private values of the optimization
 _callback(::Nothing) = nothing
@@ -635,7 +636,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose, last)
   vals, J = try
     _evaluate_at(exprs, knobs, x, isnothing(cached))
   catch err
-    err isa InterruptException && rethrow()
+    _not_of_lattice(err) && rethrow()
     error("optimize!: the targets cannot be computed at the starting values of the knobs (",
           sprint(showerror, err), "). Start from a lattice that has a solution.")
   end
@@ -740,7 +741,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose, last)
         rt, Jt = _residuals!(prob, vt, Jt, w)
         ft = sum(abs2, rt)
       catch err
-        err isa InterruptException && rethrow()
+        _not_of_lattice(err) && rethrow()
         ft = Inf
       end
       if ft < f
@@ -845,7 +846,7 @@ function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxit
       cost = sum(abs2, vals)
       (isempty(history) || cost < history[end]) && push!(history, cost)
     catch err
-      err isa InterruptException && rethrow()
+      _not_of_lattice(err) && rethrow()
       if evaluations[] == 1
         error("optimize!: the targets cannot be computed at the starting values of the knobs (",
               sprint(showerror, err), "). Start from a lattice that has a solution.")

@@ -231,8 +231,12 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     only the task that does it sees them, in elements, contexts and Controllers, also in what a `DefExpr` or a
     function captured; the lattice is never changed. After `prepare` a tracking does not read the elements.
     `_at(f, knobs, x)` is an evaluation at `x`. Only `optimize!` sets the knobs, at its end (`_optimize_and_set!`;
-    `set_knobs=false`: not). `_registered`: an `optimize!` that sets them and another call on the same Beamline at the
-    same time are an error.
+    `set_knobs=false`: not). `_registered`: an `optimize!` that sets them and another call at the same time that uses
+    what it changes are an error. What it changes: the private copies after setting the knobs once in a `withvalues`
+    (`_changed_by`); what the other one uses: the elements and Contexts of its Beamlines (not: elements of other
+    Beamlines that a `DefExpr` or a getter captured). The end of an optimization therefore need not wait for others,
+    but with shared knobs. (Waiting always, a first version, could hang with an `optimize!` in getters, and wait for
+    ever while others run.) A callback sees and changes the lattice itself (`_outside`).
   - Knobs whose state is not in the lattice (`_is_shared`: function knobs, objects of the user) cannot be private: an
     evaluation with one runs alone (`_exclusive`; all others wait, as they may read what it sets: `DefExpr(() ->
     mine.k)`), and its tasks set them one after the other (`_locked`, `_KNOBS_LOCK`). `_with_knobs` is then in one

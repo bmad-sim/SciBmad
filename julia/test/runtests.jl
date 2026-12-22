@@ -2451,9 +2451,10 @@ using Test
     t3 = lz_twiss(b3; rf_on=false)
     p3 = SciBmad.OptimizeProblem(vary=own, targets=[t3.q1 == value(t3.q1)])
     @test p3.x == [0.0] && z == [3.0]
-    tasks = [Threads.@spawn value_and_jacobian([t3.q1], [own], [y]) for y in (0.004, 0.008) for _ in 1:3]
-    @test all(_ -> (yield(); value(own) == 0), 1:20)
+    tasks = [Threads.@spawn value_and_jacobian([t3.q1, lazy(() -> (yield(); 0.0))], [own], [y]) for y in (0.004, 0.008) for _ in 1:10]
+    read_ = [value(own) for _ in 1:10^5 if !all(istaskdone, tasks) && (yield(); true)]
     foreach(wait, tasks)
+    @test !isempty(read_) && all(==(0), read_)
     n = Ref(0.0)
     evaluates = Knob(() -> x[1], v -> (x[1] = v; n[] = value(t.q1)); lower=-0.01, upper=0.01)
     task = Threads.@spawn optimize!(vary=evaluates, minimize=(evaluates - 0.005)^2, solver=CMAES(), maxiter=2)
@@ -2471,6 +2472,67 @@ using Test
     res = optimize!(vary=Knob(qf, :Kn1; lower=0.35, upper=0.37), minimize=(t.q1 - 0.05)^2, solver=CMAES(), maxiter=2,
                     callback=r -> (push!(seen, qf.Kn1); qd.x_offset = 1e-3; value(t.q1)))
     @test seen == [k0, k0] && qd.x_offset == 1e-3 && qf.Kn1 == res.x[1]
+    qd.x_offset = 0.0
+
+      # No call waits for ever for others: optimizations in getters of simultaneous evaluations; one that ends, and one
+      # evaluation with a function knob, while others run all the time; a task in the setter of a function knob
+    clean() = isempty(SciBmad._CALLS) && isempty(SciBmad._EVALUATIONS) && isempty(SciBmad._WAITING)
+    finished(tasks) = timedwait(() -> all(istaskdone, tasks), 60.0) == :ok
+    ring(k=0.36) = Beamline([Quadrupole(Kn1=k, L=0.5), Drift(L=1.0), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)];
+                            species_ref=Species("electron"), E_ref=5e9)
+    tune(r) = lz_twiss(r; rf_on=false).q1
+    first_k(r) = Knob(r.line[1], :Kn1; lower=0.3, upper=0.42)
+    function in_getter()
+      r, inner = ring(), ring()
+      return value([tune(r), lazy(() -> optimize!(vary=first_k(inner), targets=[tune(inner) == goal[1]]).x[1])])
+    end
+    tasks = [Threads.@spawn in_getter() for _ in 1:4]
+    @test finished(tasks) && allequal(fetch.(tasks)) && clean()
+    go_on = Ref(true)
+    others = [Threads.@spawn (r = ring(); while go_on[]; value_and_jacobian([tune(r)], [first_k(r)]); yield(); end) for _ in 1:4]
+    r1, r2 = ring(), ring(DefExpr(() -> 0.36 + x[1]))
+    @test finished([Threads.@spawn(optimize!(vary=first_k(r1), targets=[tune(r1) == goal[1]])),
+                    Threads.@spawn(value_and_jacobian([tune(r2)], [own], [0.001]))])
+    go_on[] = false
+    foreach(wait, others)
+    in_setter = Knob(() -> x[1], v -> (x[1] = v; fetch(Threads.@spawn value(tune(r1)))); lower=-0.01, upper=0.01)
+    @test finished([Threads.@spawn optimize!(vary=in_setter, targets=[tune(r2) == value(tune(r2)) + 1e-3])]) && clean()
+
+      # What the knobs change decides about a conflict, not the Beamlines of the targets; one in a getter is an error too
+    r3, r4 = ring(), ring()
+    both = Controller((r3.line[1], :Kn1) => (ele; k) -> k, (r4.line[1], :Kn1) => (ele; k) -> k; vars=(; k=0.36))
+    started, go = Base.Event(), Base.Event()
+    task = Threads.@spawn optimize!(vary=Knob(r4.line[3], :Kn1; lower=-0.4, upper=-0.3), minimize=abs2(tune(r4) - 0.05),
+                                    solver=CMAES(), maxiter=1, callback=_ -> (notify(started); wait(go)))
+    wait(started)
+    @test_throws "set_knobs=false" optimize!(vary=@knob(both.k), targets=[tune(r3) == goal[1]])
+    n_calls = Ref(0)
+    @test_throws "set_knobs=false" optimize!(vary=first_k(r3), targets=[tune(r3) == goal[1], lazy(() -> ((n_calls[] += 1) > 1 && value(tune(r4)); 0.0)) == 0.0])
+    @test optimize!(vary=first_k(r3), targets=[tune(r3) == goal[1]]).converged # (nothing in common)
+    notify(go)
+    wait(task)
+
+      # A callback that changes the lattice: the evaluations after it are of the changed one, also with a vector as knob
+    c = Context(k=0.36, s=[0.36, 1.0], dl=0.0)
+    for (e, k) in ((DefExpr(c -> c.k), @knob(c.k, lower=0.35, upper=0.37)), (DefExpr(c -> c.s[1]), Knob(c, :s, 1; lower=0.35, upper=0.37)))
+      r = Beamline([Quadrupole(Kn1=e, L=0.5), Drift(L=DefExpr(c -> 1 + c.dl)), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)];
+                   species_ref=Species("electron"), E_ref=5e9, context=c)
+      c.dl = 0.0
+      res = optimize!(vary=k, minimize=abs2(tune(r) - 0.155), solver=CMAES(rng=Random.Xoshiro(1)), maxiter=3, callback=_ -> (c.dl = 0.05))
+      @test res.values[1] == abs2(value(tune(r)) - 0.155)
+    end
+
+      # An interrupt: GN sets the best values so far (not with set_knobs=false), and nothing is left behind
+    for set_knobs in (true, false)
+      r = ring()
+      started, n_calls = Base.Event(), Ref(0)
+      blocks = lazy(() -> ((n_calls[] += 1) == 3 && (notify(started); sleep(60)); 0.0))
+      task = Threads.@spawn optimize!(vary=Knob(r.line[1], :Kn1; step=1e-3), targets=[tune(r) == goal[1] + 0.02, blocks == 0.0], set_knobs=set_knobs)
+      wait(started)
+      schedule(task, InterruptException(); error=true)
+      @test_throws "InterruptException" fetch(task)
+      @test (r.line[1].Kn1 == 0.36) != set_knobs && r.line[1].Kn1 isa Float64 && clean()
+    end
       # A knob on a parameter group that was gotten before
     @test_throws "parameter group" value_and_jacobian(t.q1, [Knob(qf.UniversalParams, :L)])
   end

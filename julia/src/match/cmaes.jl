@@ -279,7 +279,7 @@ function _cma_linear(prob)
       end
     end
   catch err
-    err isa InterruptException && rethrow()
+    _not_of_lattice(err) && rethrow()
     lin .= false # (some cannot be computed or differentiated)
   end
   keep = let J0 = J0 # (J0 is reassigned above: captured, it would be boxed)
