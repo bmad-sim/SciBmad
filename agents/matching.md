@@ -218,6 +218,15 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   - `_TwissTask`: `twiss` with `_knobs` does all that reads the lattice as numbers and returns the
     rest as a task. `_twiss_fixed` finds the fixed point as a function of δ and the knobs (linear maps, then
     Taylor series in the parameters alone), and the table comes from one tracking around it.
+  - `_twiss_variation` (a coasting beam without spin, first derivatives; if `_variation_time` is less): ONE
+    tracking without the knobs, one order higher in x, and each element that a knob changes tracked alone with it.
+    ∂F_r/∂k = DF_r (w₀ + Σ DF_i⁻¹ V_i), with DF_i the derivatives of the map in x, symplectic. Changed elements are
+    found by comparing the prepared chains (`!==`). Everything it relies on is checked, else the trackings with
+    knobs are done: maps symplectic at each order (relative to whole columns: the cross-plane elements of an
+    uncoupled ring are near rounding errors), no dependence on z, no change of pz, one chain per element, a constant
+    reference, no row within a changed element. Cost hardly depends on the number of knobs: 252 chromatic and
+    driving terms in 34 knobs on an ESR with 5507 elements, 1.13, one thread: 5.5 s (52 s with the knobs in the
+    TPSA; 0.9.4: 143 s); agrees with 0.9.4 to 2e-9. `_VARIATION` forces one or the other in tests.
   - The lattice holds numbers except under `_KNOBS_LOCK` (`_with_knobs`: set, `BTBL.prepare`, reset); after
     that a tracking does not read the elements. `_map_threads` waits for all tasks before an error goes on
     and `cancel` stops the others: else they set knobs after the lattice was restored.
