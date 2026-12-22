@@ -102,9 +102,10 @@ function _setknob!(k::Knob, v)
     setproperty!(k.obj, k.prop, v)
   else
     # An entry of a vector: in place if the vector can hold v, else in a copy that can
+    # (a Controller must set its parameters)
     a = getproperty(k.obj, k.prop)
     T = promote_type(eltype(a), typeof(v))
-    if T === eltype(a)
+    if T === eltype(a) && !(k.obj isa Controller)
       a[k.index] = v
     else
       b = copyto!(similar(a, T), a)
@@ -449,7 +450,7 @@ An expression ([`LatticeExpr`](@ref)) from a Julia function.
 
 `lazy(f)` is `f()`, a number computed from the lattice itself, e.g. `lazy(() -> qf.Bn1)` for the
 field gradient of `qf`. It is evaluated with the knobs in place, so its derivatives in the knobs
-are exact.
+are exact. What `f` changes in the lattice is only seen in `f` (see `withvalues`).
 
 `lazy(f, args...)` is `f` of the values of the expressions (or numbers) `args`. `f` must compute
 its result from these arguments only.

@@ -571,7 +571,7 @@ function optimize!(prob::OptimizeProblem; solver=GN(), maxiter::Integer=50,
     error("`callback` is only supported with the solver CMAES")
   isnothing(state) || solver isa CMAES || error("`state` is only supported with the solver CMAES")
   return _optimize_and_set!(prob, set_knobs) do last
-    solver isa CMAES ? _optimize!(prob, solver, Int(maxiter), verbose, callback, state) :
+    solver isa CMAES ? _optimize!(prob, solver, Int(maxiter), verbose, _callback(callback), state) :
                        _optimize!(prob, solver, Int(maxiter), verbose, last)
   end
 end
@@ -581,16 +581,20 @@ end
 function _optimize_and_set!(solve, prob::OptimizeProblem, set_knobs)
   last = (; x=Ref{Union{Nothing,Vector{Float64}}}(nothing), jacobian=Ref{Union{Nothing,Matrix{Float64}}}(nothing))
   exprs = Any[(t.expr for t in prob.targets)..., prob.minimize...]
-  function set(res)
+  function set(res, call)
     set_knobs || return
     isnothing(last.jacobian[]) || (getfield(prob, :jacobian)[] = last.jacobian[])
-    _commit!(prob.knobs, res.x)
+    _commit!(prob.knobs, res.x, call)
   end
-  try
-    return _registered(() -> solve(last), set_knobs, exprs, set)
-  catch err
-    err isa InterruptException && set_knobs && !isnothing(last.x[]) && _commit!(prob.knobs, last.x[])
-    rethrow()
+  interrupted(call) = set_knobs && !isnothing(last.x[]) && _commit!(prob.knobs, last.x[], call)
+  return _registered(() -> solve(last), set_knobs, exprs, set, interrupted)
+end
+# callback for the solver: it sees and can change the lattice itself, not the private values of the optimization
+_callback(::Nothing) = nothing
+function _callback(callback)
+  return res -> begin
+    call = Beamlines._private()
+    _outside(() -> Beamlines._with_private(() -> callback(res), call.parent), call)
   end
 end
 function optimize!(; vary, targets=Target[], minimize=LatticeExpr[], kwargs...)

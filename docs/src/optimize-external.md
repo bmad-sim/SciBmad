@@ -297,8 +297,9 @@ results = fetch.(tasks)
 setknobs!(prob, results[1].x) # the one chosen
 ```
 
-The lattice must not be changed meanwhile. Evaluations with a knob that is a pair of functions, or a property of an
-object of your own, run one at a time, as others may use what they set.
+The lattice must not be changed meanwhile. A knob that is a pair of functions, or a property of an object of your
+own, cannot be private: everything sees what it sets. An evaluation with one runs alone, while others wait. Direct
+calls of `twiss`, `track` and `dynamic_aperture` in other tasks do not wait: do not mix them with such knobs.
 :::
 
 Setting a knob sets the parameter, as `qf.Kn1 = 0.38` does. If the parameter was set to a deferred

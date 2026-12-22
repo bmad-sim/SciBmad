@@ -210,7 +210,7 @@ end
 function _running(f, me, alone)
   lock(_EVALUATIONS_CHANGED) do
     # (not for the evaluation in whose getter this one is)
-    while any(e -> (alone || e[2]) && !_is_within(me, e[1]), _EVALUATIONS)
+    while any(e -> (alone || e[2]) && !_is_around(e[1]), _EVALUATIONS)
       wait(_EVALUATIONS_CHANGED)
     end
     push!(_EVALUATIONS, (me, alone))
@@ -233,21 +233,41 @@ function _set_back(f, shared)
     return f()
   finally
     withvalues() do # (what the functions set in the lattice was private already)
+      failed = nothing
       for (k, x, a) in saved
-        isnothing(a) || setproperty!(k.obj, k.prop, a)
-        _setknob!(k, x)
+        try
+          isnothing(a) || setproperty!(k.obj, k.prop, a)
+          _setknob!(k, x)
+        catch err # (first all others)
+          failed = err
+        end
       end
+      isnothing(failed) || throw(failed)
     end
   end
 end
 
-# The values of the knobs, and the knobs set to x in the lattice, not while another evaluation has set shared ones
+# Whether a call or an evaluation (its private values p) is around this code: that is in its private values, or was
+# called by it to see and change the lattice itself (_outside)
+function _is_around(p)
+  q = Beamlines._private()
+  return !isnothing(q) && _is_within(q, p) || any(x -> x === p, get(task_local_storage(), :scibmad_calls, ()))
+end
+_is_within(q, p) = q === p || (!isnothing(q.parent) && _is_within(q.parent, p))
+_outside(f, calls...) =
+  task_local_storage(f, :scibmad_calls, (get(task_local_storage(), :scibmad_calls, ())..., calls...))
+
+# The values of the knobs, not while another evaluation has set shared ones
 function _knob_values(knobs)
   values() = Float64[_knob_value(k) for k in knobs]
-  return any(_is_shared, knobs) ? _exclusive(values, filter(_is_shared, knobs)) : values()
+  return any(_is_shared, knobs) ? _exclusive(values, Knob[]) : values()
 end
-_commit!(knobs, x) = any(_is_shared, knobs) ?
-  _running(() -> setknobs!(knobs, x), Beamlines.PrivateValues(Beamlines._private()), true) : setknobs!(knobs, x)
+# The knobs set to x in the lattice at the end of the call (its private values), while no evaluation runs: also one of
+# another Beamline can use what is set
+function _commit!(knobs, x, call)
+  me = Beamlines.PrivateValues(Beamlines._private())
+  return _running(() -> _outside(() -> setknobs!(knobs, x), me, call), me, true)
+end
 
 # f() with the knobs set to x, only for this task and those it starts
 function _at(f, knobs, x)
@@ -793,8 +813,12 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
       length(m) + varied > 1 && (mixed = max(mixed, sum(last, m) + (jac && !isempty(vary))))
     end
   end
-  sources() = GTPSA.with_descriptor(() -> _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity))
-  st = _registered(false, exprs) do
+  # (with the values of the expressions, which can be those of shared knobs)
+  sources() = GTPSA.with_descriptor() do
+    st = _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
+    Any[_peval(e, st) for e in exprs]
+  end
+  rs = _registered(false, exprs) do
     # A function knob or a Controller may set parameters to other values than they have now: first set, so that
     # the trackings with and without the knobs are of the same lattice
     if any(k -> isnothing(k.prop) || k.obj isa Controller, seeds)
@@ -809,7 +833,6 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
     end
   end
   # Complex values (e.g. h terms) are values (complex_ok), but not residuals of a match
-  rs = Any[_peval(e, st) for e in exprs]
   i = findfirst(r -> !(scalar(r) isa Real), rs)
   isnothing(i) || complex_ok || error(LazyString(
     lazy"The expression $(exprs[i]) is complex (e.g. an h term): ",
@@ -909,17 +932,34 @@ end
 # values in the middle of its calculations
 const _CALLS = Vector{Tuple{Any,Vector{Beamline},Bool}}()
 const _CALLS_LOCK = ReentrantLock()
-# f(), of a call that sets knobs at its end (writes) with set(f()), on the Beamlines of the expressions
-function _registered(f, writes, exprs, set=identity)
+# Whether a change of one of two Beamlines can change the other: they have the Context or an element in common
+function _connected(a::Beamline, b::Beamline)
+  (a === b || a.context === b.context) && return true
+  eles = IdDict{LatElement,Nothing}()
+  each(f, bl) = any(bl.line) do ele
+    while true
+      f(ele) && return true
+      pdict = Beamlines._pdict(ele)
+      haskey(pdict, InheritParams) || return false
+      ele = pdict[InheritParams].parent
+    end
+  end
+  each(ele -> (eles[ele] = nothing; false), a)
+  return each(ele -> haskey(eles, ele), b)
+end
+
+# f(), of a call that sets knobs at its end (writes) with set(f(), its private values), on the Beamlines of the
+# expressions. interrupted(its private values): after an interrupt
+function _registered(f, writes, exprs, set=(r, call) -> nothing, interrupted=call -> nothing)
   bls = unique!(Beamline[bl for src in _sources(exprs) for bl in _source_beamlines(src)])
   call = nothing
   try
     r = withvalues() do
       me = Beamlines._private()
-      within(p) = !isnothing(me.parent) && _is_within(me.parent, p) # (an evaluation of an optimization, or in a getter)
       lock(_CALLS_LOCK) do
-        any(c -> (writes || c[3]) && !within(c[1]) && any(b -> any(x -> x === b, bls), c[2]), _CALLS) && error(LazyString(
-          "Another evaluation or optimization of this Beamline is running, and one of the two is an `optimize!` ",
+        # (not with an optimization whose evaluation this is, or one in a getter)
+        any(c -> (writes || c[3]) && !_is_around(c[1]) && any(b -> any(x -> _connected(x, b), bls), c[2]), _CALLS) && error(LazyString(
+          "Another evaluation or optimization of this Beamline (or of one with the same elements or Context) is running, and one of the two is an `optimize!` ",
           "that sets the knobs at its end. Use `optimize!(...; set_knobs=false)` for all that run at the same time: ",
           "the result has the values of the knobs, and `setknobs!(res.problem, res.x)` sets them."))
         push!(_CALLS, (me, bls, writes))
@@ -927,13 +967,15 @@ function _registered(f, writes, exprs, set=identity)
       call = me
       f()
     end
-    set(r)
+    set(r, call)
     return r
+  catch err
+    err isa InterruptException && !isnothing(call) && interrupted(call)
+    rethrow()
   finally
     isnothing(call) || lock(() -> filter!(c -> c[1] !== call, _CALLS), _CALLS_LOCK)
   end
 end
-_is_within(p, call) = p === call || (!isnothing(p.parent) && _is_within(p.parent, call))
 
 # A source that batches: the values of its leaves for each candidate X[c, :] of the knobs, from
 # one run; nothing for the others
@@ -962,7 +1004,9 @@ The current values of the expressions ([`LatticeExpr`](@ref)s) `exprs` and their
 in the `knobs` ([`Knob`](@ref)s, or `obj => :property` pairs): `jacobian[i, j]` is the derivative of
 `exprs[i]` (in the order of `vec(exprs)`) in `knobs[j]`. For a single expression, the value and its
 gradient are returned. With `x`, they are those at the values `x` of the knobs. The knobs are not changed, so
-that several tasks can call this at the same time, also for the same lattice.
+that several tasks can call this at the same time, also for the same lattice. (A knob that is a pair of functions, or
+a `Controller`, is first set to its value: if it does not give the present values of the parameters it sets, the
+results are for those that it gives.)
 
 The derivatives are computed by automatic differentiation: the knobs are made parameters of the
 truncated power series (GTPSA) of one `twiss` call per [`lz_twiss`](@ref), with the truncation

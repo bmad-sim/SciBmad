@@ -2363,10 +2363,11 @@ using Test
       ring = Beamline([qf, d, b, qs, qd, d, b, dc, qf, d, b, qd, d, b]; species_ref=Species("electron"), E_ref=5e9, context=Context(dl=0.0, s=[0.0, 1.0]))
       c = ring.context
       ctl = Controller((ring.line[5], :Ks1) => (ele; x) -> x; vars=(; x=0.0))
-      state() = (qf.Kn1, ring.line[9].Kn1, qd.Kn1, d.L, c.dl, copy(c.s), ctl.x, ring.line[5].Ks1, mine.k, own[1], qs.x_offset)
+      vec = Controller((ring.line[12], :Ks1) => (ele; s) -> s[1], (qs, :Ks2) => (ele; s) -> s[2]; vars=(; s=[0.0, 0.0]))
+      state() = (copy(vec.s), ring.line[12].Ks1, qs.Ks2, qf.Kn1, ring.line[9].Kn1, qd.Kn1, d.L, c.dl, copy(c.s), ctl.x, ring.line[5].Ks1, mine.k, own[1], qs.x_offset)
       t, u = lz_twiss(ring; rf_on=false), lz_twiss(ring; rf_on=false, delta0=1e-3)
       e = [t.q1, t.q2, u.q1, t.dbeta1[4], t.beta1[6]]
-      kinds = [[@knob(qf.Kn1)], [@knob(c.dl), @knob(qf.Kn1)], [@knob(c.s[2]), @knob(c.dl)], [@knob(d.L)], [@knob(ctl.x), @knob(c.s)],
+      kinds = [[@knob(qf.Kn1)], [@knob(c.dl), @knob(qf.Kn1)], [@knob(c.s[2]), @knob(c.dl)], [@knob(d.L)], [@knob(ctl.x), @knob(c.s)], [@knob(vec.s)],
                [Knob(() -> own[1], v -> (own[1] = v; qs.x_offset = v/10))], [@knob(mine.k), @knob(qf.Kn1)]]
       before = state()
       calls = [(k, [SciBmad._knob_value(j) for j in SciBmad._knobs(k)] .+ i*1e-3) for k in kinds for i in 1:4]
@@ -2374,6 +2375,14 @@ using Test
       serial = map(f, calls)
       isequal(state(), before) || error("the lattice was changed: ", state(), before)
       allunique(serial) || error("the calls do not differ")
+        # (against the values set in the lattice, and the derivatives of these)
+      set(k, x) = (x0 = [SciBmad._knob_value(j) for j in SciBmad._knobs(k)]; setknobs!(k, x); tw = twiss(ring; rf_on=false, at=[]); w = [scalar(tw.q1), scalar(tw.q2), scalar(twiss(ring; rf_on=false, delta0=1e-3, at=[]).q1)]; setknobs!(k, x0); w)
+      for ((k, x), (v, J)) in zip(calls, serial)
+        w = set(k, x)
+        D = reduce(hcat, [(set(k, x .+ 1e-5 .* (eachindex(x) .== j)) .- set(k, x .- 1e-5 .* (eachindex(x) .== j)))./2e-5 for j in eachindex(x)])
+        isapprox(v[1:3], w; rtol=1e-11) && isapprox(J[1:3, :], D; rtol=1e-6, atol=1e-8) || error("not those of the lattice with these values: ", [k_.name for k_ in SciBmad._knobs(k)], " ", v[1:3] .- w, " ", J[1:3, :], " ", D)
+      end
+      isequal(state(), before) || error("the lattice was not set back")
       for _ in 1:3
         tasks = [Threads.@spawn f(x) for x in calls]
         isequal(fetch.(tasks), serial) || error("evaluations differ from the serial ones: ", [i for (i, (a, b)) in enumerate(zip(fetch.(tasks), serial)) if !isequal(a, b)])
@@ -2414,16 +2423,54 @@ using Test
     @test_throws "in the getter" optimize!(; vary, targets=[t.q1 == goal[1], fails == 0.4])
     @test (qf.Kn1, qd.Kn1) === (0.36, -0.35) && isempty(SciBmad._CALLS)
       # An optimization that sets the knobs and another call on the same Beamline at the same time: an error in the
-      # second one. Not for another Beamline, one after the other, or an evaluation within the optimization
+      # second one. Not for a Beamline of other elements, one after the other, or an evaluation within the optimization
     started, go = Base.Event(), Base.Event()
     waiting = lazy(() -> (notify(started); wait(go); qd.Kn1))
     task = Threads.@spawn optimize!(; vary, targets=[t.q1 == goal[1], waiting == -0.355], maxiter=2)
     wait(started)
     @test_throws "set_knobs=false" value(t.q1)
     @test_throws "set_knobs=false" optimize!(prob; set_knobs=false)
-    @test value(lz_twiss(mk(); rf_on=false).q1) isa Float64
+    other = Beamline([Quadrupole(Kn1=0.36, L=0.5), Drift(L=1.0), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)]; species_ref=Species("electron"), E_ref=5e9)
+    @test value(lz_twiss(other; rf_on=false).q1) isa Float64
     notify(go)
     @test fetch(task).x == [qf.Kn1, qd.Kn1] && value(t.q1) isa Float64 && isempty(SciBmad._CALLS)
+      # (also for one with an element in common)
+    started, go = Base.Event(), Base.Event()
+    task = Threads.@spawn optimize!(; vary, targets=[t.q1 == goal[1], waiting == -0.355], maxiter=1)
+    waiting_for(b) = value(lz_twiss(b; rf_on=false).q1)
+    wait(started)
+    @test_throws "set_knobs=false" waiting_for(Beamline([d, qf, d, Quadrupole(Kn1=-0.35, L=0.5)]; species_ref=Species("electron"), E_ref=5e9))
+    notify(go)
+    fetch(task)
+    @test isempty(SciBmad._CALLS) && isempty(SciBmad._EVALUATIONS)
+      # Shared knobs: the end of an optimization waits for the evaluations that run, reading one is not between two values
+      # of others, reading the values does not call the setter, and a setter can evaluate something
+    x, z = Any[0.0], [3.0]
+    own = Knob(() -> x[1], v -> (x[1] = v; z[1] += 1); lower=-0.01, upper=0.01)
+    b3 = Beamline([Quadrupole(Kn1=DefExpr(() -> 0.36 + x[1]), L=0.5), d, Quadrupole(Kn1=-0.35, L=0.5), d]; species_ref=Species("electron"), E_ref=5e9)
+    t3 = lz_twiss(b3; rf_on=false)
+    p3 = SciBmad.OptimizeProblem(vary=own, targets=[t3.q1 == value(t3.q1)])
+    @test p3.x == [0.0] && z == [3.0]
+    tasks = [Threads.@spawn value_and_jacobian([t3.q1], [own], [y]) for y in (0.004, 0.008) for _ in 1:3]
+    @test all(_ -> (yield(); value(own) == 0), 1:20)
+    foreach(wait, tasks)
+    n = Ref(0.0)
+    evaluates = Knob(() -> x[1], v -> (x[1] = v; n[] = value(t.q1)); lower=-0.01, upper=0.01)
+    task = Threads.@spawn optimize!(vary=evaluates, minimize=(evaluates - 0.005)^2, solver=CMAES(), maxiter=2)
+    @test timedwait(() -> istaskdone(task), 60.0) == :ok && fetch(task).x[1] == x[1]
+    @test isempty(SciBmad._CALLS) && isempty(SciBmad._EVALUATIONS)
+      # A setter that fails while the values are set back: the others are set back
+    y = Any[0.1, 0.2]
+    fail = Ref(false)
+    k1 = Knob(() -> y[1], v -> (fail[] && v == 0.1 && error("setter"); y[1] = v))
+    @test_throws "setter" value_and_jacobian(t.q1, [k1, Knob(() -> y[2], v -> (y[2] = v; fail[] = v != 0.2))], [0.3, 0.4])
+    @test y[2] == 0.2 && isempty(SciBmad._EVALUATIONS)
+      # A callback sees and changes the lattice itself
+    seen = Float64[]
+    k0 = qf.Kn1
+    res = optimize!(vary=Knob(qf, :Kn1; lower=0.35, upper=0.37), minimize=(t.q1 - 0.05)^2, solver=CMAES(), maxiter=2,
+                    callback=r -> (push!(seen, qf.Kn1); qd.x_offset = 1e-3; value(t.q1)))
+    @test seen == [k0, k0] && qd.x_offset == 1e-3 && qf.Kn1 == res.x[1]
       # A knob on a parameter group that was gotten before
     @test_throws "parameter group" value_and_jacobian(t.q1, [Knob(qf.UniversalParams, :L)])
   end
