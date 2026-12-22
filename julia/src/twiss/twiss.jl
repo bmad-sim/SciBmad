@@ -315,7 +315,7 @@ function twiss(
                _orders, _knobs, initial, a_initial, damping, delta0, v0, spin, base_cols, cols, as_taylor_series,
                coast_tol, symplectic_tol, batch_index)
     part_table(tw) = _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
-    return tw isa _TwissTask ? _TwissTask(tw.core, tw.setup, tw.fixed, tw.knobs, part_table) : part_table(tw)
+    return tw isa _TwissTask ? _TwissTask(tw.core, tw.setup, tw.orders, tw.spin, tw.fixed, tw.variation, tw.knobs, part_table) : part_table(tw)
   end
 
   if !isnothing(initial)
@@ -462,14 +462,15 @@ function twiss(
   setup = (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
        ele_steps, rows, include_start, include_end, a_initial, tpsa,
        v0_and_coast, delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only,
-       transfer, fixed=nothing, knobs=nothing)
+       transfer, fixed=nothing, knobs=nothing, variation=nothing)
   core(setup) = Base.invokelatest(_twiss_core, Val(coast), Val(spin), Val(as_taylor_series), setup)::Twiss
   isnothing(_knobs) && return core(setup)
   # With knobs (from expressions) a task, for _run_tasks!: the parts that follow do not read the lattice but
   # to track, so that several can run in threads
-  fixed(every_step, order) =
-    Base.invokelatest(_twiss_fixed, Val(coast), Val(spin), setup, _knobs, every_step, order)
-  return _TwissTask(core, setup, fixed, _knobs, identity)
+  fixed(every_step, order, index) =
+    Base.invokelatest(_twiss_fixed, Val(coast), Val(spin), setup, _knobs, every_step, order, index)
+  variation(fixed) = Base.invokelatest(_twiss_variation, setup, fixed, _knobs, orders)
+  return _TwissTask(core, setup, orders, spin, fixed, variation, _knobs, identity)
 end
 
 # A twiss call with knobs: the tables of the chunks of the knobs, post(core((; setup..., fixed, ...))), from the
@@ -477,7 +478,10 @@ end
 struct _TwissTask
   core::Any
   setup::Any
+  orders::NTuple{3,Int}
+  spin::Bool
   fixed::Any
+  variation::Any
   knobs::Any
   post::Any
 end
@@ -488,7 +492,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                      setup) where {coast, spin, as_taylor_series}
   (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
      ele_steps, rows, include_start, include_end, a_initial, tpsa, v0_and_coast,
-     delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer, fixed, knobs) = setup
+     delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer, fixed, knobs, variation) = setup
   beta_gamma_ref = Vector{Float64}(undef, length(s)) # Store the reference energy at each step
   t_ref = Vector{eltype(s)}(undef, length(s)) # Store the reference time at each step (type of the lengths, e.g. TPS for parametric lengths)
 
@@ -539,11 +543,18 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       end
       tr_steps = fixed.tr_steps
       a0_rows = _twiss_a0(eye, fixed, knobs)
-      tr = _twiss_track(a0_rows, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                        in_body_coordinates, delta_orbit, p_over_q_ref;
-                        prepare_with=isnothing(knobs) ? nothing : _prepare_with(knobs.all, tpsa, 6, knobs.index))
-      maps = _twiss_maps(a0_rows, tr, axes(tr.data.v, 3))
-      m0 = inv(a0_rows) ∘ _twiss_map(a0_rows, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
+      if isnothing(variation)
+        tr = _twiss_track(a0_rows, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
+                          in_body_coordinates, delta_orbit, p_over_q_ref;
+                          prepare_with=isnothing(knobs) ? nothing : _prepare_with(knobs.all, tpsa, 6, knobs.index))
+        maps = _twiss_maps(a0_rows, tr, axes(tr.data.v, 3))
+        m_turn = _twiss_map(a0_rows, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
+      else
+        tr = variation.tr
+        maps = _varied_maps(variation, a0_rows, knobs.index)
+        m_turn = maps[end]
+      end
+      m0 = inv(a0_rows) ∘ m_turn
       b, r, tunes = _a_r_tunes(m0, n0)
       a = a0_rows ∘ b
     else
@@ -629,7 +640,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   end
   coast && !orbit_only && _set_z!(fac, a0s, phi3_or_slip, z_start)
   _twiss_reference!(beta_gamma_ref, t_ref, tr,
-                    tr === tr_steps ? step_save .+ 1 : axes(tr.data.v, 3))
+                    tr === tr_steps ? step_save .+ 1 : !isnothing(variation) ? variation.js : axes(tr.data.v, 3))
 
   twi = TwissInternal(s, names, kinds, idxs, beta_gamma_ref, t_ref, fac, a0s, transfers, phi1,
                       phi2, phi3_or_slip, damp1, damp2, damp3, phispin, r_and_tunes, delta_orbit)
@@ -777,13 +788,14 @@ _order_of_vars(tpsa, nq=4) = findlast(n -> all(i -> _has_power(tpsa, i, n), 1:nq
 # derivative at the expansion point: each iteration gives one more order. Order to-v is enough for the
 # terms of order v in the variables (the rest of the fixed point is found with the map around it).
 # (n here.) With the linear maps, to every step if the whole turns of the phases need them (tr_steps), and n0
-function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n) where {coast, spin}
+function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
+                      index_all=isnothing(knobs) ? Int[] : eachindex(knobs.knobs)) where {coast, spin}
   (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, step_save, v0_and_coast,
      delta_orbit) = setup
   no_locations = (similar(s, 0), Int[], String[], String[], Int[])
   v0 = v0_and_coast[1]
   nq = coast ? 4 : 6 # (the coordinates that have a fixed point)
-  n_knobs = isnothing(knobs) ? 0 : length(knobs.knobs)
+  n_knobs = length(index_all) # (all knobs or none)
   # (without knobs, the Descriptors made here are not left the current one)
   storedesc = GTPSA.desc_current
   track(v; kw...) = _twiss_track(v, nothing, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
@@ -794,11 +806,11 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n) wh
     n0 = isnothing(knobs) ? track_n0() : lock(track_n0, _KNOBS_LOCK)
   end
 
-  tpsa1 = isnothing(knobs) ? Descriptor(6, 1) : _linear_tpsa(knobs)
+  tpsa1 = isnothing(knobs) ? Descriptor(6, 1) : _linear_tpsa(knobs, n_knobs)
   eye1 = _twiss_make_identity(v0, tpsa1, Val{coast}(), Val{false}())
   tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, zero(s[1]), no_locations,
                           every_step ? collect(0:last(step_save)) : Int[], in_body_coordinates,
-                          delta_orbit, p_over_q_ref; prepare_with=_prepare_with(knobs, tpsa1))
+                          delta_orbit, p_over_q_ref; prepare_with=_prepare_with(knobs, tpsa1, 6, index_all))
   m1 = _twiss_map(eye1, view(tr_steps.bunch.v, 1, :), nothing)
   M = [TI.geti(m1.v[i], k) for i in 1:nq, k in 1:6+n_knobs]
   Ri = inv(I - M[:,1:nq])
@@ -824,7 +836,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n) wh
       end
       return x
     end
-    chunks = isnothing(knobs) ? [Int[]] : _fixed_chunks(knobs)
+    chunks = n_knobs == 0 ? [Int[]] : _fixed_chunks(knobs)
     series = isnothing(knobs) ? map(higher_orders, chunks) : _map_threads(higher_orders, knobs.cancel, chunks)
     terms = [Pair{Vector{Int},Float64}[] for _ in 1:nq]
     for (c, (index, x)) in enumerate(zip(chunks, series)), k in 1:nq
@@ -891,6 +903,162 @@ function _twiss_a0(eye, fixed, knobs)
     sum(ords) == sum(mono) && TI.trysetm!(a0.v[k], c, ords) # (no other knob)
   end
   return NNF.factorise_a0(a0)
+end
+
+# The maps to the rows around the fixed point as functions of the knobs to first order, from ONE tracking
+# without knobs: F_r(x) = M_r(a0(x)). If a knob k changes the element i, with the entrance coordinates F_(i-1), by
+# V_i = ∂/∂k element_i(F_(i-1)), then all rows behind it change as if the coordinates x at the start changed by
+# w_i = (DF_i)^-1 V_i, with DF the derivatives in x: ∂F_r/∂k = DF_r (w_0 + sum of w_i of the elements before r). w_0
+# is that of the fixed point a0, the start F_0. Only the elements that a knob changes are tracked with it (once
+# for each). The derivatives need the maps one order higher in x. For a coasting beam and symplectic maps: DF is a
+# symplectic matrix R for x, px, y, py, whose inverse is known, and the row c of z (nothing depends on z, and δ
+# does not change). fixed: the fixed point without the knobs (_twiss_fixed). (Returns nothing if that does not
+# apply, all of which is checked, or if so many elements change that it is not faster)
+function _twiss_variation(setup, fixed, knobs, orders)
+  (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, step_save, v0_and_coast, delta_orbit, tpsa) = setup
+  v, d = orders[1], orders[2]
+  to = TI.totalord(tpsa)
+  tpsa_f, tpsa_w, tpsa_k = lock(_KNOBS_LOCK) do
+    Descriptor(5, v + 1; np=1, po=d, to=max(to, v + 1), no=[fill(v + 1, 4); 1; d]),
+    Descriptor(5, v; np=1, po=d, to=max(v, min(to - 1, v + d)), no=[fill(v, 4); 1; d]),
+    _layout(knobs, 1:1, orders, true, true)
+  end
+  n_knobs = length(knobs.knobs)
+  bunch = Bunch(v=reshape([TI.mono(tpsa_k, i) + 0.0 for i in 1:6], 1, 6), t_ref=zero(s[1]), species=bl.species_ref,
+                p_over_q_ref=p_over_q_ref)
+  prepare(bl) = BTBL.prepare(bunch, bl; scalar_params=false, rf_on, batch_start=batch_index)
+  # The elements that a knob changes (one chain each, at a constant reference energy), then those of each knob
+  chains0 = lock(() -> prepare(bl), _KNOBS_LOCK)
+  length(chains0) == length(bl.line) && all(c -> c.p_over_q_ref_exit === p_over_q_ref, chains0) || return nothing
+  chains = _with_knobs(() -> prepare(bl), knobs, _linear_tpsa(knobs))
+  at = findall(i -> chains[i] !== chains0[i], eachindex(chains))
+  # (made with the knobs set: a function knob can replace the context)
+  prepare_part() = prepare(Beamline(bl.line[at]; species_ref=bl.species_ref, p_over_q_ref=bl.p_over_q_ref, context=bl.context))
+  chains = [_with_knobs(prepare_part, knobs, tpsa_k, 6, [j]) for j in 1:n_knobs]
+  none = _with_knobs(prepare_part, knobs, tpsa_k, 6, Int[])
+  changed = [findall(i -> c[i] !== none[i], eachindex(at)) for c in chains]
+  length(unique(reduce(vcat, changed; init=Int[]))) == length(at) || return nothing
+  _variation_time(knobs, orders, knobs.delta, sum(length, changed)/length(bl.line)) < last(_chunks(knobs, orders, knobs.delta)) ||
+    return nothing
+  # Their steps are saved: none of them empty, nor the one before (its state is saved at its last step), and no
+  # row within them
+  step(i) = i == 0 ? 0 : chains0[i].step_exit
+  all(i -> step(i-1) < step(i) && (i < 3 || step(i-2) < step(i-1)) && !any(r -> step(i-1) < r < step(i), step_save), at) ||
+    return nothing
+  steps = sort!(unique([step_save; step.(at .- 1); step.(at)]))
+  no_locations = (similar(s, 0), Int[], String[], String[], Int[])
+  start(tpsa, fixed, index) = _twiss_a0(_twiss_make_identity(v0_and_coast[1], tpsa, Val{true}(), Val{false}()), fixed,
+                                        _KnobChunk(knobs, index))
+  f0 = start(tpsa_f, fixed, Int[])
+  tr = _twiss_track(f0, bl, rf_on, batch_index, zero(s[1]), no_locations, steps, in_body_coordinates, delta_orbit,
+                    p_over_q_ref; prepare_with=_prepare_with(knobs, tpsa_f, 6, Int[]))
+  row = Dict(step => j for (j, step) in enumerate(steps))
+  F(step) = view(tr.data.v, 1, :, row[step], 2)
+  copy_to(tpsa, t) = (y = zero(TI.mono(tpsa, 1)); TI.copy_tps!(y, t); y)
+  jacobian(f) = [copy_to(tpsa_w, TI.deriv(f[i], k)) for i in 1:5, k in 1:4]
+  # w = DF^-1 y of a change y of the 4 coordinates and of z: R^-1 = -S R' S with S x = (x2, -x1, x4, -x3)
+  function pull(DF, y)
+    Sy = (y[2], -y[1], y[4], -y[3])
+    t = [sum(DF[l,k]*Sy[l] for l in 1:4) for k in 1:4]
+    w = [-t[2], t[1], -t[4], t[3]]
+    return [w; y[5] - sum(DF[5,k]*w[k] for k in 1:4)]
+  end
+  DF = [jacobian(F(step(i))) for i in at]
+  # (e.g. radiation, a truncated map; or a time dependent element)
+  all(_is_symplectic, DF) || return nothing
+  all(i -> all(k -> TI.norm_tps(TI.deriv(F(i)[k], 5)) < 1e-14, 1:4), steps) || return nothing
+  dk(t) = copy_to(tpsa_w, TI.deriv(t, 7))
+  # The sums of w_i, by the steps after which they hold
+  changes = _map_threads(knobs.cancel, 1:n_knobs) do j
+    w = [(0, [zero(TI.mono(tpsa_w, 1)) for _ in 1:5])]
+    for i in changed[j]
+      step_in = step(at[i] - 1)
+      x = [copy_to(tpsa_k, t) for t in F(step_in)]
+      out = _twiss_track(reshape(x, 1, 6), nothing, bl, rf_on, batch_index, tr.data.t_ref[row[step_in],2], no_locations,
+                         Int[], in_body_coordinates, p_over_q_ref; prepare_with=_ -> chains[j][i:i]).bunch.v
+      TI.norm_tps(dk(out[1,6])) < 1e-14 || return nothing
+      push!(w, (step(at[i]), last(w)[2] .+ pull(DF[i], [dk(out[1,k]) for k in 1:5])))
+    end
+    w
+  end
+  any(isnothing, changes) && return nothing
+  # The change ξ of the fixed point, as a function of δ: ξ = R ξ + R (sum of w_i) at the end, around x = 0
+  D_end = jacobian(F(last(steps)))
+  of_delta(t, m) = TI.geti(t, 0) * 0 + TI.getm(t, [0, 0, 0, 0, 0, m])
+  n = TI.totalord(tpsa) - _order_of_vars(tpsa)
+  R = [[of_delta(D_end[l,k], m) for l in 1:4, k in 1:4] for m in 0:min(n-1, d)]
+  Ri = inv(I - R[1])
+  terms = deepcopy(fixed.terms)
+  for t in terms, (m, _) in t
+    append!(m, zeros(Int, n_knobs))
+  end
+  for j in 1:n_knobs
+    dF = [sum(D_end[l,k]*last(changes[j])[2][k] for k in 1:4) for l in 1:4]
+    xi = Vector{Float64}[]
+    for m in 0:length(R)-1
+      y = [of_delta(dF[l], m) for l in 1:4]
+      for q in 1:m
+        y += R[q+1]*xi[m-q+1]
+      end
+      push!(xi, Ri*y)
+      for l in 1:4
+        push!(terms[l], [m; [Int(i == j) for i in 1:n_knobs]] => xi[end][l])
+      end
+    end
+  end
+  fixed = (; fixed..., terms)
+  # (and that of the start)
+  DF0 = jacobian(f0.v)
+  for j in 1:n_knobs
+    a0 = start(tpsa_k, fixed, [j])
+    w0 = pull(DF0, [dk(a0.v[k]) for k in 1:5])
+    for (_, w) in changes[j]
+      w .= w .+ w0
+    end
+  end
+  return (; tr, fixed, step_save, js=[row[step] for step in step_save], F=[F(step) for step in step_save],
+          DF=[jacobian(F(step)) for step in step_save], changes)
+end
+# Whether the derivatives in x, px, y, py (rows and columns 1:4 of DF, Taylor series) are a symplectic matrix R:
+# R' S R = S at each order, relative to the size of the two columns at that order (rounding errors: 1e-15; the size of
+# the terms themselves can be much less than that of the rounding errors, e.g. 1e-9 between uncoupled planes)
+function _is_symplectic(DF)
+  n = TI.totalord(DF[1,1])
+  function norms(t) # (of the orders 0, 1, ...)
+    x = zeros(n + 1)
+    TI.foreach_term((mono, c) -> x[1 + Int(sum(mono))] += abs(c), t)
+    return x
+  end
+  N = [sum(norms(DF[l,k]) for l in 1:4) for k in 1:4]
+  for k in 1:4, m in k+1:4
+    residual = norms(DF[1,k]*DF[2,m] - DF[2,k]*DF[1,m] + DF[3,k]*DF[4,m] - DF[4,k]*DF[3,m] - (isodd(k) && m == k + 1))
+    for o in 0:n
+      residual[1+o] <= 1e-12*sum(N[k][1+i]*N[m][1+o-i] for i in 0:o) || return false
+    end
+  end
+  return true
+end
+# The maps (as template) to the rows with the knobs index as parameters
+function _varied_maps(variation, template, index)
+  (; step_save, F, DF, changes) = variation
+  return map(eachindex(step_save)) do r
+    v = [(y = zero(template.v[1]); TI.copy_tps!(y, F[r][k]); y) for k in 1:6]
+    ords = zeros(Int, TI.ndiffs(template.v[1]))
+    for (p, j) in enumerate(index)
+      w = changes[j][findlast(c -> c[1] <= step_save[r], changes[j])][2]
+      ords[7:end] .= 0
+      ords[6+p] = 1
+      for k in 1:5
+        dv = sum(DF[r][k,l]*w[l] for l in 1:4)
+        k == 5 && (dv += w[5])
+        TI.foreach_term(dv) do mono, c
+          ords[1:6] .= view(mono, 1:6)
+          TI.trysetm!(v[k], c, ords)
+        end
+      end
+    end
+    _twiss_map(template, v, nothing)
+  end
 end
 
 function _twiss_make_identity(v0, tpsa, ::Val{coast}, ::Val{spin}) where {coast,spin}

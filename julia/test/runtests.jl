@@ -2301,6 +2301,86 @@ using Test
     @test read(`$(Base.julia_cmd()) -t 3 --project=$(Base.active_project()) -e $code`, String) == "3 true"
   end
 
+  @testset "Derivatives in knobs from one tracking without them" begin
+      # Against trackings with the knobs (tested above). They are different calculations, equal up to rounding
+      # errors: bitwise equal numbers show that the tracking without knobs was not used
+    line() = [Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24, n_steps=3), Drift(L=0.3),
+              Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02), Sextupole(Kn2=-1.2, L=0.2), SBend(L=1.2, angle=pi/24),
+              Drift(L=0.3), Multipole(Kn3L=20.0), Kicker(Kn0L=2e-5, Ks0L=1e-5)]
+    mk(l; kw...) = Beamline(l; species_ref=Species("electron"), E_ref=5e9, kw...)
+    function both(e, knobs, factor=0.0)
+      try
+        SciBmad._VARIATION[] = Inf
+        v, J = value_and_jacobian(e, knobs)
+        SciBmad._VARIATION[] = factor
+        w, K = value_and_jacobian(e, knobs)
+        close = all(i -> maximum(abs, J[i, :] .- K[i, :]) < 1e-9*maximum(abs, J[i, :]) + 1e-13, axes(J, 1))
+        return isapprox(v, w; rtol=1e-12) && close, J != K
+      finally
+        SciBmad._VARIATION[] = 1.0
+      end
+    end
+    bl = mk([line(); line()])
+    t = lz_twiss(bl; rf_on=false)
+    unused = Context(z=1.0)
+      # (one that moves the orbit, in two elements of the same kind, and one that changes nothing)
+    knobs = [@knob(bl.line[1].Kn1), @knob(bl.line[2].Kn2), @knob(bl.line[10].Kn0L), @knob(bl.line[12].Kn2),
+             @knob(bl.line[3].Kn1), @knob(bl.line[19].Kn3L), Knob(unused, :z)]
+    for e in ([t.q1, t.beta1[6], t.x[8], t.z[9], t.c12[5], t.r52[8], t.phi1[13]],
+              [t.dq2, t.dbeta1_3[6], t.dx_3[4], t.w1a[5], t.etac, t.alphac, t.slip[5], t.dzadv[7], t.q1[J1=1, delta=1]],
+              [real(t.h2200[1]), imag(t.h3000[13]), t.q2[J1=1], t.phi1[8, J2=1], t.slip[4, J1=1], abs(t.dh2100[3])],
+              [lz_twiss(bl; rf_on=false, delta0=2e-3).dbeta1[6], lz_twiss(bl; rf_on=false, start=1, stop=11).dq1_2, t.q1])
+      @test both(e, knobs) == (true, true)
+    end
+      # A ring with almost no coupling: its cross-plane matrix elements are not larger than rounding errors by much
+      # (the check that the maps are symplectic must accept them)
+    weak() = (l = line(); l[5] = Quadrupole(Kn1=-0.33, Ks1=1e-10, L=0.5); l[10] = Kicker(Kn0L=2e-5); l)
+    blw = mk(reduce(vcat, [weak() for _ in 1:10]))
+    tw = lz_twiss(blw; rf_on=false)
+    @test both([tw.dq1_2, tw.dbeta1_2[14], tw.q1], [@knob(blw.line[i].Kn1) for i in (1, 25, 51, 95)]) == (true, true)
+      # A function knob, an element placed several times
+    qf = Quadrupole(Kn1=0.36, L=0.5)
+    bl2 = mk([qf; line()[2:end]; qf; line()[2:end]])
+    t2 = lz_twiss(bl2; rf_on=false)
+    pair = Knob(() -> bl2.line[5].Kn1, v -> (bl2.line[5].Kn1 = v; bl2.line[16].Kn2 = 1.0 + v))
+    @test both([t2.dbeta1_2[4], t2.dq1_2], [@knob(qf.Kn1), pair, @knob(bl2.line[2].Kn2)]) == (true, true)
+      # Not possible: a row within an element that a knob changes, and behind a map that is not symplectic (before it
+      # is). With spin; and not worth it with a single knob
+    @test both([t.beta1[3, 1], t.dbeta1_3[6]], knobs) == (true, false)
+    l = [line(); line()]
+    l[8] = Marker(transport_map=(v, q, p=nothing) -> ((v[1], v[2] - 3*v[1]^2 + v[1]*v[2], v[3], v[4], v[5], v[6]), q))
+    l[10] = Drift(L=0.1)
+    l[20] = Drift(L=0.1)
+    bl3 = mk(l)
+    t3 = lz_twiss(bl3; rf_on=false)
+    k3 = [@knob(bl3.line[i].Kn1) for i in (1, 5, 11)]
+    @test both([t3.dq1_2, t3.dbeta1_3[14]], k3) == (true, false)
+    @test both([t3.dq1_2, t3.dbeta1_3[14]], [k3[1:2]; @knob(bl3.line[2].Kn2)]) == (true, true)
+      # (also if it is only slightly so, at a higher order in x only, on some of the way)
+    push_v(f) = Marker(transport_map=(v, q, p=nothing) -> (f(v), q))
+    for (first, second) in ((v -> (v[1], v[2] + 1e-5*v[1]*v[2], v[3:6]...), nothing),
+                            (v -> (v[1], v[2]*(1 - 1e-7), v[3], v[4]*(1 - 1e-7), v[5:6]...), nothing),
+                            (v -> (1.05*v[1], v[2], 1.05*v[3], v[4:6]...), v -> (v[1]/1.05, v[2], v[3]/1.05, v[4:6]...)))
+      l[8] = push_v(first)
+      l[14] = isnothing(second) ? Drift(L=0.3) : push_v(second)
+      t4 = lz_twiss(mk(deepcopy_no_beamline.(l)); rf_on=false, damping=false)
+      k4 = [@knob(getfield(t4, :bl).line[i].Kn1) for i in (1, 5, 11, 15)]
+      @test both([t4.dq1_2, t4.dq1_3, t4.dbeta1_3[14]], k4) == (true, false)
+    end
+      # A function knob that replaces the context, and knobs that set the same parameter
+    c = Context(k=0.36, k2=1.2)
+    l = [line(); line()]
+    l[1].Kn1, l[12].Kn2 = DefExpr(x -> x.k), DefExpr(x -> x.k2)
+    bl5 = mk(l; context=c)
+    t5 = lz_twiss(bl5; rf_on=false)
+    new_context = Knob(() -> bl5.context.k, v -> (bl5.context = Context(k=v, k2=bl5.context.k2)))
+    @test first(both([t5.dq1_2, t5.dbeta1_3[14]], [new_context, @knob(bl5.line[2].Kn2), @knob(bl5.line[15].Kn1)]))
+    twice = Knob(() -> bl.line[1].Kn1, v -> (bl.line[1].Kn1 = v))
+    @test_throws "same parameter" value_and_jacobian([t.q1], [@knob(bl.line[1].Kn1), twice])
+    @test both([lz_twiss(bl; rf_on=false, spin=true).dn0x_2[4]], knobs) == (true, false)
+    @test both([t.q1], knobs[1:1], 1.0) == (true, false)
+  end
+
   @testset "Phases and tunes with few rows" begin
       # The phases of a row are known modulo 1 from its normal form; whole turns come from the
       # linear maps at every integration step when the rows are not all steps. A ring of 5 cells

@@ -9,7 +9,9 @@
 # the knobs add the orders of the derivatives taken in them. The quantities of a TwissExpr are
 # computed in one twiss call or in two, those without a derivative in δ apart, and the knobs of a call all
 # together or in chunks, in threads if there are several (_split_leaves, _chunks). Each call has its own TPSA
-# (_layout). twiss finds the closed orbit as a function of the knobs in small TPSAs first (_twiss_fixed).
+# (_layout). twiss finds the closed orbit as a function of the knobs in small TPSAs first (_twiss_fixed). With
+# many knobs, or high orders in δ, a coasting beam is tracked without them instead, and only the elements that
+# they change once more with each (_twiss_variation).
 # The lattice holds numbers, except while the elements are prepared for a tracking (_prepare_with), one
 # tracking at a time. (The sources that share a TPSA, see below, and those with lengths that depend on knobs,
 # are computed with the knobs set in the lattice, first and alone.)
@@ -237,9 +239,11 @@ end
 
 # The TPSAs of the fixed point: linear maps with all knobs, and functions of δ and of the knobs index alone to
 # order n (δ the first differential, then the knobs)
-_linear_tpsa(k::_Knobs) = lock(() -> Descriptor(6, 1; np=length(k.knobs), to=1), _KNOBS_LOCK)
+_linear_tpsa(k::_Knobs, np=length(k.knobs)) =
+  lock(() -> np == 0 ? Descriptor(6, 1) : Descriptor(6, 1; np, to=1), _KNOBS_LOCK)
 function _parameter_tpsa(k::_Knobs, index, n)
   orders = min.(k.orders[index], n)
+  isempty(index) && return lock(() -> Descriptor(1, n), _KNOBS_LOCK)
   po = max(min(k.mixed, n), maximum(orders))
   return lock(() -> Descriptor(1, n; np=length(index), po, ko=min(k.mixed, n), to=n, no=[n; orders]), _KNOBS_LOCK)
 end
@@ -287,6 +291,8 @@ _prepare_with(::Nothing, args...) = nothing
 _prepare_with(k::_Knobs, args...) =
   prepare -> (k.cancel[] && throw(_Cancelled()); _with_knobs(prepare, k, args...))
 struct _Cancelled <: Exception end
+# A factor of the estimated time of _twiss_variation (for tests: Inf never uses it, 0 whenever it is possible)
+const _VARIATION = Ref(1.0)
 
 _scalarize_knob!(obj) = nothing
 _scalarize_knob!(obj::LatElement) = (scalarize!(obj); nothing)
@@ -407,7 +413,7 @@ function _split_leaves(leaves, knobs)
   with = filter(_leaf_delta, leaves)
   (isempty(with) || length(with) == length(leaves)) && return [leaves]
   without = filter(!_leaf_delta, leaves)
-  time(ls, delta) = last(_chunks(knobs, reduce((a, b) -> max.(a, b), _leaf_orders.(ls)), delta))
+  time(ls, delta) = _twiss_time(knobs, reduce((a, b) -> max.(a, b), _leaf_orders.(ls)), delta)
   return time(leaves, true) <= time(with, true) + time(without, false) ? [leaves] : [with, without]
 end
 
@@ -425,6 +431,13 @@ function _chunks(k::_Knobs, orders, delta)
   apart = (1, true, time(1, true))
   return last(apart) < last(together) ? apart : together
 end
+
+# The estimated times of the derivatives in the knobs with one tracking without them (_twiss_variation), and
+# with the faster of that and of the trackings with knobs
+# (n: the trackings of the ring with one knob that those of the elements the knobs change amount to)
+_variation_time(k::_Knobs, orders, delta, n=0) =
+  _VARIATION[]*(_pass_time(orders .+ (1, 0, 0), true, true, 0) + (n > 0 ? n*_pass_time(orders, delta, true, 1)/k.threads : 0))
+_twiss_time(k::_Knobs, orders, delta) = min(last(_chunks(k, orders, delta)), _variation_time(k, orders, delta))
 
 # The estimated time of a tracking with chunk knobs, relative: an overhead and the number of products of
 # coefficients in a product of two Taylor series (fitted to the ESR: 0.9 s for 330 products, 7.6 s for 6030,
@@ -463,10 +476,22 @@ function _run_tasks!(st::_EvalState, sources, pzero)
     tasks = last.(calls)
     nq = t -> t.setup.v0_and_coast[2] ? 4 : 6
     order = maximum(TI.totalord(t.setup.tpsa) - _order_of_vars(t.setup.tpsa, nq(t)) for t in tasks)
-    fixed = first(tasks).fixed(any(t -> _every_step(t.setup), tasks), order)
-    jobs = [(t, c) for t in tasks for c in t.knobs.chunks]
-    return _map_threads(cancel, jobs) do (t, c)
-      t.core((; t.setup..., fixed, knobs=_KnobChunk(t.knobs, c)))
+    fixed(index) = first(tasks).fixed(any(t -> _every_step(t.setup), tasks), order, index)
+    k = first(tasks).knobs
+    variations = nothing
+    if k.n == 1 && all(t -> t.setup.v0_and_coast[2] && !t.spin && !t.setup.in_body_coordinates, tasks) &&
+       sum(t -> _twiss_time(k, t.orders, t.knobs.delta), tasks) < sum(t -> last(_chunks(k, t.orders, t.knobs.delta)), tasks)
+      # (with one tracking without the knobs)
+      f = fixed(Int[])
+      variations = _map_threads(t -> t.variation(f), cancel, tasks)
+    end
+    if isnothing(variations) || any(isnothing, variations)
+      f = fixed(eachindex(k.knobs))
+      variations = fill((; fixed=f), length(tasks))
+    end
+    jobs = [(t, c, v) for (t, v) in zip(tasks, variations) for c in t.knobs.chunks]
+    return _map_threads(cancel, jobs) do (t, c, v)
+      t.core((; t.setup..., v.fixed, knobs=_KnobChunk(t.knobs, c), variation=haskey(v, :F) ? v : nothing))
     end
   end
   cancel = last(first(first(sources))).knobs.cancel
@@ -517,6 +542,11 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
     # What depends on the knobs besides the elements' strengths
     kw, full = _with_knobs(knobs, _linear_tpsa(knobs)) do
       no_energy()
+      for (j, k) in enumerate(knobs.knobs)
+        x = _getknob(k)
+        x isa TI.AbstractTPS && TI.geti(x, 6 + j) == 0 &&
+          error(lazy"Another knob sets the same parameter as the knob $(k.name)")
+      end
       keywords(), eltype(_line_steps(bl)[1]) <: TI.AbstractTPS
     end
     for (k, v) in kw
