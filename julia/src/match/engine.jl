@@ -5,10 +5,17 @@
 # alone (a parameter-only Descriptor), and the expression trees are evaluated with these. The
 # lattice is always restored.
 #
-# Truncation orders: for a quantity that needs phase space order v and derivatives of total order
-# n in the knobs, all six variables get order v+n. The one-turn map then has every term that the
-# parameter dependent closed orbit turns into a term of lower order in x (e.g. x^2), and twiss
-# tracks only once (see `_check_cachable`).
+# Truncation orders: each quantity has its orders in the variables, in δ and in total (_leaf_orders), and
+# the knobs add the orders of the derivatives taken in them. The quantities of a TwissExpr are
+# computed in one twiss call or in two, those without a derivative in δ apart, and the knobs of a call all
+# together or in chunks, in threads if there are several (_split_leaves, _chunks). Each call has its own TPSA
+# (_layout). twiss finds the closed orbit as a function of
+# the knobs in small TPSAs first (_twiss_fixed_point) and sets the knobs in each (_set_knobs!).
+#
+# If a TwissExpr starts from the map of another one or from given parameters (a_initial, initial), all
+# share one TPSA: for a quantity that needs phase space order v and derivatives of total order n in
+# the knobs, all six variables get order v+n. The maps then have every term that the parameter
+# dependent orbit turns into a term of lower order in x (e.g. x^2).
 
 # The leaves of one source (e.g. a TwissExpr), all computed by one _run_group!
 struct _Group
@@ -106,6 +113,30 @@ function _deriv_orders(e, memo)
   return (Pair{Knob,Int}[], 0)
 end
 
+# The derivatives in the knobs that an expression takes, as (knobs, orders) of their monomials: at most
+# those, and their divisors, are needed
+function _deriv_monos(e, memo)
+  if e isa _Deriv
+    haskey(memo, e) && return memo[e]
+    return memo[e] = [_times_knob(m, e.knob) for m in _deriv_monos(e.arg, memo)]
+  elseif e isa _Call
+    haskey(memo, e) && return memo[e]
+    monos = Vector{Pair{Knob,Int}}[]
+    for a in e.args
+      append!(monos, _deriv_monos(a, memo))
+    end
+    return memo[e] = isempty(monos) ? [Pair{Knob,Int}[]] : unique(m -> Set((k.obj, k.prop, k.index) => o for (k, o) in m), monos)
+  end
+  return [Pair{Knob,Int}[]]
+end
+function _times_knob(mono, knob)
+  k = findfirst(p -> _sameknob(p.first, knob), mono)
+  isnothing(k) && return [mono; knob => 1]
+  mono = copy(mono)
+  mono[k] = mono[k].first => mono[k].second + 1
+  return mono
+end
+
 mutable struct _EvalState
   seeds::Vector{Knob}
   x0::Vector{Float64}
@@ -134,6 +165,111 @@ end
 
 _seed_index(st::_EvalState, k::Knob) = findfirst(s -> _sameknob(s, k), st.seeds)
 
+# The knobs of an evaluation, for twiss: their values and the orders of the derivatives in each, the
+# highest order of a derivative in several of them (mixed), and in total (n). lock: of the lattice, while the
+# knobs are set and the elements read
+mutable struct _Knobs
+  knobs::Vector{Knob}
+  x0::Vector{Float64}
+  orders::Vector{Int}
+  mixed::Int
+  n::Int
+  bls::Vector{Beamline} # those a function knob may change
+  lock::ReentrantLock
+  threads::Int # the threads for the twiss calls of one TwissExpr (the others share the rest)
+  # Those of a twiss call: whether derivatives in δ and a knob are needed, the chunks of the knobs (their
+  # indexes) computed together (none: one TPSA, set in the lattice), and the TPSA of their maps
+  delta::Bool
+  chunks::Vector{Vector{Int}}
+  full::Any
+end
+_Knobs(knobs, x0, orders, mixed, n, bls, threads=Threads.nthreads()) =
+  _Knobs(knobs, x0, orders, mixed, n, bls, ReentrantLock(), threads, true, Vector{Int}[], nothing)
+_copy_knobs(k::_Knobs, delta) =
+  _Knobs(k.knobs, k.x0, k.orders, k.mixed, k.n, k.bls, k.lock, k.threads, delta, Vector{Int}[], nothing)
+
+# The knobs index of all, those of one chunk
+struct _KnobChunk
+  all::_Knobs
+  index::Vector{Int}
+end
+
+# The TPSA of twiss for the orders (v, d, s) with the knobs, and their chunks
+function _knobs_tpsa!(k::_Knobs, bl, orders, coast)
+  # Lengths or a reference energy that depend on knobs: one TPSA with all variables to the highest
+  # order, in which the identity is tracked once
+  _set_knobs!(k, _linear_tpsa(k))
+  if eltype(_line_steps(bl)[1]) <: TI.AbstractTPS || bl.p_over_q_ref isa TI.AbstractTPS
+    V = k.n + maximum(orders)
+    po = max(k.n, maximum(k.orders))
+    k.full = Descriptor(6, V; np=length(k.knobs), po, ko=po, to=V, no=[fill(V, 6); k.orders])
+    _set_knobs!(k, k.full)
+    return k.full
+  end
+  _set_knobs!(k, _linear_tpsa(k), 6, Int[]) # (numbers)
+  chunk, single = coast && k.n == 1 ? _chunks(k, orders, k.delta) : (length(first(_fixed_chunks(k))), false)
+  # (one TPSA for all, also for a last chunk with fewer knobs)
+  k.chunks = collect.(Iterators.partition(eachindex(k.knobs), chunk))
+  return k.full = _layout(k, 1:chunk, orders, coast, single)
+end
+
+# The chunks of the knobs in which the fixed point is computed
+_fixed_chunks(k::_Knobs) = collect.(Iterators.partition(eachindex(k.knobs), k.n > 1 ? length(k.knobs) :
+                                                        cld(length(k.knobs), k.threads)))
+
+function _layout(k::_Knobs, index, (v, d, s), coast, single)
+  np = length(index)
+  orders = k.orders[index]
+  po = max(k.mixed, maximum(orders))
+  if !coast
+    v = max(v, s)
+    return Descriptor(6, v; np, po, ko=max(k.mixed, 1), to=v + k.n, no=[fill(v, 6); orders])
+  elseif k.delta && !single # δ is a variable: no cross term of parameters with it
+    vo = max(v, d, s)
+    return Descriptor(6, vo; np, po, ko=max(k.mixed, 1), to=max(vo, s + k.n), no=[v, v, v, v, 1, d, orders...])
+  else # δ is a parameter
+    ko = k.delta ? d + k.n : max(k.mixed, 1)
+    return Descriptor(5, v; np=1+np, po=max(po, d, ko), ko, to=max(v, s) + k.n, no=[v, v, v, v, 1, d, orders...])
+  end
+end
+
+# The TPSAs of the fixed point: linear maps with all knobs, and functions of δ and of the knobs index alone to
+# order n (δ the first differential, then the knobs). (Made while no other thread sets the knobs: a new
+# Descriptor becomes the current one of GTPSA, with which numbers set next to a knob are converted)
+_linear_tpsa(k::_Knobs) = lock(() -> Descriptor(6, 1; np=length(k.knobs), to=1), k.lock)
+function _parameter_tpsa(k::_Knobs, index, n)
+  orders = min.(k.orders[index], n)
+  po = max(min(k.mixed, n), maximum(orders))
+  return lock(() -> Descriptor(1, n; np=length(index), po, ko=min(k.mixed, n), to=n, no=[n; orders]), k.lock)
+end
+
+# The knobs index set to their values plus the differentials offset+1, ... of the TPSA, the others to
+# numbers
+function _set_knobs!(k::_Knobs, tpsa, offset=6, index=eachindex(k.knobs))
+  # (first back to numbers: the parameters next to a knob in an element hold Taylor series of the last
+  # TPSA too)
+  for knob in k.knobs
+    _scalarize_knob!(knob.obj)
+  end
+  for bl in k.bls, ele in bl.line
+    scalarize!(ele)
+  end
+  GTPSA.desc_current = tpsa
+  for i in eachindex(k.knobs)
+    i in index || _setknob!(k.knobs[i], k.x0[i])
+  end
+  for (j, i) in enumerate(index)
+    _setknob!(k.knobs[i], k.x0[i] + TI.mono(tpsa, offset + j))
+  end
+  return
+end
+# For _track: prepares the elements with these knobs set (one thread at a time)
+_prepare_with(::Nothing, args...) = nothing
+_prepare_with(k::_Knobs, args...) = prepare -> lock(k.lock) do
+  _set_knobs!(k, args...)
+  return prepare()
+end
+
 _scalarize_knob!(obj) = nothing
 _scalarize_knob!(obj::LatElement) = (scalarize!(obj); nothing)
 function _scalarize_knob!(obj::Controller)
@@ -144,31 +280,34 @@ function _scalarize_knob!(obj::Controller)
 end
 
 # The part of the Taylor series t with the phase space monomial varmono, as a Taylor series in the
-# parameters alone (in the Descriptor of pzero), or a number if there are no parameters
-function _to_p(t::TI.AbstractTPS, varmono, pzero)
+# parameters alone (in the Descriptor of pzero), or a number if there are no parameters. (index: which
+# knobs the parameters of t are)
+function _to_p(t::TI.AbstractTPS, varmono, pzero, index=1:TI.ndiffs(t)-6)
   nn = TI.ndiffs(t)
   ords = zeros(UInt8, nn)
   T = TI.numtype(typeof(t))
   v = Ref{T}()
   out = isnothing(pzero) ? zero(T) : (T <: Complex ? complex(pzero) : zero(pzero))
+  pmono = isnothing(pzero) ? UInt8[] : zeros(UInt8, TI.ndiffs(pzero))
   idx = TI.cycle!(t, -1, mono=ords, val=v) # -1 to include the constant term
   while idx > -1
     if all(k -> ords[k] == varmono[k], 1:6)
       if isnothing(pzero)
         out = v[]
       else
-        TI.setm!(out, v[], ords[7:nn])
+        pmono[index] .= view(ords, 7:6+length(index))
+        TI.setm!(out, v[], pmono)
       end
     end
     idx = TI.cycle!(t, idx, mono=ords, val=v)
   end
   return out
 end
-function _to_p(x::Number, varmono, pzero)
+function _to_p(x::Number, varmono, pzero, index=nothing)
   all(==(0), varmono) || error("The truncation order is too low for this term")
   return x isa Complex ? ComplexF64(x) : Float64(x)
 end
-function _to_p(a::AmplitudeDependentValue, mono4, pzero)
+function _to_p(a::AmplitudeDependentValue, mono4, pzero, index=1:TI.ndiffs(a.taylor_series)-6)
   delta, J1, J2, J3 = mono4
   if a.coast && J3 != 0
     error("`J3` is not an amplitude of this value (the beam is coasting), use `delta`")
@@ -179,7 +318,7 @@ function _to_p(a::AmplitudeDependentValue, mono4, pzero)
   varmono = a.coast ? (J1, J1, J2, J2, 0, delta) : (J1, J1, J2, J2, J3, J3)
   # (a derivative: the coefficient times the factorials)
   return factorial(delta)*factorial(J1)*factorial(J2)*factorial(J3) *
-         _to_p(a.taylor_series, varmono, pzero)
+         _to_p(a.taylor_series, varmono, pzero, index)
 end
 
 # Copy of the Taylor series t in the Descriptor of zer (terms it does not have are dropped)
@@ -238,8 +377,107 @@ function _check_open_line(bl, v0::Matrix, kw)
   return
 end
 
-# One twiss call for all quantities used of a TwissExpr
-function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
+# Whether the quantities of a TwissExpr have a TPSA of their own (see the top)
+_own_tpsa(tw::TwissExpr, leaves) =
+  all(k -> isnothing(get(getfield(tw, :kwargs), k, nothing)), (:a_initial, :initial)) &&
+  !any(l -> l.index != 0 && l.col in _MAP_COLS, leaves)
+_own_tpsa(src, leaves) = false
+
+# The leaves of a TwissExpr as computed together: one or two twiss calls, whichever is estimated faster
+function _split_leaves(leaves, knobs)
+  (isnothing(knobs) || knobs.n > 1) && return [leaves]
+  with = filter(_leaf_delta, leaves)
+  (isempty(with) || length(with) == length(leaves)) && return [leaves]
+  without = filter(!_leaf_delta, leaves)
+  time(ls, delta) = last(_chunks(knobs, reduce((a, b) -> max.(a, b), _leaf_orders.(ls)), delta))
+  return time(leaves, true) <= time(with, true) + time(without, false) ? [leaves] : [with, without]
+end
+
+# How the knobs (to first order) of a coasting beam are computed, as (chunk, single, time): how many
+# together, whether δ is a parameter of the TPSA although derivatives in δ and a knob are needed, and the
+# estimated time. That is possible with a single knob only: with more, the products of two knobs would come
+# with those of δ and a knob. It is faster for high orders in δ, as δ and the variables then have
+# orders of their own (x*px and x*y are not in the TPSA)
+function _chunks(k::_Knobs, orders, delta)
+  np = length(k.knobs)
+  time(chunk, single) = cld(cld(np, chunk), k.threads)*_pass_time(orders, delta, single, chunk)
+  chunk = cld(np, k.threads)
+  together = (chunk, false, time(chunk, false))
+  delta || return together
+  apart = (1, true, time(1, true))
+  return last(apart) < last(together) ? apart : together
+end
+
+# The estimated time of a tracking with chunk knobs, relative: an overhead and the number of products of
+# coefficients in a product of two Taylor series (fitted to the ESR: 0.9 s for 330 products, 7.6 s for 6030,
+# 50 s for 46230)
+function _pass_time((v, d, s), delta, single, chunk)
+  vo = delta && !single ? max(v, d, s) : v
+  to = max(vo, s + 1)
+  # (the orders of x, px, y, py, of z, of δ and of a knob)
+  function keep(x, z, e, n)
+    z <= 1 && e <= d && sum(x) + z + e + n <= to || return false
+    return delta && !single ? maximum(x) <= v && sum(x) + z + e <= vo :
+                              sum(x) + z <= v && (delta || e == 0 || n == 0)
+  end
+  monos(n) = [(x, z, e) for e in 0:d, z in 0:1, x in Iterators.product(ntuple(_ -> 0:v, 4)...)
+              if keep(x, z, e, n)]
+  m0 = monos(0)
+  products(ms, n) = count(((a, b),) -> keep(a[1] .+ b[1], a[2] + b[2], a[3] + b[3], n), Iterators.product(m0, ms))
+  return 0.75 + 0.00106*(products(m0, 0) + 2*chunk*products(monos(1), 1))
+end
+
+# The twiss calls for all quantities used of a TwissExpr
+function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, knobs=nothing)
+  if _own_tpsa(tw, leaves)
+    return [_run_twiss!(st, tw, ls, nothing, dzero, pzero,
+                        isnothing(knobs) ? nothing : _copy_knobs(knobs, any(_leaf_delta, ls)))
+            for ls in _split_leaves(leaves, knobs)]
+  else
+    return [_run_twiss!(st, tw, leaves, D, dzero, pzero, nothing)]
+  end
+end
+
+# The twiss calls with knobs of all sources (for each a vector of the leaves => _TwissTask of its calls): the
+# fixed point of each source once, then the chunks of the knobs, in threads if there are several
+function _run_tasks!(st::_EvalState, sources, pzero)
+  run_source(calls) = begin
+    tasks = last.(calls)
+    needs = [t.setup.tpsa for t in tasks]
+    nq = t -> t.setup.v0_and_coast[2] ? 4 : 6
+    order = maximum(TI.totalord(D) - _order_of_vars(D, nq(t)) for (D, t) in zip(needs, tasks))
+    chunked = filter(t -> !isempty(t.knobs.chunks), tasks)
+    fixed = isempty(chunked) ? nothing : first(chunked).fixed(any(t -> _every_step(t.setup), chunked), order)
+    jobs = [(t, c) for t in tasks for c in (isempty(t.knobs.chunks) ? [nothing] : t.knobs.chunks)]
+    return _map_threads(jobs) do (t, c)
+      isnothing(c) ? t.core(t.setup) : t.core((; t.setup..., fixed, knobs=_KnobChunk(t.knobs, c)))
+    end
+  end
+  tables = try
+    _map_threads(run_source, sources)
+  catch err
+    err = _task_error(err)
+    # Threads share GTPSA's current Descriptor: a transport map that converts numbers to Taylor series
+    # fails (it does not give wrong results)
+    err isa GTPSA.GTPSAError && Threads.nthreads() > 1 || throw(err)
+    @warn "Computing the derivatives in several threads failed, now in one. A transport map that converts numbers to Taylor series?" exception=err maxlog=1
+    _serial(() -> map(run_source, sources))
+  end
+  for (calls, ts) in zip(sources, tables)
+    k = 0
+    for (leaves, task) in calls
+      chunks = isempty(task.knobs.chunks) ? [collect(eachindex(task.knobs.knobs))] : task.knobs.chunks
+      for (i, index) in enumerate(chunks)
+        _store_leaves!(st, task.post(ts[k += 1]), leaves, pzero, index, i == 1)
+      end
+    end
+  end
+  return
+end
+_task_error(e::TaskFailedException) = _task_error(e.task.exception)
+_task_error(e::CompositeException) = _task_error(first(e.exceptions))
+_task_error(e) = e
+function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, knobs)
   bl = getfield(tw, :bl)
   cols = unique!(String[l.col for l in leaves if l.index != 0 && l.col != "s"])
   needmaps = any(l -> l.index != 0 && l.col in _MAP_COLS, leaves)
@@ -266,22 +504,34 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
   # else twiss inferred for any keywords, invalidated when packages add methods, would be compiled)
   t = Base.invokelatest(twiss, bl; at=at, cols=cols, base_cols=["index", "s"],
                         tpsa=D, as_taylor_series=(!isnothing(pzero) || needmaps),
-                        kw...)::Twiss
+                        _orders=isnothing(D) ? reduce((a, b) -> max.(a, b), _leaf_orders.(leaves)) : nothing,
+                        _knobs=knobs, kw...)::Union{Twiss,_TwissTask}
+  t isa _TwissTask && return leaves => t # (for _run_tasks!)
+  _store_leaves!(st, t, leaves, pzero)
+  return nothing
+end
+# The values of the leaves from the table t, as Taylor series in the knobs of index. If not first, these are
+# added to those in the other knobs, which have the values themselves already
+function _store_leaves!(st, t, leaves, pzero, index=isnothing(pzero) ? (1:0) : 1:TI.ndiffs(pzero), first=true)
+  store!(l, x, mono) = begin
+    # (invokelatest: the values of the table are known only at run time; see twiss above)
+    y = Base.invokelatest(_to_p, x, mono, pzero, index)
+    st.vals[l] = first ? y : st.vals[l] + (y - scalar(y))
+  end
   df = t.df
   for l in leaves
     if l.index == 0
       haskey(t.summ.sdict, Symbol(l.col)) || error(LazyString(
         lazy"twiss did not compute `$(l.col)` here ",
         "(e.g. `q3` needs RF, `qspin` needs `spin=true`)"))
-      # (invokelatest: the values of the table are known only at run time; see twiss above)
-      st.vals[l] = Base.invokelatest(_to_p, t.summ.sdict[Symbol(l.col)], l.mono, pzero)
+      store!(l, t.summ.sdict[Symbol(l.col)], l.mono)
       continue
     end
     x = df[_twiss_row(t, (l.index, l.step)), l.col]
     if l.col in _MAP_COLS
       st.maps[l] = x
     else
-      st.vals[l] = Base.invokelatest(_to_p, x, (0, 0, 0, 0, 0, 0), pzero)
+      store!(l, x, (0, 0, 0, 0, 0, 0))
     end
   end
   return
@@ -377,6 +627,16 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
     end
   end
   n = isempty(seeds) ? 0 : (jac && !isempty(vary) ? 1 : 0) + nd
+  # (of derivatives in several knobs: those that deriv takes, with each knob varied)
+  mixed = 1
+  if n > 1
+    memo_monos = IdDict{Any,Any}()
+    for e in exprs, m in _deriv_monos(e, memo_monos)
+      isempty(m) && continue
+      varied = jac && any(k -> !_sameknob(k, first(m).first) || length(m) > 1, vary)
+      length(m) + varied > 1 && (mixed = max(mixed, sum(last, m) + (jac && !isempty(vary))))
+    end
+  end
   V = n + maximum(_source_order(g.src, g.leaves) for g in c.groups; init=1)
   x0 = Float64[_knob_value(k) for k in seeds]
   st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}())
@@ -408,9 +668,28 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
       for (i, k) in enumerate(seeds)
         _setknob!(k, x0[i] + dk[i])
       end
-      for g in c.groups
+      bls = any(k -> isnothing(k.prop), seeds) ?
+            unique(bl for g in c.groups for bl in _source_beamlines(g.src)) : Beamline[]
+      # (a tracking has an overhead that does not depend on the number of knobs: they are only divided if
+      # there are fewer TwissExprs than threads)
+      n_sources = count(g -> g.src isa TwissExpr && _own_tpsa(g.src, g.leaves), c.groups)
+      knobs = n > 0 ? _Knobs(seeds, x0, orders, mixed, n, bls, max(1, Threads.nthreads() ÷ max(1, n_sources))) :
+                      nothing
+      sources = Any[]
+      # (first those that share the TPSA D: the others set the knobs in their own)
+      for own in (false, true), g in c.groups
         !isnothing(known) && haskey(known, first(g.leaves)) && continue
-        _run_group!(st, g.src, g.leaves, D, dzero, pzero)
+        _own_tpsa(g.src, g.leaves) == own || continue
+        if g.src isa TwissExpr
+          calls = filter(!isnothing, _run_group!(st, g.src, g.leaves, D, dzero, pzero, knobs))
+          isempty(calls) || push!(sources, calls)
+        else
+          _run_group!(st, g.src, g.leaves, D, dzero, pzero)
+        end
+      end
+      isempty(sources) || _run_tasks!(st, sources, pzero)
+      if !isnothing(knobs) # (for the getters and for setting the knobs back, D is the current one)
+        _set_knobs!(knobs, D)
       end
       for g in c.getters
         st.vals[g] = _to_p(g.f(), (0, 0, 0, 0, 0, 0), pzero)

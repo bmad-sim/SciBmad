@@ -380,14 +380,27 @@ function _col_order(col)
   return last(_col_orders(col))
 end
 
+# The truncation orders (v, d, s) of a quantity (see _col_orders), and whether it is a term with δ
+_leaf_orders(l::_TwissLeaf) = l.index != 0 ? _col_orders(l.col) :
+  l.mono == (0, 0, 0, 0) ? (1, 1, 1) :
+  max.(_term_orders(_summary_quantity(l), l.mono[1], sum(l.mono[2:4])), 1)
+_summary_quantity(l) = l.col == "qspin" ? :spin : l.col in ("etac", "alphac") ? :slip : :phase
+function _leaf_delta(l::_TwissLeaf)
+  l.index == 0 && return l.mono[1] > 0 || l.col in ("etac", "alphac")
+  (l.col in _W_COLS || l.col == "slip" || occursin(r"^[rm][1-6]6$", l.col)) && return true
+  term = _parse_term(l.col)
+  isnothing(term) || return term[2] > 0 || term[1] in ("slip", "zadv")
+  return startswith(l.col, "d") && !startswith(l.col, "dampdec")
+end
+
 _source_order(tw::TwissExpr, leaves) = maximum(_leaf_order, leaves)
 function _leaf_order(l::_TwissLeaf)
   if l.index == 0
     # (the degree of the map terms that give the term, as in _adv_get: the spin tune comes from the
     # constant part of the spin map, one order less than the orbital tunes)
     delta, J1, J2, J3 = l.mono
-    quantity = l.col == "qspin" ? :spin : l.col in ("etac", "alphac") ? :slip : :phase
-    return l.mono == (0, 0, 0, 0) ? 1 : max(1, last(_term_orders(quantity, delta, J1 + J2 + J3)))
+    return l.mono == (0, 0, 0, 0) ? 1 :
+           max(1, last(_term_orders(_summary_quantity(l), delta, J1 + J2 + J3)))
   end
   return _col_order(l.col)
 end

@@ -1952,6 +1952,131 @@ using Test
     @test_throws ErrorException twiss(bl; kw..., tpsa=Descriptor(6, 2), cols=["phi1[J1=1]"])
   end
 
+  @testset "Truncation orders and layouts of the derivatives in knobs" begin
+      # Each quantity alone, all together and in chunks of the knobs: values and Jacobians equal those
+      # with one TPSA of a complete high order for everything (twiss with it, by hand)
+    line() = [Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.3),
+              Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02), Sextupole(Kn2=-1.2, L=0.2), SBend(L=1.2, angle=pi/24),
+              Drift(L=0.3), Multipole(Kn3L=20.0), Kicker(Kn0L=2e-5, Ks0L=1e-5)]
+    mk(l) = Beamline(l; species_ref=Species("electron"), E_ref=5e9)
+    rf = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    knobs(b) = [@knob(b.line[1].Kn1), @knob(b.line[2].Kn2), @knob(b.line[10].Kn0L)]
+    function complete(l, order, cols, sums; kw...) # value and Jacobian of cols at element 6, then of sums
+      b = mk(l())
+      D = Descriptor(6, order; np=3, to=order)
+      for (k, dk) in zip(knobs(b), prms(D))
+        setproperty!(k.obj, k.prop, getproperty(k.obj, k.prop) + dk)
+      end
+      t = twiss(b; tpsa=D, at=[6], cols, kw...)
+      series = [t.df[1, c] for c in cols]
+      append!(series, getterm(getproperty(t, q); term..., as_taylor_series=true)*
+                      prod(factorial, values(term); init=1) for (q, term) in sums)
+      return scalar.(series), reduce(vcat, transpose.(grad.(series)))
+    end
+    for (l, order, cols, sums, kw) in (
+        (line, 5, ["beta1", "alpha2", "c12", "phi1", "x", "dx", "dpy_2", "r16", "r52", "slip", "dbeta2", "w1a",
+                     "w2", "dphi1_2", "h3000", "dh2000", "h1110", "n0x", "dn0z", "lx", "phispin"],
+         ((:q1, (;)), (:q2, (; delta=1)), (:q1, (; delta=2)), (:q1, (; J1=1)), (:etac, (;)), (:etac, (; delta=1)),
+          (:qspin, (;)), (:qspin, (; delta=1))), (rf_on=false, spin=true)),
+        (() -> [line(); rf], 4, ["beta1", "x", "z", "phi3", "zx", "dx", "r56", "h300000", "n0z"],
+         ((:q1, (;)), (:q3, (;)), (:etac, (;)), (:q2, (; J3=1))), (; spin=true)))
+      v0, J0 = complete(l, order, cols, sums; kw...)
+      b = mk(l())
+      t = lz_twiss(b; kw...)
+      e = [[getproperty(t, Symbol(c))[6] for c in cols]; [isempty(term) ? getproperty(t, q) :
+            getindex(getproperty(t, q); term...) for (q, term) in sums]]
+      close(v, J, i) = isapprox(v, v0[i]; rtol=1e-8, atol=1e-9) && isapprox(J, J0[i, :]; rtol=1e-7, atol=1e-7)
+      v, J = value_and_jacobian(e, knobs(b)) # (split, with the orders of all)
+      @test all(i -> close(v[i], J[i, :], i), eachindex(e))
+      for i in eachindex(e) # (with its own orders)
+        v, J = value_and_jacobian(e[i], knobs(b))
+        @test close(v, J, i)
+      end
+        # In every layout: the knobs in chunks (as in several threads), δ a variable or a parameter
+      kn = SciBmad._Knobs(knobs(b), [k.obj isa LatElement ? getproperty(k.obj, k.prop) : 0.0 for k in knobs(b)],
+                          [1, 1, 1], 1, 1, Beamline[], 2)
+      @test length(SciBmad._fixed_chunks(kn)) == 2
+      @test all(k -> getproperty(k.obj, k.prop) isa Float64, knobs(b)) # (set back)
+    end
+
+      # Second derivatives: in one knob and in two (which need cross terms of the parameters), and of a
+      # chromatic quantity, against differences of the first ones
+    b = mk(line())
+    t = lz_twiss(b; rf_on=false)
+    k1, k2, k3 = knobs(b)
+    e = [t.beta1[6], t.dq1, t.dx[4], t.q2]
+    second = [deriv(deriv(x, k), l) for x in e for (k, l) in ((k1, k1), (k1, k2))]
+    function first_at(dk1, dk2)
+      c = mk(line())
+      c.line[1].Kn1 += dk1
+      c.line[2].Kn2 += dk2
+      u = lz_twiss(c; rf_on=false)
+      return value_and_jacobian([u.beta1[6], u.dq1, u.dx[4], u.q2], [@knob(c.line[1].Kn1)])[2][:, 1]
+    end
+    h = 1e-5
+    d11 = (first_at(h, 0) .- first_at(-h, 0))./2h
+    d12 = (first_at(0, h) .- first_at(0, -h))./2h
+    k2.obj.Kn2 += h
+    d22 = value(deriv(t.dq1, k2))
+    k2.obj.Kn2 -= 2h
+    d22 = (d22 - value(deriv(t.dq1, k2)))/2h # (not 0 with this orbit)
+    k2.obj.Kn2 += h
+    @test value(second) ≈ vec(transpose([d11 d12])) rtol=1e-6
+    v, J = value_and_jacobian([deriv(t.dq1, k2), deriv(t.beta1[6], k1)], [k1, k2])
+    @test J ≈ [d12[2] d22; d11[1] d12[1]] rtol=1e-6
+      # (the highest order of cross terms, 1 if there are none; one lower loses the mixed derivatives)
+    mixed(es, vary=SciBmad.Knob[]) = begin
+      m = 1
+      for x in es, mono in SciBmad._deriv_monos(x, IdDict())
+        length(mono) > 1 && (m = max(m, sum(last, mono)))
+      end
+      m
+    end
+    @test mixed([deriv(deriv(t.q1, k1), k1)]) == 1 && mixed(second) == 2
+    for m in (1, 2)
+      k = SciBmad._Knobs([k1, k2], [0.36, 1.2], [2, 1], m, 2, Beamline[])
+      D = SciBmad._layout(k, 1:2, (1, 1, 1), true, false)
+      @test SciBmad.TI.isvalidm(D, [1, 0, 0, 0, 0, 0, 1, 1]) == (m == 2)
+      @test SciBmad.TI.isvalidm(D, [1, 0, 0, 0, 0, 0, 2, 0])
+    end
+
+      # A length as a knob (one TPSA with uniform orders), and a function knob
+    d = b.line[4]
+    v, J = value_and_jacobian([t.q1, t.dq1, t.beta1[6]], [@knob(d.L), k1])
+    L0 = d.L
+    f(L) = (d.L = L; value([t.q1, t.dq1, t.beta1[6]]))
+    @test J[:, 1] ≈ (f(L0 + h) .- f(L0 - h))./2h rtol=1e-6
+    d.L = L0
+    @test J[:, 2] ≈ value_and_jacobian([t.q1, t.dq1, t.beta1[6]], [k1])[2] rtol=1e-9
+
+      # In several threads: the same numbers, from another process
+    code = """
+      using SciBmad
+      include_string(Main, ARGS[1])
+      Threads.nthreads() == 3 || error("threads")
+      print(join(numbers(), " "))
+      """
+    problem = """
+      qf = Quadrupole(Kn1=DefExpr(c -> c.k1), L=0.5); sf = Sextupole(Kn2=DefExpr(c -> c.k2), L=0.2); b = SBend(L=1.2, angle=pi/24)
+      qd = Quadrupole(Kn1=DefExpr(c -> -0.33 + c.k3), L=0.5); sd = Sextupole(Kn2=DefExpr(c -> c.k4), L=0.2); d = Drift(L=0.3)
+      tr = Marker()
+      ring = Beamline([qf, sf, b, d, qd, sd, b, d, tr]; species_ref=Species("electron"), E_ref=5e9)
+      ring.context = Context(k1=0.36, k2=1.2, k3=0.0, k4=-1.2, k5=0.0)
+      tr = ring[tr]; phase_trombone!(tr; phi1=0.01, rf_on=false); tr.transport_map_params = Base.setindex(tr.transport_map_params, DefExpr(c -> c.k5), 1)
+      function numbers()
+        t = lz_twiss(ring; rf_on=false); ts = [lz_twiss(ring; rf_on=false, delta0=d) for d in (-1e-3, 1e-3, 2e-3)]
+        e = [t.beta1[4]; t.dphi1_3[6]; t.w1a[3]; real(t.h2200[1]); t.q1[J1=1]; t.dx_2[5]; [u.q1 for u in ts]; [u.q2 for u in ts]]
+        v, J = SciBmad.value_and_jacobian(e, [Knob(ring.context, k) for k in (:k1, :k2, :k3, :k4, :k5)])
+        return [v; vec(J)]
+      end
+      """
+    out = read(`$(Base.julia_cmd()) -t 3 --project=$(Base.active_project()) -e $code $problem`, String)
+    m = Module()
+    Core.eval(m, :(using SciBmad))
+    include_string(m, problem)
+    @test parse.(Float64, split(out)) ≈ Base.invokelatest(Base.invokelatest(getglobal, m, :numbers)) rtol=1e-9
+  end
+
   @testset "Phases and tunes with few rows" begin
       # The phases of a row are known modulo 1 from its normal form; whole turns come from the
       # linear maps at every integration step when the rows are not all steps. A ring of 5 cells

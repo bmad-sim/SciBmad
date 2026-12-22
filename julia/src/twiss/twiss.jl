@@ -272,6 +272,9 @@ function twiss(
   order::Union{Nothing,Integer} = nothing,
   chrom::Union{Nothing,Integer} = nothing,
   tpsa = nothing,
+  # (internal, from expressions: the truncation orders needed, and the knobs the lattice depends on)
+  _orders::Union{Nothing,NTuple{3,Int}} = nothing,
+  _knobs = nothing,
 
   initial                           = nothing,
   a_initial::Union{Nothing,DAMap}   = nothing, 
@@ -308,9 +311,10 @@ function twiss(
     at_part = _Locations([i == -1 || i == i_stop ? (-1, 0) : (i - i_start + 1, k)
                           for (i, k) in locs])
     tw = twiss(part; at=at_part, in_body_coordinates, rf_on, order, chrom, tpsa,
-               initial, a_initial, damping, delta0, v0, spin, base_cols, cols, as_taylor_series,
+               _orders, _knobs, initial, a_initial, damping, delta0, v0, spin, base_cols, cols, as_taylor_series,
                coast_tol, symplectic_tol, batch_index)
-    return _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
+    part_table(tw) = _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
+    return tw isa _TwissTask ? _TwissTask(tw.core, tw.setup, tw.fixed, tw.knobs, part_table) : part_table(tw)
   end
 
   if !isnothing(initial)
@@ -382,7 +386,7 @@ function twiss(
 
   # Without `order` and `chrom`, the truncation orders are those the columns need (as TwissExpr
   # chooses them); with synchrotron motion both are the same
-  orders = _twiss_auto_orders(cols)
+  orders = isnothing(_orders) ? _twiss_auto_orders(cols) : _orders
   explicit_orders = !isnothing(order) || !isnothing(chrom)
   if explicit_orders
     order = something(order, 1)
@@ -404,7 +408,7 @@ function twiss(
 
   if isnothing(tpsa)
     storedesc = GTPSA.desc_current
-    tpsa = _twiss_tpsa(orders, coast)
+    tpsa = isnothing(_knobs) ? _twiss_tpsa(orders, coast) : _knobs_tpsa!(_knobs, bl, orders, coast)
     GTPSA.desc_current = storedesc # Don't reset the global
   elseif explicit_orders
     @info "`tpsa` has been explicitly provided: ignoring `order`/`chrom` inputs"
@@ -445,18 +449,36 @@ function twiss(
   # only at run time, and with coast, spin and as_taylor_series as types: through invokelatest,
   # which inference does not follow (else code inferred for any type, invalidated when packages
   # add methods, e.g. for GPU arrays, would be compiled)
-  return Base.invokelatest(_twiss_core, Val(coast), Val(spin), Val(as_taylor_series),
-    (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
+  setup = (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
        ele_steps, rows, include_start, include_end, a_initial, tpsa,
        v0_and_coast, delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only,
-       transfer))::Twiss
+       transfer, fixed=nothing, knobs=nothing)
+  core(setup) = Base.invokelatest(_twiss_core, Val(coast), Val(spin), Val(as_taylor_series), setup)::Twiss
+  isnothing(_knobs) && return core(setup)
+  # With knobs (from expressions) a task, for _run_tasks!: the parts that follow do not read the lattice but
+  # to track, so that several can run in threads
+  fixed(every_step, order) =
+    Base.invokelatest(_twiss_fixed, Val(coast), Val(spin), setup, _knobs, every_step, order)
+  return _TwissTask(core, setup, fixed, _knobs, identity)
 end
+
+# A twiss call with knobs: the tables of the chunks of the knobs, post(core((; setup..., fixed, ...))), from the
+# fixed point as a function of δ and the knobs
+struct _TwissTask
+  core::Any
+  setup::Any
+  fixed::Any
+  knobs::Any
+  post::Any
+end
+# (whole turns of the phases, see _twiss_core)
+_every_step(setup) = length(setup.step_save) < last(setup.step_save) + 1 || setup.orbit_only
 
 function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                      setup) where {coast, spin, as_taylor_series}
   (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
      ele_steps, rows, include_start, include_end, a_initial, tpsa, v0_and_coast,
-     delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer) = setup
+     delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer, fixed, knobs) = setup
   beta_gamma_ref = Vector{Float64}(undef, length(s)) # Store the reference energy at each step
   t_ref = Vector{eltype(s)}(undef, length(s)) # Store the reference time at each step (type of the lengths, e.g. TPS for parametric lengths)
 
@@ -479,9 +501,10 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   tr_steps = nothing
   a0_rows = nothing
   if isnothing(a_initial)
-    n0 = spin ? _twiss_n0(bl, v0_and_coast[1], rf_on, batch_index, p_over_q_ref) : nothing
+    n0 = !spin ? nothing : !isnothing(fixed) ? fixed.n0 :
+         _twiss_n0(bl, v0_and_coast[1], rf_on, batch_index, p_over_q_ref)
     eye = _twiss_make_identity(v0_and_coast[1], tpsa, Val{coast}(), Val{spin}())
-    if _check_cachable(tpsa, coast)
+    if isnothing(fixed) && _check_cachable(tpsa, coast)
       if sparse && !spin && TI.ndiffs(tpsa) == 6 && TI.totalord(tpsa) == 1
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations,
                           collect(0:n_steps_total), in_body_coordinates, delta_orbit, p_over_q_ref)
@@ -493,20 +516,19 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
         maps = _twiss_maps(eye, tr, axes(tr.data.v, 3))
       end
       a, r, tunes = _a_r_tunes(maps[end], n0)
-    elseif coast && TI.ndiffs(tpsa) == 6
-      # δ is the only parameter: its fixed point a0 comes from the linear maps (which also give the
-      # whole turns of the phases) and orbits as Taylor series in δ alone
-      storedesc = GTPSA.desc_current
-      eye1 = _twiss_make_identity(v0_and_coast[1], Descriptor(6, 1), Val{coast}(), Val{false}())
-      GTPSA.desc_current = storedesc
-      tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, zero(s[1]), no_locations,
-                              sparse || orbit_only ? collect(0:n_steps_total) : Int[],
-                              in_body_coordinates, delta_orbit, p_over_q_ref)
-      a0_rows = _twiss_fixed_point(eye, _twiss_map(eye1, view(tr_steps.bunch.v, 1, :), nothing),
-        x -> _twiss_track(x, nothing, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
-                          in_body_coordinates, p_over_q_ref).bunch.v, delta_orbit)
+    elseif (coast && TI.ndiffs(tpsa) == 6) || !isnothing(fixed)
+      # The fixed point a0 as a function of the parameters (δ and the knobs) comes from the linear maps
+      # (which also give the whole turns of the phases) and orbits as Taylor series in the parameters
+      # alone
+      if isnothing(fixed)
+        fixed = _twiss_fixed(Val{coast}(), Val{false}(), setup, nothing, _every_step(setup),
+                             TI.totalord(tpsa) - _order_of_vars(tpsa))
+      end
+      tr_steps = fixed.tr_steps
+      a0_rows = _twiss_a0(eye, fixed, knobs)
       tr = _twiss_track(a0_rows, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                        in_body_coordinates, delta_orbit, p_over_q_ref)
+                        in_body_coordinates, delta_orbit, p_over_q_ref;
+                        prepare_with=isnothing(knobs) ? nothing : _prepare_with(knobs.all, tpsa, 6, knobs.index))
       maps = _twiss_maps(a0_rows, tr, axes(tr.data.v, 3))
       m0 = inv(a0_rows) ∘ _twiss_map(a0_rows, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
       b, r, tunes = _a_r_tunes(m0, n0)
@@ -710,47 +732,102 @@ function _check_cachable(tpsa, coast)
   return all(i -> _has_power(tpsa, i, TI.totalord(tpsa)), 1:(coast ? 4 : 6))
 end
 
-# The highest order of all the transverse variables in the TPSA
-_order_of_vars(tpsa) = findlast(n -> all(i -> _has_power(tpsa, i, n), 1:4), 1:TI.totalord(tpsa))
+# The highest order of all the variables that oscillate in the TPSA (nq: 4 for a coasting beam, else 6)
+_order_of_vars(tpsa, nq=4) = findlast(n -> all(i -> _has_power(tpsa, i, n), 1:nq), 1:TI.totalord(tpsa))
 
-# The translation a0 to the fixed point as a function of δ, the only parameter, of a coasting beam:
-# a map like eye, from the linear map m1 around the orbit of eye and the tracking track_v of
-# coordinates that are Taylor series in δ alone. Newton's method with the derivative at δ = 0: each
-# iteration gives one more order. Order to-v is enough for the terms of order v in the variables
-# (the rest of the fixed point is found with the map around a0)
-function _twiss_fixed_point(eye, m1, track_v, delta_orbit)
-  M = NNF.jacobian(m1, NNF.VARS_CPARAM)
-  Ri = inv(I - M[1:4,1:4])
-  eta = Ri*M[1:4,6]
-  tpsa = _tpsa(first(eye.v))
-  n = TI.totalord(tpsa) - _order_of_vars(tpsa)
+# The fixed point as a function of the parameters (δ of a coasting beam and the knobs, if any), as terms:
+# for each coordinate (orders of δ and of the knobs) => coefficient, from the linear map around the orbit
+# and the tracking of coordinates that are Taylor series in the parameters alone. Newton's method with the
+# derivative at the expansion point: each iteration gives one more order. Order to-v is enough for the
+# terms of order v in the variables (the rest of the fixed point is found with the map around it).
+# (n here.) With the linear maps, to every step if the whole turns of the phases need them (tr_steps), and n0
+function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n) where {coast, spin}
+  (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, step_save, v0_and_coast,
+     delta_orbit) = setup
+  no_locations = (similar(s, 0), Int[], String[], String[], Int[])
+  v0 = v0_and_coast[1]
+  nq = coast ? 4 : 6 # (the coordinates that have a fixed point)
+  n_knobs = isnothing(knobs) ? 0 : length(knobs.knobs)
+  # (without knobs, the Descriptors made here are not left the current one)
+  storedesc = GTPSA.desc_current
+  track(v; kw...) = _twiss_track(v, nothing, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
+                                 in_body_coordinates, p_over_q_ref; kw...).bunch.v
+  n0 = nothing
+  if spin # (the numbers of the lattice, not to be changed meanwhile)
+    track_n0() = _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref)
+    n0 = isnothing(knobs) ? track_n0() : lock(track_n0, knobs.lock)
+  end
+
+  tpsa1 = isnothing(knobs) ? Descriptor(6, 1) : _linear_tpsa(knobs)
+  eye1 = _twiss_make_identity(v0, tpsa1, Val{coast}(), Val{false}())
+  tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, zero(s[1]), no_locations,
+                          every_step ? collect(0:last(step_save)) : Int[], in_body_coordinates,
+                          delta_orbit, p_over_q_ref; prepare_with=_prepare_with(knobs, tpsa1))
+  m1 = _twiss_map(eye1, view(tr_steps.bunch.v, 1, :), nothing)
+  M = [TI.geti(m1.v[i], k) for i in 1:nq, k in 1:6+n_knobs]
+  Ri = inv(I - M[:,1:nq])
+  eta = Ri*M[:,6:end] # (δ, then the knobs)
+  coast || (eta[:,1] .= 0)
+  terms = [Pair{Vector{Int},Float64}[[Int(i == p) for i in 1:1+n_knobs] => eta[k,p] for p in 1:1+n_knobs]
+           for k in 1:nq]
+  if n > 1
+    # With the knobs index: in the TPSA of the parameters, δ (not used without a coasting beam), then them.
+    # The order of the TPSA is that found
+    function higher_orders(index)
+      x = nothing
+      for o in 2:n
+        tpsa_p = isnothing(knobs) ? Descriptor(1, o) : _parameter_tpsa(knobs, index, o)
+        p = [TI.mono(tpsa_p, i) for i in 1:1+length(index)]
+        zer = zero(p[1])
+        x = isnothing(x) ? [sum(eta[k,q]*p[i] for (i, q) in enumerate([1; 1 .+ index]); init=zer) for k in 1:nq] :
+                           [(y = zero(zer); TI.copy_tps!(y, t); y) for t in x]
+        v = [(k <= nq ? x[k] : k == 6 ? p[1] + delta_orbit : zer) + (k < 6 || !coast ? v0[k] : 0) for k in 1:6]
+        out = track(reshape(v, 1, 6); prepare_with=_prepare_with(knobs, tpsa_p, 1, index))
+        res = [out[1,k] - v0[k] - x[k] for k in 1:nq]
+        x = [x[k] + sum(Ri[k,l]*res[l] for l in 1:nq) for k in 1:nq]
+      end
+      return x
+    end
+    chunks = isnothing(knobs) ? [Int[]] : _fixed_chunks(knobs)
+    series = _map_threads(higher_orders, chunks)
+    terms = [Pair{Vector{Int},Float64}[] for _ in 1:nq]
+    for (c, (index, x)) in enumerate(zip(chunks, series)), k in 1:nq
+      TI.foreach_term(x[k]) do mono, v
+        # (those in δ alone once)
+        if !all(==(0), mono) && (c == 1 || any(!=(0), view(mono, 2:length(mono))))
+          m = zeros(Int, 1 + n_knobs)
+          m[1] = mono[1]
+          m[1 .+ index] .= view(mono, 2:1+length(index))
+          push!(terms[k], m => v)
+        end
+      end
+    end
+  end
+  isnothing(knobs) && (GTPSA.desc_current = storedesc)
+  return (; tr_steps, n0, orbit=[TI.scalar(m1.v[k]) for k in 1:5+!coast], terms)
+end
+
+# [f(x) for x in xs], in threads if there are several
+function _map_threads(f, xs)
+  Threads.nthreads() == 1 || length(xs) == 1 || get(task_local_storage(), :scibmad_serial, false) ?
+    map(f, xs) : fetch.([Threads.@spawn f(x) for x in xs])
+end
+_serial(f) = task_local_storage(f, :scibmad_serial, true) # (f() with _map_threads in one thread)
+
+# The translation a0 to the fixed point (_twiss_fixed) as a map like eye, with the knobs of a chunk
+function _twiss_a0(eye, fixed, knobs)
   # (as from normal: from the origin of the normal form coordinates, the orbit is the constant part)
   a0 = one(eye)
   a0.v0 .= 0
-  for k in 1:5
-    TI.seti!(a0.v[k], TI.scalar(m1.v[k]), 0)
+  for (k, o) in enumerate(fixed.orbit)
+    TI.seti!(a0.v[k], o, 0)
   end
-  ords = zeros(Int, 6)
-  if n <= 1
-    for k in 1:4
-      ords[6] = 1
-      TI.setm!(a0.v[k], eta[k], ords)
-    end
-    return NNF.factorise_a0(a0)
-  end
-  storedesc = GTPSA.desc_current
-  delta = TI.mono(Descriptor(1, n), 1)
-  GTPSA.desc_current = storedesc
-  x = [eta[k]*delta for k in 1:4]
-  for _ in 2:n
-    out = track_v(reshape([(eye.v0[k] + x[k] for k in 1:4)..., eye.v0[5] + 0*delta,
-                           delta_orbit + delta], 1, 6))
-    res = [out[1,k] - eye.v0[k] - x[k] for k in 1:4]
-    x = [x[k] + sum(Ri[k,l]*res[l] for l in 1:4) for k in 1:4]
-  end
-  for k in 1:4, i in 1:n
-    ords[6] = i
-    TI.setm!(a0.v[k], TI.getm(x[k], [i]), ords)
+  index = isnothing(knobs) ? Int[] : knobs.index
+  ords = zeros(Int, TI.ndiffs(first(eye.v)))
+  for (k, terms) in enumerate(fixed.terms), (mono, c) in terms
+    ords[6] = mono[1]
+    ords[7:6+length(index)] .= view(mono, 1 .+ index)
+    sum(ords) == sum(mono) && TI.trysetm!(a0.v[k], c, ords) # (no other knob)
   end
   return NNF.factorise_a0(a0)
 end
@@ -965,7 +1042,7 @@ _view_q(q) = isnothing(q) ? nothing : view(q, 1, :)
 # rows (locations, at the steps step_save) with the reference there. (Always with the reference,
 # so that all of twiss's tracking compiles the same kernels)
 function _twiss_track(m::DAMap, bl, rf_on, batch_index, t_ref0, locations, step_save, in_body_coordinates,
-                      delta_orbit, p_over_q_ref; scalar_params=false)
+                      delta_orbit, p_over_q_ref; scalar_params=false, prepare_with=nothing)
   if NNF.nvars(m) == 5
     v = reshape([(i < 5 ? m.v0[i]+copy(m.v[i]) : (i == 6 ? delta_orbit+m.v[i] : copy(m.v[i])))
                  for i in 1:6], 1, 6)
@@ -974,17 +1051,18 @@ function _twiss_track(m::DAMap, bl, rf_on, batch_index, t_ref0, locations, step_
   end
   q = isnothing(m.q) ? nothing : [copy(m.q[1]) copy(m.q[2]) copy(m.q[3]) copy(m.q[4])]
   return _twiss_track(v, q, bl, rf_on, batch_index, t_ref0, locations, step_save,
-                      in_body_coordinates, p_over_q_ref; scalar_params)
+                      in_body_coordinates, p_over_q_ref; scalar_params, prepare_with)
 end
 # (the coordinates v and the quaternion q, or nothing)
 function _twiss_track(v::Matrix, q, bl, rf_on, batch_index, t_ref0, locations, step_save,
-                      in_body_coordinates, p_over_q_ref; scalar_params=false)
+                      in_body_coordinates, p_over_q_ref; scalar_params=false, prepare_with=nothing)
   # t_ref must hold the type of the lengths (p_over_q_ref: that of bl, at t = 0, from twiss)
   b0 = Bunch(v=v, q=q, t_ref=t_ref0, species=bl.species_ref, p_over_q_ref=p_over_q_ref)
   config = TrackConfig(; in_body_coordinates, rf_on, batch_start=batch_index,
                           save_reference=true, use_KA=false, scalar_params)
   n_steps_turn = isempty(step_save) ? 0 : last(step_save)
-  return _track(bl, b0, config, nothing, 0, locations, step_save, n_steps_turn, Val(true))
+  return _track(bl, b0, config, nothing, 0, locations, step_save, n_steps_turn, Val(true);
+                prepare_with)
 end
 
 # n0 on the closed orbit v0 at the start of a periodic beamline, with the sign for which it points up in
@@ -1005,8 +1083,10 @@ function _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref)
   up = 0.0
   angles = 0.0
   for (i, ele) in enumerate(bl.line)
-    isnothing(ele.BendParams) && continue
-    angle = abs(_number(ele.g_ref)*_number(ele.L)*cos(_number(ele.tilt_ref)))
+    # (from the dipole field: straight bends have no g_ref)
+    isnothing(ele.BMultipoleParams) && continue
+    tilt = isnothing(ele.BendParams) ? 0.0 : _number(ele.tilt_ref)
+    angle = abs(_number(ele.Kn0L)*cos(tilt) - _number(ele.Ks0L)*sin(tilt))
     up += angle*(n0y(i) + n0y(i+1))/2
     angles += angle
   end
