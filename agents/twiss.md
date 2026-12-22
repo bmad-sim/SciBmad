@@ -7,6 +7,17 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
 
 ### `twiss`
 
+**Truncation orders (0.10).** `chrom=n` is the number of δ derivatives of every quantity (default 0),
+`order` the order in the phase space variables. Measurements below that are dated before Dec 2026
+use the old meaning, the order of the map in δ: their `chrom=n` is `chrom=n-1` now. Each column gives
+its orders (v, d, s) (`_col_orders`: v in the variables, d in δ, s in total), the columns of a table
+the largest of each (`_twiss_auto_orders`), and `order`/`chrom` only raise them (`_explicit_orders`:
+(order, chrom+1, order+chrom), as the dispersion and the slip are δ derivatives themselves).
+`_twiss_tpsa` makes `Descriptor(5, v; np=1, po=d, to=max(v, d, s), no=[v, v, v, v, 1, d])` from them for a
+coasting beam (δ is its parameter, the 6th differential), `Descriptor(6, max(v, s))` with
+synchrotron motion. A user's `tpsa` replaces all of this. A term that the TPSA does not resolve is
+an error (`_term_orders`, `_has_orders`).
+
 1. `co_and_coast`: closed orbit and coasting check (`find_closed_orbit`).
 2. Locations (`src/locations.jl`): `_at_locations` gives the rows (the locations of `at`), and
    `_location_info` the `s`, name, kind and tracking step (`step_save`) of each, plus the
@@ -19,7 +30,8 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
    Verified per element with a counting callback on mixed lines and ESR.
 3. Tracking with `track` (`_twiss_track`: `_track` at the rows, `save_reference=true` so that all
    of `twiss`'s tracking compiles the same kernels; the Bunch `t_ref = zero(s[1])` holds parametric
-   lengths). Uniform truncation orders: the identity is tracked once, the saved maps are the maps
+   lengths). All transverse variables at the total order (`_check_cachable`): the
+   identity is tracked once, the saved maps are the maps
    from the start to the rows (`_twiss_maps`), the last one the one-turn map, which gives `a`
    (`normal`) and the tunes. Otherwise the one-turn map gives `a`, and the last tracking of the
    fixed point `a0` (see 4.) is saved at the rows: `a` there is the tracked `a0` composed with
@@ -36,7 +48,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
    The slip of a coasting beam and the damping are totals. Old and new agree to round-off (23
    cases), except the self-detuning with variable orders below the total order (an artifact of the
    truncation either way; with complete orders they agree to all digits).
-   **Variables below the maximum order** (`chrom` above `order`, or a Descriptor with GTPSA
+   **Variables below the maximum order** (`chrom` of at least 1, or a Descriptor with GTPSA
    parameters and the variables at order 1): the one-turn map around the closed orbit then lacks
    the terms (x², ...) that the dependence of the fixed point on δ or on a parameter turns into
    terms of lower order in x, so `a` from it is only right to first order in them (docs FODO,
@@ -53,7 +65,11 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
    these Descriptors `a` carries incomplete
    second order terms (x·y but not x²), and composing with the first order part of the orbit
    in δ turns them into wrong first order terms (uncoupled lattices were right either way, coupled
-   ones with dispersion wrong). Now `chrom=n` equals `order=n` to 1e-13 (n = 2, 3; coupled, with
+   ones with dispersion wrong). With δ as the only parameter (every coasting `twiss` without knobs; 0.10),
+   `_twiss_fixed_point` gives `a0` instead: Newton's method with the linear map and orbits tracked as
+   Taylor series in δ alone (one order per iteration), then one tracking of `a0`. With GTPSA
+   parameters it is refined max(1, ⌈log2(to − v + 1)⌉) times (`to` the total order, v that of the
+   variables). `chrom=n` (old meaning) equals `order=n` to 1e-13 (n = 2, 3; coupled, with
    spin), the Descriptors of `parametric-nf.md` are right with a kicked orbit and with dispersion
    (dq1/dkqf 0.572409 against 0.572409 from tracking, 0.5566 before), also in 6D. Cost: ESR
    `chrom=2` 683 -> 774 ms (`order=2`: 1300 ms). Test "Chromatic and parametric functions with a
@@ -101,8 +117,8 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
    (building it around the orbit as `v0` lost the orbit: β off by 0.19 with a kicked orbit). Values
    may be Taylor series in parameters (copied into the twiss TPS type: a static-Descriptor TPS
    plus a dynamic one is a MethodError), not in the variables or δ (error). The linear optics can
-   only depend on parameters if the total order is ≥ 2 (x·p): Descriptor(6,1,np,1) gives numbers,
-   as before. RF cavities with voltage and `rf_on` are an error, for `initial` and a coasting
+   only depend on parameters if the total order is ≥ 2 (x·p, the default of `Descriptor(6, 1; np)`):
+   with `to=1` it gives numbers. RF cavities with voltage and `rf_on` are an error, for `initial` and a coasting
    `a_initial` alike (maintainer): the coasting map drops the energy change (an off-crest cavity:
    pz 0 instead of 2e-4, β1 off by 2.5e-4 and 3.7e-4). Zero-voltage cavities are allowed (the
    ESR test lattice has 20). Verified: periodic row 1 -> open twiss of a coupled ring
@@ -214,15 +230,32 @@ values kept alive for the save). With it off the kernels' native code is identic
 - `slip` column (coasting): d(z/β₀)/dδ from the start of the table = −c dΔt/dδ, so at the end
   `etac` = −slip/(c T₀). Checked against tracking the δ = ±1e-6 closed orbits (docs FODO, 18 GeV
   and 10 MeV, where z/β₀ and z differ: 1.0290 vs 1.0276 m). With RF it is `B3[5,6] sin(2π q3)/β`.
-  Truncation needed (Nov 22 2026, docs FODO): orbit and dispersion columns to the map's order in
-  δ (`dx_n`: `chrom` ≥ n), other columns and the tunes one less (`dbeta1_n`, `q1[delta=n]`: n+1);
-  amplitude terms of total order m in J: `order` ≥ n+2m+1 (`q1[delta=1, J1=1]` 4, `q1[J1=2]` 5).
+  As a Taylor series the column is this derivative too, a function of δ and of the amplitudes:
+  `dslip_n` is its n-th derivative (before 0.10 the series was the whole change of z, so that
+  `dslip_n` was the (n-1)-th).
+  Orders needed: an n-th δ derivative of any quantity `chrom` = n; m derivatives in the
+  amplitudes `order` = 2m+1 for the tunes and phases, 2m for the spin tune and phase, 2m and `chrom`
+  one more for the slip, `etac` and `alphac` (`q1[delta=1, J1=1]`: `order=3, chrom=1`;
+  `etac[J1=1]`: `order=2, chrom=1`).
+- Advances as functions of δ and the amplitudes (0.10): `phi1`-`phi3`, `dampdec1`-`dampdec3`, `slip`,
+  `zadv` (change of z of a coasting beam) and `phispin`, as `tw.phi1[loc, J1=1, delta=1]`, or the text
+  `"phi1[delta=1, J1=1]"` in `cols` and the same indexing of a `TwissExpr` (`_parse_term`,
+  `_term_col`; kept in `Twiss` by `_twiss_advances`). The amplitude part of the change of z is not
+  taken from `factorise` but from the phases (`_z_advance`): the map is symplectic, so that
+  ∂Δz/∂J_k = 2π ∂φ_k/∂δ (φ in turns), which saves an order in δ. Checked by tracking on tori. At the
+  end of a periodic table they are the derivatives of `q1`, `qspin`, −`etac` c T₀.
   The exact drifts alone give detuning: h2200 = 0.265 in the thin-quadrupole cell of `twiss.md`
   (a thin octupole adds K3L β²/16 = 0.146 for K3L = 1, as the formula below).
 - Damping decrements (`damp1`…, `dampdec1`…) are −ln|λ| of the one-turn matrix eigenvalues (to
   1e-10, docs FODO with RF and radiation): the amplitude falls by e^(−damp) per pass. `q3` is
   negative above transition and positive below (checked both sides). Spin tune of the docs FODO:
-  −aγθ/2π up to a whole number, to 1e-9, δ term likewise. These are on `twiss.md` (Nov 22 2026).
+  +aγθ/2π up to a whole number, to 1e-9, δ term likewise (θ the total bending angle with its sign).
+- Spin axes (0.10): n0 and −n0 are both periodic, with opposite spin tunes. `_twiss_n0` takes the one
+  that points up in the bends (mean of n0y weighted by the horizontal bending angles; if that is
+  small, as with snakes, up at the start, else along z, then x). `l`, `n`, `m` are the axes x, y, z
+  rotated by the canonised spin part of `a`: periodic, l ⋅ (n × m) = 1. They jump where n0y crosses −1/2
+  (canonisation), n and the spin tune do not. `l0`, `m0` start as l, m and are transported by the
+  spin: l0 = cos(2πν) l + sin(2πν) m, with ν = `phispin`, known modulo 1.
 - Amplitude detuning checked against NAFF of tracking (Nov 22 2026, FODO of `fma.md`, sextupoles
   Kn2 20/−30, 1024 turns; NAFF converged to 1e-11 with 4096): `q1[J1=0] + q1[J1=1] J +
   q1[J1=2] J²/2` agrees to 4e-12 at x = 1 mm, 4e-9 at 3 mm, 3e-7 at 6 mm, **with J the nonlinear
@@ -241,12 +274,12 @@ values kept alive for the save). With it off the kernels' native code is identic
   `factorise` applies it to the canonised `a`. `normal(m, 0)` returns only the first-order
   parameter-dependent fixed point (`-(M_x - I)⁻¹ M_p`, before any eigen-decomposition): it needs
   no stable optics.
-- `factorise(a; canonise, phase, damp, damping)` returns `(a0, a1, a2, a, r)` (plus `as` with spin): 
+- `factorise(a; canonise, phase, damp, damping, spin_phase)` returns `(a0, a1, a2, a, r)` (plus `as` with spin): 
   canonise 0 = linear (order 1), 1 = linear with parameters, 2 = nonlinear. `twiss` uses `a`, `a0`, 
   `a1`, `a2`, `as`, never `r` (it calls it with `compute_r=Val(false)`). At order 1 it runs the general machinery (map inversions, compositions, 
   two vector-field exponentials for coasting beams in `_factorise`); the cost is many small 
   allocating steps.
-- `normal`: the spin part rotates the closed-orbit spin axis `n0` onto ŷ; for `n0 = ±ŷ` exactly 
-  (a flat ring) the rotation axis was 0/0 (NaN) and is now x (any horizontal axis works).
+- `normal`: the spin part rotates the closed-orbit spin axis `n0` onto ŷ, for `n0 = ±ŷ` exactly 
+  (a flat ring) around x. The sign of `n0` is chosen in SciBmad (`_a_r_tunes`).
 - NNF tests: `cd NonlinearNormalForm/test; julia --project=<env> -e 'include("runtests.jl")'` 
   (compares with FPP maps).

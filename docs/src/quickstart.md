@@ -103,13 +103,13 @@ tw = twiss(fodo, cols=["beta1", "phi2", "dx"])
   Compute higher order chromatic quantities such as
   the chromaticity, Montague W functions ("w1", "w2"),
   and 2nd order dispersions ("dx_2", "dy_2") by setting
-  the order of δ (chrom) equal to 2
+  the number of derivatives in δ (chrom) to 1
 =#
-tw = twiss(fodo, cols=["w1", "w2", "dx_2", "dy_2"], chrom=2)
+tw = twiss(fodo, cols=["w1", "w2", "dx_2", "dy_2"], chrom=1)
 @show tw.q2
 #= Prints:
   tw.q2 = AmplitudeDependentValue:
-    0.05401330001000863 - 0.008253153240321323 δ
+    0.054013300010008654 - 0.008253153240321344 δ
 =#
 # Get the y-chromaticity
 chromy = tw.q2[delta=1]
@@ -127,8 +127,8 @@ tw = twiss(fodo, cols=["nx", "ny", "nz"], spin=true,
 @show tw.qspin
 #= Prints:
   tw.qspin = AmplitudeDependentValue:
-    -0.3094612779434053 - 0.3094612776559473 δ - 4.0543183384536337e-10 J₁ 
-    + 28.127501690102246 J₂ - 2.950933476050364e-10 δ²
+    0.30946127794340533 + 0.30946127765594694 δ + 4.054218313187939e-10 J₁
+    - 28.127501690102278 J₂
 =#
 
 #= 
@@ -221,12 +221,12 @@ tw = sb.twiss(fodo, cols=["beta1", "phi2", "dx"])
 # Compute higher order chromatic quantities such as
 # the chromaticity, Montague W functions ("w1", "w2"),
 # and 2nd order dispersions ("dx_2", "dy_2") by setting
-# the order of δ (chrom) equal to 2
-tw = sb.twiss(fodo, cols=["w1", "w2", "dx_2", "dy_2"], chrom=2)
+# the number of derivatives in δ (chrom) to 1
+tw = sb.twiss(fodo, cols=["w1", "w2", "dx_2", "dy_2"], chrom=1)
 print(repr(tw.q2))
 # Prints:
 #   AmplitudeDependentValue:
-#    0.05401330001000863 - 0.008253153240321323 δ
+#    0.054013300010008654 - 0.008253153240321344 δ
 
 # Get the y-chromaticity
 chromy = tw.q2(delta=1)
@@ -242,8 +242,8 @@ tw = sb.twiss(fodo, cols=["nx", "ny", "nz"], spin=True,
 print(repr(tw.qspin))
 # Prints:
 #   AmplitudeDependentValue:
-#    -0.3094612779434053 - 0.3094612776559473 δ - 4.0543183384536337e-10 J₁
-#    + 28.127501690102246 J₂ - 2.950933476050364e-10 δ²
+#    0.30946127794340533 + 0.30946127765594694 δ + 4.054218313187939e-10 J₁
+#    - 28.127501690102278 J₂
 
 # Adjust the sextupoles to make chromaticities to be +1
 # using SciBmad's autodiff + parametric normal form
@@ -516,14 +516,13 @@ Beyond the purely linear optics, `twiss` can also compute higher order quantitie
 
 `twiss` exposes two independent "orders" that can be set:
 
-- `chrom`, the order to which the energy deviation `δ` is truncated, for computing higher
-  order chromatic quantities
+- `chrom`, the number of derivatives in the energy deviation `δ` that every quantity is computed
+  with, for chromatic quantities
 - `order`, the truncated order of all individual phase space variables, for computing
   amplitude-dependent tunes and resonance driving terms
 
-The tunes and the beta and alpha functions are known to one order less in `δ` than the map, so
-for example, setting `chrom=2` will compute the chromaticities (the tunes to first order in
-`δ`), and if requested in `cols`
+For example, setting `chrom=1` will compute the chromaticities (the first derivatives of the tunes
+in `δ`), and if requested in `cols`
 the Montague `w1`/`w2` functions, second-order dispersions `dx_2`/`dy_2`, chromatic beta
 beat `dbeta1`/`dbeta2` (equivalent to writing `dbeta1_1`/`dbeta2_1`), etc. In fact, we can
 request a chromatic derivative of _any_ scalar-valued quantity, using the notation
@@ -536,17 +535,17 @@ is the second derivative w.r.t. δ.
   Compute higher order chromatic quantities such as
   the chromaticity, Montague W functions ("w1", "w2"),
   and 2nd order dispersions ("dx_2", "dy_2") by setting
-  the order of δ (chrom) equal to 2
+  the number of derivatives in δ (chrom) to 1
 =#
-tw = twiss(fodo, cols=["w1", "w2", "dx_2", "dy_2"], chrom=2)
+tw = twiss(fodo, cols=["w1", "w2", "dx_2", "dy_2"], chrom=1)
 ```
 
 ```{code-cell} python
 # Compute higher order chromatic quantities such as
 # the chromaticity, Montague W functions ("w1", "w2"),
 # and 2nd order dispersions ("dx_2", "dy_2") by setting
-# the order of δ (chrom) equal to 2
-tw = sb.twiss(fodo, cols=["w1", "w2", "dx_2", "dy_2"], chrom=2)
+# the number of derivatives in δ (chrom) to 1
+tw = sb.twiss(fodo, cols=["w1", "w2", "dx_2", "dy_2"], chrom=1)
 tw
 ```
 
@@ -654,13 +653,13 @@ As with the orbital tunes, individual derivatives, such as the spin tune's linea
 Let's check the chromaticities of our FODO cell:
 
 ```{code-cell} julia
-tw = twiss(fodo, chrom=2)
+tw = twiss(fodo, chrom=1)
 @show tw.dq1
 @show tw.dq2
 ```
 
 ```{code-cell} python
-tw = sb.twiss(fodo, chrom=2)
+tw = sb.twiss(fodo, chrom=1)
 print("tw.dq1 =", tw.dq1)
 print("tw.dq2 =", tw.dq2)
 ```
@@ -719,11 +718,11 @@ sol
 We see that the match has been achieved, and can verify it with a regular `twiss` call:
 
 ```{code-cell} julia
-twiss(fodo, chrom=2)
+twiss(fodo, chrom=1)
 ```
 
 ```{code-cell} python
-sb.twiss(fodo, chrom=2)
+sb.twiss(fodo, chrom=1)
 ```
 
 Under the hood, {jl}`optimize!`{py}`optimize` uses SciBmad's automatic differentiation and

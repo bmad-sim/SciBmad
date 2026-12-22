@@ -80,11 +80,11 @@ To first order, the default, the beta and alpha functions (Twiss parameters), th
 The summary values are properties of `Twiss`:
 
 ```{code-cell} julia
-tw.q1, tw.q2 # (0.1486522740866844, 0.1274197024658691)
+tw.q1, tw.q2 # (0.1486522740866843, 0.12741970246586914)
 ```
 
 ```{code-cell} python
-tw.q1, tw.q2  # (0.1486522740866844, 0.1274197024658691)
+tw.q1, tw.q2  # (0.1486522740866843, 0.12741970246586914)
 ```
 
 | Summary value | Meaning |
@@ -203,11 +203,11 @@ locations can then be read, and computing fewer rows is faster. With `at=[]` onl
 values are computed:
 
 ```{code-cell} julia
-twiss(fodo, at=[]).q1 # 0.1486522740866844
+twiss(fodo, at=[]).q1 # 0.1486522740866843
 ```
 
 ```{code-cell} python
-sb.twiss(fodo, at=[]).q1  # 0.1486522740866844
+sb.twiss(fodo, at=[]).q1  # 0.1486522740866843
 ```
 
 A table of only the orbit (and, without RF cavities, the dispersion) is faster too. Besides the
@@ -221,7 +221,10 @@ this page):
 | `r11` … `r66` | The linear transfer matrix from the start of the table to the row |
 | `m11` … `m66` | The transfer matrix once through a periodic beamline, from the row back to it |
 | `zx`, `zpx`, `zy`, `zpy` | The crab dispersion (with synchrotron motion) |
-| `n0x`, `n0y`, `n0z`, `nx`, `ny`, `nz` | The spin direction on the closed orbit, and the invariant spin field (with `spin=true`) |
+| `zadv` | The change of z from the start of the table, averaged over the phases of the oscillations (without synchrotron motion), see [Phase advances and slip with amplitudes](#twiss.advances) |
+| `phi1[J1=1]`, `slip[J1=1]`, ... | Derivatives of the phase advances, `slip` and `zadv` with respect to the amplitudes, see [Phase advances and slip with amplitudes](#twiss.advances) |
+| `n0x`, `n0y`, `n0z`, `nx`, `ny`, `nz` | The spin direction on the closed orbit, and the invariant spin field (with `spin=true`, see [Spin](#twiss.spin)) |
+| `lx` … `lz`, `mx` … `mz`, `l0x` … `l0z`, `m0x` … `m0z`, `phispin` | The directions orthogonal to the spin field, and the spin phase advance (with `spin=true`, see [Spin](#twiss.spin)) |
 | `h<ijkl>`, `h<ijklmn>` | Resonance driving terms and detuning, see [below](#twiss.h) |
 | `N`, `Vi`, `H1` … `E3`, `a`, `a0`, `a1`, `a2`, `as` | Matrices and maps of the normal form |
 
@@ -230,17 +233,18 @@ this page):
 
 Beyond first order, the Taylor series give the dependence of the optics on δ (chromatic
 quantities) and the nonlinear motion: amplitude-dependent tunes and resonance driving terms. For
-example the chromaticities, the first derivatives of the tunes with respect to δ, need the
-expansion to second order in δ, which the keyword argument `chrom` sets:
+example, the keyword argument `chrom` sets the number of derivatives with respect to δ that every
+quantity is computed with. One derivative gives the chromaticities, the first derivatives of the
+tunes:
 
 ```{code-cell} julia
-twc = twiss(fodo, chrom=2)
-twc.dq1, twc.dq2 # (-0.10506231945773534, -0.1180234082730797)
+twc = twiss(fodo, chrom=1)
+twc.dq1, twc.dq2 # (-0.10506231945773506, -0.11802340827307967)
 ```
 
 ```{code-cell} python
-twc = sb.twiss(fodo, chrom=2)
-twc.dq1, twc.dq2  # (-0.10506231945773534, -0.1180234082730797)
+twc = sb.twiss(fodo, chrom=1)
+twc.dq1, twc.dq2  # (-0.10506231945773506, -0.11802340827307967)
 ```
 
 `dq1` is the first derivative of `q1` with respect to δ. This naming works for any quantity:
@@ -250,37 +254,42 @@ dispersion `dx` is itself the derivative of the orbit `x`. Derivatives of column
 of `beta1`:
 
 ```{code-cell} julia
-twd = twiss(fodo, chrom=2, cols=["dx_2", "dbeta1"])
+twd = twiss(fodo, cols=["dx_2", "beta1", "dbeta1"])
 twd.dx_2[qd], twd.dbeta1[qd] # (4.366, 0.7423)
 ```
 
 ```{code-cell} python
-twd = sb.twiss(fodo, chrom=2, cols=["dx_2", "dbeta1"])
+twd = sb.twiss(fodo, cols=["dx_2", "beta1", "dbeta1"])
 twd.dx_2[qd], twd.dbeta1[qd]  # (4.366, 0.7423)
 ```
 
-How far the expansion goes is set by two truncation orders: `chrom` for δ alone, and `order`
-for all six phase space coordinates (`chrom` defaults to `order`).
+The derivative can also be given after the location, as `delta`:
+{jl}`twd.beta1[qd, delta=1]`{py}`twd.beta1(qd, delta=1)` is `twd.dbeta1[qd]`.
 
-The orbit and the dispersion are known to the order of the expansion in δ. The other quantities
-(tunes, β, α, phase advances, ...) come from the first-order terms of the map, so they are known
-to one order less in δ. With `chrom=2`, for example, the dispersion is known to second order in δ
-(`dx_2`), but the tunes only to first order (the chromaticities).
+How far the expansion goes is set by two keyword arguments:
+
+- `chrom` is the number of derivatives with respect to δ of every quantity (0 by default). The
+  dispersion is a quantity of its own, computed by default: `chrom=1` gives its derivative `dx_2`.
+- `order` is the order of the Taylor series in the phase space coordinates (1 by default).
+
+The requested columns set the lowest orders by themselves, as in the last example. `chrom` and
+`order` only raise them. Summary values are not columns, so for the chromaticities alone give
+`chrom`, as above.
 
 The expansion in δ needs a beam without synchrotron motion, in which δ stays constant. For a
 beamline with RF cavities, also give `rf_on=false`, which turns the cavities off (see
 [Synchrotron motion and radiation](#twiss.rf)).
 
-With `chrom` or `order` of 2 or more, the tunes are not numbers but Taylor series, and indexing
-them gives their derivatives:
+With `chrom` of at least 1 or `order` of at least 2, the tunes are not numbers but Taylor series,
+and {jltext}`indexing`{pytext}`calling` them gives their derivatives:
 
 ```{code-cell} julia
-tw3 = twiss(fodo, chrom=3)
+tw3 = twiss(fodo, chrom=2)
 tw3.q1
 ```
 
 ```{code-cell} python
-tw3 = sb.twiss(fodo, chrom=3)
+tw3 = sb.twiss(fodo, chrom=2)
 tw3.q1
 ```
 
@@ -293,7 +302,7 @@ tw3.q1(delta=2)  # 3.304
 ```
 
 These `AmplitudeDependentValue`s are Taylor series in δ and in the actions `J₁` and `J₂`, which
-measure the amplitudes of modes 1 and 2. Indexing gives a derivative:
+measure the amplitudes of modes 1 and 2. For example,
 {jl}`tw3.q1[delta=2]`{py}`tw3.q1(delta=2)` is
 $\partial^2 q_1/\partial\delta^2$, which can also be written `tw3.dq1_2`. For the coefficient of
 δ² as it is printed, i.e. the derivative divided by 2!, use `getterm(tw3.q1, delta=2)`.
@@ -308,27 +317,76 @@ twiss(fodo, order=3).q1[J1=1] # 0.6817, ∂q1/∂J1
 sb.twiss(fodo, order=3).q1(J1=1)  # 0.6817, ∂q1/∂J1
 ```
 
-The truncation orders that some quantities need:
+The orders that some quantities need:
 
 | Quantity | Needs |
 |---|---|
-| `dq1` ({jl}`q1[delta=1]`{py}`q1(delta=1)`), `dbeta1`, `dx_2` | `chrom=2` |
-| `dq1_2` ({jl}`q1[delta=2]`{py}`q1(delta=2)`), `dbeta1_2`, `dx_3` | `chrom=3` |
+| `dq1` ({jl}`q1[delta=1]`{py}`q1(delta=1)`), `dbeta1`, `dx_2`, {jl}`etac[delta=1]`{py}`etac(delta=1)` | `chrom=1` |
+| `dq1_2` ({jl}`q1[delta=2]`{py}`q1(delta=2)`), `dbeta1_2`, `dx_3` | `chrom=2` |
+| `h3000` | `order=2` |
 | {jl}`q1[J1=1]`{py}`q1(J1=1)`, `h2200` | `order=3` |
-| {jl}`q1[delta=1, J1=1]`{py}`q1(delta=1, J1=1)` | `order=4` |
+| {jl}`q1[delta=1, J1=1]`{py}`q1(delta=1, J1=1)` | `order=3, chrom=1` |
+| {jl}`etac[J1=1]`{py}`etac(J1=1)` | `order=2, chrom=1` |
 
-In general, an n-th derivative with respect to δ needs `chrom` of at least n+1 (for the orbit and
-the dispersion, n). With derivatives with respect to the actions too, it needs `order` of at least
-n+1, plus 2 for each of them. Asking for a derivative that the truncation does not resolve is an
-error that says which order is needed.
-
-Without `order` and `chrom`, `twiss` uses the lowest orders that the requested columns need:
-`twiss(fodo, cols=["dx_2"])` uses `chrom=2`, and `twiss(fodo, cols=["h3000"])` `order=2`.
-Summary values are not columns, so for the chromaticities alone give `chrom`, as above.
+In general, an n-th derivative with respect to δ needs `chrom=n`. For the tunes, each derivative
+with respect to an action needs an `order` higher by 2. Asking for a derivative that the truncation
+does not resolve is an error that says which orders are needed.
 
 The maps can also be expanded in deviations of parameters of the lattice, e.g. a magnet
 strength: all of these quantities are then Taylor series in the parameters too, see
 [Parametric Normal Form](#pnf).
+
+(twiss.advances)=
+## Phase advances and slip with amplitudes
+
+The tunes are the phase advances through the whole beamline. The phase advances from the start of
+the table to a location depend on δ and on the amplitudes in the same way, and their derivatives
+are given after the location:
+
+```{code-cell} julia
+twa = twiss(fodo, order=3)
+twa.phi1[qd, J1=1]  # 0.5514, ∂φ1/∂J1 from the start to qd
+twa.phi1[end, J1=1] # 0.6817, at the end: ∂q1/∂J1
+```
+
+```{code-cell} python
+twa = sb.twiss(fodo, order=3)
+print(twa.phi1(qd, J1=1))  # 0.5514, ∂φ1/∂J1 from the start to qd
+print(twa.phi1(-1, J1=1))  # 0.6817, at the end: ∂q1/∂J1
+```
+
+In `cols` they are written as text (a mixed derivative as `"phi1[delta=1, J1=1]"`), and set the
+orders by themselves:
+
+```{code-cell} julia
+twiss(fodo, cols=["phi1", "phi1[J1=1]", "slip", "slip[J1=1]"])
+```
+
+```{code-cell} python
+sb.twiss(fodo, cols=["phi1", "phi1[J1=1]", "slip", "slip[J1=1]"])
+```
+
+The columns with such derivatives are the phase advances `phi1` and `phi2`, and two that describe
+the longitudinal motion:
+
+- `slip`, the change of the arrival time per unit δ. `slip[J1=1]` is its dependence on the
+  amplitude of mode 1.
+- `zadv`, the change of z from the start of the table, averaged over the phases of the
+  oscillations. A particle that oscillates arrives at another time than one on the closed orbit.
+
+The change of z with the amplitude and the change of the phase advance with δ are the same quantity,
+up to the units of 2π of the phase advance:
+$\partial\Delta z/\partial J_1 = 2\pi\,\partial\varphi_1/\partial\delta$. For example:
+
+```{code-cell} julia
+twz = twiss(fodo, cols=["zadv", "zadv[J1=1]", "phi1", "dphi1"])
+twz.zadv[qd, J1=1], 2pi*twz.phi1[qd, delta=1] # (-0.2947, -0.2947)
+```
+
+```{code-cell} python
+twz = sb.twiss(fodo, cols=["zadv", "zadv[J1=1]", "phi1", "dphi1"])
+twz.zadv(qd, J1=1), 2*np.pi*twz.phi1(qd, delta=1)  # (-0.2947, -0.2947)
+```
 
 (twiss.rf)=
 ## Synchrotron motion and radiation
@@ -363,8 +421,14 @@ no radiation damping. Radiation damping is turned on per element with `rad_dampi
 [Integration Steps and Slices](#track.steps)), and then also gives the summary values `damp1`,
 `damp2`, `damp3`.
 
-As the chromatic quantities need a beam without synchrotron motion, `twiss(fodorf, chrom=2)` is an
-error. `twiss(fodorf, chrom=2, rf_on=false)` computes them with the RF cavities turned off.
+The tunes and the phase advances are then functions of the three actions, and not of δ:
+{jl}`twiss(fodorf, order=3).q1[J3=1]`{py}`sb.twiss(fodorf, order=3).q1(J3=1)` is the derivative with
+respect to the action of mode 3. This also holds for the damping decrements.
+
+As the chromatic quantities need a beam without synchrotron motion,
+{jl}`twiss(fodorf, chrom=1)`{py}`sb.twiss(fodorf, chrom=1)` is an error.
+{jl}`twiss(fodorf, chrom=1, rf_on=false)`{py}`sb.twiss(fodorf, chrom=1, rf_on=False)` computes them
+with the RF cavities turned off.
 
 (twiss.spin)=
 ## Spin
@@ -382,15 +446,49 @@ twsp.qspin
 ```
 
 The spin tune `qspin` is a Taylor series in δ here. With only horizontal bends, it is
-$-a\gamma\,\theta/2\pi$ up to a whole number, where θ = π/10 is the total bending angle and
+$a\gamma\,\theta/2\pi$ up to a whole number, where θ = π/10 is the total bending angle and
 aγ = 40.85 for 18 GeV electrons ($a$ is the anomalous magnetic moment). It changes with δ as aγ
 does.
 
 The table now also has `n0x`, `n0y`, `n0z`: the spin direction on the closed orbit that repeats
-itself after each pass (here vertical: `twsp.n0y[qd]` is −1). The invariant spin field extends
+itself after each pass (here vertical). The opposite direction repeats itself too: `twiss` takes the
+one that points up in the bends (here `twsp.n0y[qd]` is 1), which also sets the sign of the spin
+tune. The invariant spin field extends
 this direction to the phase space around the closed orbit: a spin along the field stays along the
 field, at the particle's new position, after each pass. The columns `dnx`, `dny`, `dnz` are its
 derivatives with respect to δ.
+
+All other spins on the closed orbit rotate around `n0`. Two pairs of directions describe this
+rotation:
+
+- `lx`, `ly`, `lz` and `mx`, `my`, `mz` are two directions orthogonal to the spin field and to each
+  other, which also repeat themselves after each pass.
+- `l0x`, `l0y`, `l0z` and `m0x`, `m0y`, `m0z` are equal to them at the start of the table, and from
+  there follow the motion of the spins. They do not repeat themselves.
+
+The spin phase advance `phispin` is the angle by which the second pair is rotated with respect to
+the first, from l towards m, in units of 2π and up to a whole number (from −1/2 to 1/2). At the end
+of the table it is the spin tune:
+
+```{code-cell} julia
+twf = twiss(fodo, spin=true, cols=["lx", "lz", "l0x", "l0z", "phispin"])
+twf.phispin[end]                             # 0.04244, the spin tune
+twf.lx[end], twf.lz[end]                     # (1, 0) at the end, as at the start
+twf.l0x[end], twf.l0z[end]                   # (0.9646, 0.2635)
+cospi(2twf.phispin[end]), sinpi(2twf.phispin[end]) # the same
+```
+
+```{code-cell} python
+twf = sb.twiss(fodo, spin=True, cols=["lx", "lz", "l0x", "l0z", "phispin"])
+φs = 2*np.pi*twf.phispin[-1]
+print(twf.phispin[-1])           # 0.04244, the spin tune
+print(twf.lx[-1], twf.lz[-1])    # (1, 0) at the end, as at the start
+print(twf.l0x[-1], twf.l0z[-1])  # (0.9646, 0.2635)
+print(np.cos(φs), np.sin(φs))    # the same
+```
+
+`phispin` has derivatives with respect to δ and the amplitudes, as the
+[other phase advances](#twiss.advances).
 
 (twiss.open)=
 ## Open lines

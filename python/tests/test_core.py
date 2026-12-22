@@ -156,6 +156,11 @@ def test_keyword_indexing(fodo):
     assert hint in repr(res.x)
     tw = sb.twiss(bl, chrom=1)
     assert tw.q1(delta=1) == julia.seval("tw -> tw.q1[delta=1]")(tw)
+    # A location and keywords: the phase advance as a function of the amplitudes
+    qd = fodo["qd"]
+    tw = sb.twiss(bl, cols=["phi1", "phi1[J1=1]"])
+    assert tw.phi1(qd, J1=1) == julia.seval("(tw, qd) -> tw.phi1[qd, J1=1]")(tw, qd) != 0
+    assert tw.phi1(-1, J1=1) == pytest.approx(tw.q1(J1=1))
 
 
 def test_julia_arrays_index_like_numpy():
