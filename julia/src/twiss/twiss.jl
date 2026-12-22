@@ -117,9 +117,10 @@ keyword arguments:
     [`TwissExpr`](@ref) does): 1 for the default columns, higher for chromatic derivatives 
     (`chrom`) and resonance driving terms (`order`). Default is 1 if only `chrom` is given
 - `chrom::Integer`: TPSA truncation order for only δ, default is `order` if `order` is given
-- `GTPSA_descriptor::Union{Descriptor,Nothing}`: Custom GTPSA `Descriptor` to use for the Twiss 
+- `tpsa`: The definition of the TPSA (a GTPSA `Descriptor`) to use for the Twiss 
     calculation, required to provide to do parametric normal form and lattice function 
-    calculations. Default is `Descriptor([order, order, order, order, order, chrom], max(order,chrom))`.
+    calculations. Default is 
+    `Descriptor(6, max(order, chrom); no=[order, order, order, order, order, chrom])`.
 - `initial`: The lattice functions at the start of an "open" line (e.g. a transfer line), by name:
     `beta1`, `beta2` (required), `alpha1`, `alpha2`, the coupling `c11`, `c12`, `c21`, `c22`, the
     dispersion `dx`, `dpx`, `dy`, `dpy`, and the orbit `x`, `px`, `y`, `py`, `z`, `pz` (all 0 if
@@ -251,7 +252,7 @@ function twiss(
   # GTPSA truncation order sets:
   order::Union{Nothing,Integer} = nothing,
   chrom::Union{Nothing,Integer} = nothing,
-  GTPSA_descriptor::Union{Descriptor,Nothing} = nothing,
+  tpsa = nothing,
 
   initial                           = nothing,
   a_initial::Union{Nothing,DAMap}   = nothing, 
@@ -287,7 +288,7 @@ function twiss(
     locs = _at_locations(bl, (i_start, i_stop), at, ls)
     at_part = _Locations([i == -1 || i == i_stop ? (-1, 0) : (i - i_start + 1, k)
                           for (i, k) in locs])
-    tw = twiss(part; at=at_part, in_body_coordinates, rf_on, order, chrom, GTPSA_descriptor,
+    tw = twiss(part; at=at_part, in_body_coordinates, rf_on, order, chrom, tpsa,
                initial, a_initial, damping, delta0, v0, spin, base_cols, cols, as_taylor_series,
                coast_tol, symplectic_tol, batch_index)
     return _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
@@ -299,11 +300,11 @@ function twiss(
     isnothing(a_initial) || error("Give either `initial` or `a_initial`, not both")
     isnothing(v0) || error("`initial` gives the initial orbit (`x`, `px`, ...): `v0` is not used")
     spin && error("`initial` has no spin: for spin use `a_initial`")
-    v0, desc_initial = _initial_v0(initial, delta0)
-    if isnothing(GTPSA_descriptor)
-      GTPSA_descriptor = desc_initial
-    elseif !isnothing(desc_initial) && desc_initial != GTPSA_descriptor
-      error("Specified `GTPSA_descriptor` disagrees with that of the values of `initial`")
+    v0, tpsa_initial = _initial_v0(initial, delta0)
+    if isnothing(tpsa)
+      tpsa = tpsa_initial
+    elseif !isnothing(tpsa_initial) && tpsa_initial != tpsa
+      error("Specified `tpsa` disagrees with that of the values of `initial`")
     end
     v0_and_coast = (v0, true)
   else
@@ -372,23 +373,23 @@ function twiss(
   end
 
   if !isnothing(a_initial)
-    if !isnothing(GTPSA_descriptor) && GTPSA.getdesc(first(a_initial.v)) != GTPSA_descriptor
-      error("Specified `GTPSA_descriptor` disagrees with that of `a_initial`")
+    if !isnothing(tpsa) && _tpsa(first(a_initial.v)) != tpsa
+      error("Specified `tpsa` disagrees with that of `a_initial`")
     end
     if spin && isnothing(a_initial.q)
       error("Unable to propagate spin: `a_initial` does not include spin")
     elseif !spin && !isnothing(a_initial)
       a_initial = DAMap(v0=a_initial.v0, v=a_initial.v, nv=NNF.nvars(a_initial), np=NNF.nparams(a_initial), s=a_initial.s)
     end
-    GTPSA_descriptor = GTPSA.getdesc(first(a_initial.v))
+    tpsa = _tpsa(first(a_initial.v))
   end
 
-  if isnothing(GTPSA_descriptor)
+  if isnothing(tpsa)
     storedesc = GTPSA.desc_current
-    GTPSA_descriptor = Descriptor([order, order, order, order, order, chrom], max(order,chrom))
+    tpsa = Descriptor(6, max(order, chrom); no=[order, order, order, order, order, chrom])
     GTPSA.desc_current = storedesc # Don't reset the global
   elseif explicit_orders
-    @info "`GTPSA_descriptor` has been explicitly provided: ignoring `order`/`chrom` inputs"
+    @info "`tpsa` has been explicitly provided: ignoring `order`/`chrom` inputs"
   end
 
   if !coast && chrom != order
@@ -398,14 +399,13 @@ function twiss(
     """)
   end
 
-  init = TI.InitGTPSA{GTPSA.Dynamic,Descriptor}(; dynamic_descriptor=GTPSA_descriptor)
   if !isnothing(initial)
-    a_initial = _twiss_initial_map(initial, init)
+    a_initial = _twiss_initial_map(initial, tpsa)
   end
 
   # Check if output are TPSA in parameters (delta excluded)
   if isnothing(as_taylor_series)
-    if TI.ndiffs(init) > 6
+    if TI.ndiffs(tpsa) > 6
       as_taylor_series = true
     else
       as_taylor_series = false
@@ -429,7 +429,7 @@ function twiss(
   # add methods, e.g. for GPU arrays, would be compiled)
   return Base.invokelatest(_twiss_core, Val(coast), Val(spin), Val(as_taylor_series),
     (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
-       ele_steps, rows, include_start, include_end, a_initial, init, GTPSA_descriptor,
+       ele_steps, rows, include_start, include_end, a_initial, tpsa,
        v0_and_coast, delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only,
        transfer))::Twiss
 end
@@ -437,7 +437,7 @@ end
 function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                      setup) where {coast, spin, as_taylor_series}
   (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
-     ele_steps, rows, include_start, include_end, a_initial, init, GTPSA_descriptor, v0_and_coast,
+     ele_steps, rows, include_start, include_end, a_initial, tpsa, v0_and_coast,
      delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer) = setup
   beta_gamma_ref = Vector{Float64}(undef, length(s)) # Store the reference energy at each step
   t_ref = Vector{eltype(s)}(undef, length(s)) # Store the reference time at each step (type of the lengths, e.g. TPS for parametric lengths)
@@ -461,9 +461,9 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   tr_steps = nothing
   a0_rows = nothing
   if isnothing(a_initial)
-    eye = _twiss_make_identity(v0_and_coast[1], init, Val{coast}(), Val{spin}())
-    if _check_cachable(GTPSA_descriptor)
-      if sparse && !spin && TI.ndiffs(init) == 6 && unsafe_load(GTPSA_descriptor.desc).mo == 1
+    eye = _twiss_make_identity(v0_and_coast[1], tpsa, Val{coast}(), Val{spin}())
+    if _check_cachable(tpsa)
+      if sparse && !spin && TI.ndiffs(tpsa) == 6 && TI.totalord(tpsa) == 1
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations,
                           collect(0:n_steps_total), in_body_coordinates, delta_orbit, p_over_q_ref)
         tr_steps = tr
@@ -488,8 +488,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       # gives a again, with the error of the fixed point squared each time (a Newton iteration).
       # The last tracking saves a0 at the rows: composed with inv(a0) ∘ a, which has no constant
       # part (so nothing is lost either), it gives a there
-      mo = unsafe_load(GTPSA_descriptor.desc).mo
-      n_refine = ceil(Int, log2(mo))
+      n_refine = ceil(Int, log2(TI.totalord(tpsa)))
       for k in 1:n_refine
         a0 = factorise(a; compute_r=Val{false}()).a0
         if k < n_refine
@@ -515,13 +514,13 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   end
 
   # Determine canonization level
-  canonise, phase, damp = canonise_phase_damp(GTPSA_descriptor, coast, damping)
+  canonise, phase, damp = canonise_phase_damp(tpsa, coast, damping)
 
   # The orbit is the translation a0 of the normalizing map, which the canonization does not change
   # (the canonizing map has no constant part). Only the summary values (tunes, damping) need it, so
-  # with only the orbit asked for and no nonlinear canonization with damping (not in NNF yet), they
-  # are left out
-  no_summary = orbit_only && !isnothing(damp) && canonise == 2
+  # with only the orbit asked for and a coasting beam with damping (whose canonization is not in
+  # NNF), they are left out
+  no_summary = orbit_only && !isnothing(damp) && coast && canonise > 0
   if !no_summary
     a_initial = factorise(a_initial; canonise=canonise, damping=isnothing(damp) ? false : true,
                           compute_r=Val{false}()).a
@@ -533,9 +532,9 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       tr_steps = tr # (the identity, tracked to every step)
     elseif isnothing(tr_steps)
       storedesc = GTPSA.desc_current
-      init1 = TI.InitGTPSA{GTPSA.Dynamic,Descriptor}(; dynamic_descriptor=Descriptor(6, 1))
+      tpsa1 = Descriptor(6, 1)
       GTPSA.desc_current = storedesc
-      eye1 = _twiss_make_identity(v0_and_coast[1], init1, Val{coast}(), Val{false}())
+      eye1 = _twiss_make_identity(v0_and_coast[1], tpsa1, Val{coast}(), Val{false}())
       # (with the numbers of TPS parameters of the lattice, and a time of that type)
       tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, 0.0, no_locations,
                               collect(0:n_steps_total), in_body_coordinates, delta_orbit,
@@ -600,7 +599,7 @@ function _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
   end
   if hasproperty(df, :s)
     s = first(_location_info(bl, locs, ls))
-    df.s .= eltype(df.s) <: TPS ? s : scalar.(s)
+    df.s .= eltype(df.s) <: TI.AbstractTPS ? s : scalar.(s)
   end
   stop = i_stop <= length(bl.line) ? i_stop : nothing
   rows = Dict{Tuple{Int,Int},Int}(l => r for (r, l) in enumerate(locs))
@@ -642,29 +641,23 @@ function _twiss_auto_orders(cols)
   return order, max(order, chrom)
 end
 
-function _check_cachable(GTPSA_descriptor)
+function _check_cachable(tpsa)
   # check if we can cache_and_concat: the maps from the start composed with a lose no term if
   # all phase space variables have the maximum order (a has no constant part, so a term of total
   # order n of the composition only needs terms of the maps up to order n). Parameters may have
   # lower orders
-  desc = unsafe_load(GTPSA_descriptor.desc)
-  mo = desc.mo
-  if all(x->x == mo, unsafe_wrap(Vector{UInt8}, desc.no, desc.nv))
-    return true
-  else
-    return false
-  end
+  return all(i -> _has_power(tpsa, i, TI.totalord(tpsa)), 1:6)
 end
 
-function _twiss_make_identity(v0, init, ::Val{coast}, ::Val{spin}) where {coast,spin}
-  nn = TI.ndiffs(init)
+function _twiss_make_identity(v0, tpsa, ::Val{coast}, ::Val{spin}) where {coast,spin}
+  nn = TI.ndiffs(tpsa)
   nv = 6
   np = nn-nv
   if coast
     nv -= 1
     np += 1
   end
-  return DAMap(init=init, nv=nv, np=np, v0=view(v0, :, 1:nv), v_matrix=I, q=(spin ? I : nothing))
+  return DAMap(tpsa=tpsa, nv=nv, np=np, v0=view(v0, :, 1:nv), v_matrix=I, q=(spin ? I : nothing))
 end
 
 # The Twiss parameters that `initial` (see twiss) can give
@@ -683,7 +676,7 @@ function _initial_get(initial, name::Symbol, default)
 end
 
 # The initial orbit of `initial` (numbers: the values of Taylor series, whose parameter dependence
-# goes into the map), and the Descriptor of its Taylor series (nothing if none)
+# goes into the map), and the TPSA of its Taylor series (nothing if none)
 function _initial_v0(initial, delta0)
   names = initial isa AbstractDict ? Symbol.(keys(initial)) : propertynames(initial)
   for k in names # (other columns of a table row are ignored, e.g. name and phi1; typos are not)
@@ -700,14 +693,14 @@ function _initial_v0(initial, delta0)
            _initial_get(initial, :y, 0.0), _initial_get(initial, :py, 0.0),
            _initial_get(initial, :z, 0.0), something(pz, delta0, 0.0))
   v0 = Float64[scalar(o) for _ in 1:1, o in orbit]
-  desc = nothing
+  tpsa = nothing
   for k in _INITIAL_KEYS
     v = _initial_get(initial, k, 0.0)
-    v isa TPS || continue
-    isnothing(desc) && (desc = GTPSA.getdesc(v))
-    GTPSA.getdesc(v) == desc || error("The values of `initial` have different GTPSA Descriptors")
+    v isa TI.AbstractTPS || continue
+    isnothing(tpsa) && (tpsa = _tpsa(v))
+    _tpsa(v) == tpsa || error("The values of `initial` have different GTPSA Descriptors")
   end
-  return v0, desc
+  return v0, tpsa
 end
 
 # The map a from normal form coordinates to the coordinates at the start of an open line with the
@@ -718,14 +711,14 @@ end
 # Courant-Snyder matrices (N11 = sqrt(beta), N21 = -alpha/sqrt(beta), N12 = 0, N22 = 1/N11) and V
 # the inverse of the Vi of the Sagan-Rubin coupling matrix C (see _Vi), [g I C; -C⁺ g I] with
 # g = sqrt(1 - det C), as twiss computes these columns from a
-function _twiss_initial_map(initial, init)
-  id = _twiss_make_identity(zeros(1, 6), init, Val{true}(), Val{false}())
+function _twiss_initial_map(initial, tpsa)
+  id = _twiss_make_identity(zeros(1, 6), tpsa, Val{true}(), Val{false}())
   xi = id.v
   vals = Dict(k => _initial_get(initial, k, 0.0) for k in _INITIAL_KEYS)
   vals[:pz] = 0.0 # (δ: v0)
   for (k, v) in vals
-    if v isa TPS
-      GTPSA.getdesc(v) == GTPSA.getdesc(xi[1]) ||
+    if v isa TI.AbstractTPS
+      _tpsa(v) == _tpsa(xi[1]) ||
         error(lazy"`initial`: `$k` is a Taylor series of another Descriptor than the twiss")
       any(i -> !iszero(TI.deriv(v, i)), 1:6) && error(LazyString(
         lazy"`initial`: `$k` may depend on GTPSA ",
@@ -882,18 +875,17 @@ function _twiss_track(m, bl, rf_on, batch_index, t_ref0, locations, step_save, i
 end
 
 function _a_r_tunes(m::DAMap)
-  mo = NNF.maxord(m)
   a = normal(m)
   c = c_map(m) # Transform to phasor basis
   r = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
-  # Need to cut highest order
-  Q_x = -cutord(angle(NNF.factor_out(r.v[1], 1))/(2*pi), mo)
-  Q_y = -cutord(angle(NNF.factor_out(r.v[3], 3))/(2*pi), mo)
+  # (without the terms lost in the division by the variable)
+  Q_x = -TI.cutdiff(angle(TI.divdiff(r.v[1], 1))/(2*pi), 1)
+  Q_y = -TI.cutdiff(angle(TI.divdiff(r.v[3], 3))/(2*pi), 3)
   if NNF.nvars(m) == 5
     Q_s = real(r.v[5])
     TI.seti!(Q_s, 0, 5) # subtract time identity
   else
-    Q_s = -cutord(angle(NNF.factor_out(r.v[5], 5))/(2*pi), mo)
+    Q_s = -TI.cutdiff(angle(TI.divdiff(r.v[5], 5))/(2*pi), 5)
   end
   if isnothing(m.q)
     return a, r, SA[Q_x, Q_y, Q_s]
@@ -903,21 +895,18 @@ function _a_r_tunes(m::DAMap)
   end
 end
 
-function canonise_phase_damp(GTPSA_descriptor, coast, damping)
-  desc = unsafe_load(GTPSA_descriptor.desc)
-  mo = desc.mo
-  no4 = unsafe_wrap(Vector{UInt8}, desc.no, 4)
-  if mo == 1
+function canonise_phase_damp(tpsa, coast, damping)
+  if TI.totalord(tpsa) == 1
     canonise = 0
     phase = MVector{3,Float64}(0,0,0)
     damp = damping ? MVector{3,Float64}(0,0,0) : nothing
   else
-    if coast && no4 == SA[1,1,1,1]
+    if coast && !any(i -> _has_power(tpsa, i, 2), 1:4)
       canonise = 1
     else
       canonise = 2
     end
-    zer = TPS64(use=GTPSA_descriptor)
+    zer = TI.init_tps(Float64, tpsa)
     phase = MVector{3,typeof(zer)}(zer, zero(zer), zero(zer))
     damp = damping ? MVector{3,typeof(zer)}(zero(zer), zero(zer), zero(zer)) : nothing
   end
@@ -996,7 +985,7 @@ function _twiss_summ(twi, cache)
   empty!(cache.vf)
   q1 = _phi1(j, twi, cache, Val{true}())
   coast = iscoasting(twi)
-  oper = x -> (TI.is_tps_type(typeof(x)) isa TI.IsTPSType ? AmplitudeDependentValue(x, coast) : x)
+  oper = x -> (TI.is_tps(x) isa TI.IsTPS ? AmplitudeDependentValue(x, coast) : x)
   summ = LittleDict{Symbol,Union{Float64,AmplitudeDependentValue}}()
   summ[:q1] = oper(q1)
   summ[:q2] = oper(_phi2(j, twi, cache, Val{true}()))
@@ -1008,10 +997,10 @@ function _twiss_summ(twi, cache)
   etac = -_slip(j, twi, cache, Val{true}()) / (C_LIGHT * twi.t_ref[end])
   alphac = -_z_slip(j, twi, cache, Val{true}()) / twi.s[end] +
             _velocity_slip(j, twi, cache, Val{true}())
-  if coast && TI.is_tps_type(typeof(etac)) isa TI.IsTPSType
+  if coast && TI.is_tps(etac) isa TI.IsTPS
     etac = TI.deriv(etac, 6)
   end
-  if coast && TI.is_tps_type(typeof(alphac)) isa TI.IsTPSType
+  if coast && TI.is_tps(alphac) isa TI.IsTPS
     alphac = TI.deriv(alphac, 6)
   end
   summ[:etac] = oper(etac)
@@ -1019,7 +1008,7 @@ function _twiss_summ(twi, cache)
 
   if !isnothing(twi.r_and_tunes) && length(twi.r_and_tunes[2]) == 4
     qspin = twi.r_and_tunes[2][end]
-    if !(TI.is_tps_type(typeof(q1)) isa TI.IsTPSType) && !coast
+    if !(TI.is_tps(q1) isa TI.IsTPS) && !coast
       qspin = scalar(qspin)
     else
       qspin = AmplitudeDependentValue(qspin, coast, 0)

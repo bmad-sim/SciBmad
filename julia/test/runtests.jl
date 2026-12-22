@@ -411,7 +411,7 @@ using Test
     a = twiss(bl; cols=["a"], as_taylor_series=true, at=[1]).a[1]
     K, r = 0.3, 1.5
     M = [1 0 0 0 0; -K 1 0 0 0; 0 0 r 0 0; 0 0 0 1/r 0; 0 0 0 0 1.0]
-    m = DAMap(v_matrix=M, init=SciBmad.NonlinearNormalForm.getinit(a), nv=5, np=1)
+    m = DAMap(v_matrix=M, tpsa=SciBmad.NonlinearNormalForm.getinit(a), nv=5, np=1)
     to = twiss(bl; a_initial=m ∘ a)
     quad = (k -> [1 0; -k 1.0], k -> [1 0; k 1.0]) # Thin quadrupole in x and y
     for (p, β0, α0, β, α, ϕ, βp) in (
@@ -503,10 +503,10 @@ using Test
     end
 
     # Values that are Taylor series in GTPSA parameters, against central differences
-    D = Descriptor([1, 1, 1, 1, 1, 1], 2, [1, 1], 1)
-    p = @params(D)
+    D = Descriptor(6, 2; np=2, to=2, no=[1, 1, 1, 1, 1, 1, 1, 1])
+    p = prms(Val(D))
     inip = merge(ini, (c12=ini.c12 + p[1], x=ini.x + p[2]))
-    tt = twiss(ring; initial=inip, cols=["beta1", "c12", "y"], GTPSA_descriptor=D)
+    tt = twiss(ring; initial=inip, cols=["beta1", "c12", "y"], tpsa=D)
     @test [t[0] for t in tt.df.beta1] ≈ tw.df.beta1 atol=1e-13
     fdmax = Dict{Tuple{Symbol,String},Float64}()
     for (k, name) in enumerate((:c12, :x))
@@ -613,31 +613,31 @@ using Test
     fd_chrom = [fd(chrom, :ksf, 1e-5), fd(chrom, :ksd, 1e-5)]
     fd_dh2000 = fd(() -> twiss(fodo; order=2, cols=["dh2000"]).dh2000[1], :ksf, 1e-5)
 
-    dnf = Descriptor([1, 1, 1, 1, 1, 1], 2, [1, 1], 1)
-    dk = params(dnf)
+    dnf = Descriptor(6, 2; np=2, to=2, no=[1, 1, 1, 1, 1, 1, 1, 1])
+    dk = prms(dnf)
     fodo.context.kqf += dk[1]
     fodo.context.kqd += dk[2]
-    tw = twiss(fodo; GTPSA_descriptor=dnf)
+    tw = twiss(fodo; tpsa=dnf)
     for (i, v) in enumerate((tw.q1, tw.q2, tw.beta1[1]))
       @test grad(v) ≈ [fd_lin[1][i], fd_lin[2][i]] rtol=1e-6
     end
 
     scalarize!(fodo)
-    dnf2 = Descriptor([1, 1, 1, 1, 1, 2], 3, [1, 1], 1)
-    dk = params(dnf2)
+    dnf2 = Descriptor(6, 3; np=2, to=3, no=[1, 1, 1, 1, 1, 2, 1, 1])
+    dk = prms(dnf2)
     fodo.context.ksf += dk[1]
     fodo.context.ksd += dk[2]
-    tw = twiss(fodo; GTPSA_descriptor=dnf2)
+    tw = twiss(fodo; tpsa=dnf2)
     for (i, q) in enumerate((tw.q1, tw.q2))
       chrom_q = getterm(q, delta=1, as_taylor_series=true)
       @test grad(chrom_q) ≈ [fd_chrom[1][i], fd_chrom[2][i]] rtol=1e-6
     end
 
     scalarize!(fodo)
-    dnf3 = Descriptor([2, 2, 2, 2, 2, 2], 3, [1], 1)
-    dk = params(dnf3)
+    dnf3 = Descriptor(6, 3; np=1, to=3, no=[2, 2, 2, 2, 2, 2, 1])
+    dk = prms(dnf3)
     fodo.context.ksf += dk[1]
-    tw = twiss(fodo; GTPSA_descriptor=dnf3, cols=["dh2000"])
+    tw = twiss(fodo; tpsa=dnf3, cols=["dh2000"])
     @test only(grad(tw.dh2000[1])) ≈ fd_dh2000 rtol=1e-6
   end
 
@@ -705,9 +705,9 @@ using Test
       # variables at order 1 agrees (it did not before the fixed point was refined, see "Chromatic
       # and parametric functions with a parameter dependent closed orbit")
     tw = lz_twiss(ring)
-    D1 = Descriptor([1, 1, 1, 1, 1, 1], 2, [1], 1)
-    qf.Kn1 = 0.36 + params(D1)[1]
-    t1 = twiss(ring; GTPSA_descriptor=D1, at=[])
+    D1 = Descriptor(6, 2; np=1, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    qf.Kn1 = 0.36 + prms(D1)[1]
+    t1 = twiss(ring; tpsa=D1, at=[])
     qf.Kn1 = 0.36
     scalarize!(qf)
     v, g = value_and_jacobian(tw.q1, [@knob(qf.Kn1)])
@@ -1197,18 +1197,18 @@ using Test
     a = twiss(ring; cols=["a"], as_taylor_series=true, at=[1]).a[1]
     line = Beamline([qf, d, qd, d, sf, d, qd]; species_ref=Species("electron"), pc_ref=3e9)
     @test same(line; cols=orb, a_initial=a)
-    D = Descriptor([1, 1, 1, 1, 1, 2], 2, [2, 2], 2)
-    k = params(D)
+    D = Descriptor(6, 2; np=2, po=2, ko=2, to=2, no=[1, 1, 1, 1, 1, 2, 2, 2])
+    k = prms(D)
     qf.Kn1 = 0.36 + k[1]
     qd.x_offset = 1e-4 + k[2]
-    @test same(ring; cols=vcat(orb, ["dx"]), GTPSA_descriptor=D)
+    @test same(ring; cols=vcat(orb, ["dx"]), tpsa=D)
     scalarize!(qf)
     scalarize!(qd)
-    D = Descriptor(fill(1, 6), 1, [1, 1], 1)
-    k = params(D)
+    D = Descriptor(6, 1; np=2, to=1, no=[1, 1, 1, 1, 1, 1, 1, 1])
+    k = prms(D)
     qf.Kn1 = 0.36 + k[1]
     qd.x_offset = 1e-4 + k[2]
-    @test same(ringrf; cols=vcat(orb, ["z"]), GTPSA_descriptor=D)
+    @test same(ringrf; cols=vcat(orb, ["z"]), tpsa=D)
     scalarize!(qf)
     scalarize!(qd)
       # For a coasting beam z and a0 take the full path (the canonisation of factorise changes
@@ -1220,10 +1220,9 @@ using Test
 
   @testset "Orbit-only twiss with radiation damping and parameters" begin
       # The orbit only needs a0, which the canonization does not change: with radiation damping
-      # and parameters (nonlinear canonization with damping is not in NNF) twiss computes it
-      # without the summary values. Against the closed orbit with radiation (order 1) and the
-      # central differences of it in the strength of a corrector; also through TwissExpr. Before,
-      # both stopped with "Nonlinear canonization including damping not implemented yet"
+      # and parameters twiss computes it, and the summary values. Against the closed orbit and the
+      # tunes and damping with radiation (order 1) and the central differences of them in the
+      # strength of a corrector (of the tunes: in a quadrupole); also through TwissExpr
     @elements begin
       qf = Quadrupole(Kn1=0.36, L=0.5)
       qd = Quadrupole(Kn1=-0.33, L=0.5)
@@ -1239,20 +1238,28 @@ using Test
     end
     tw0 = twiss(ring; cols=["x", "pz"])
     @test maximum(abs, tw0.pz) > 1e-5 # (the energy changes along the ring)
-    D = Descriptor(fill(2, 6), 2, [1], 2) # (as TwissExpr: one knob)
-    k = params(D)
+    D = Descriptor(6, 2; np=1, po=2, ko=2, to=2, no=[2, 2, 2, 2, 2, 2, 1]) # (as TwissExpr: one knob)
+    k = prms(D)
     kick.Kn0L = 1e-5 + k[1]
-    tw = twiss(ring; cols=["x", "pz"], GTPSA_descriptor=D)
+    tw = twiss(ring; cols=["x", "pz"], tpsa=D)
     scalarize!(kick)
-    @test isempty(tw.summ.sdict)
+    dq = Dict(q => getterm(getproperty(tw, q), as_taylor_series=true)[[0, 0, 0, 0, 0, 0, 1]]
+              for q in (:q1, :q2, :q3, :damp1))
+    for q in (:q1, :q2, :q3, :damp1, :damp2, :damp3)
+      @test scalar(getproperty(tw, q).taylor_series) ≈ getproperty(tw0, q) rtol=1e-9 atol=1e-14
+    end
     @test scalar.(tw.x) ≈ tw0.x atol=1e-15
     @test scalar.(tw.pz) ≈ tw0.pz atol=1e-15
     h = 1e-7
     kick.Kn0L = 1e-5 + h
-    xp = twiss(ring; cols=["x"]).x
+    twp = twiss(ring; cols=["x"])
     kick.Kn0L = 1e-5 - h
-    xm = twiss(ring; cols=["x"]).x
+    twm = twiss(ring; cols=["x"])
+    xp, xm = twp.x, twm.x
     kick.Kn0L = 1e-5
+    for q in (:q1, :q2, :q3)
+      @test dq[q] ≈ (getproperty(twp, q) - getproperty(twm, q))/(2h) atol=1e-7
+    end
     dx = [t[[0, 0, 0, 0, 0, 0, 1]] for t in tw.x]
     @test dx ≈ (xp .- xm) ./ (2h) rtol=1e-6
     te = lz_twiss(ring)
@@ -1312,10 +1319,10 @@ using Test
     R = rmat(twiss(ringrf; cols=rc), 10)
     @test maximum(abs, R'*J*R - J) < 1e-13
       # The derivative in a strength (the orbit moves with it: qd is offset, sf feeds down)
-    D = Descriptor(fill(1, 6), 2, [1], 2)
-    k = params(D)
+    D = Descriptor(6, 2; np=1, po=2, ko=2, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    k = prms(D)
     qf.Kn1 = 0.36 + k[1]
-    dr12 = twiss(ring; GTPSA_descriptor=D, cols=["r12"], at=[6]).r12[6][[0, 0, 0, 0, 0, 0, 1]]
+    dr12 = twiss(ring; tpsa=D, cols=["r12"], at=[6]).r12[6][[0, 0, 0, 0, 0, 0, 1]]
     scalarize!(qf)
     h = 1e-6
     r12(kq) = (qf.Kn1 = kq; twiss(ring; cols=["r12"], at=[6]).r12[6])
@@ -1360,7 +1367,7 @@ using Test
     tp = twiss(ring2; stop=10, cols=vcat(mc, rc)) # (the first cell, periodic by itself)
     @test maximum(abs, rmat(tp, "m", 1) .- rend(tp)) < 1e-13 && rmat(tp, "m", 1) ≈ rend(tw)
     qf.Kn1 = 0.36 + k[1]
-    dm12 = twiss(ring; GTPSA_descriptor=D, cols=["m12"], at=[6]).m12[6][[0, 0, 0, 0, 0, 0, 1]]
+    dm12 = twiss(ring; tpsa=D, cols=["m12"], at=[6]).m12[6][[0, 0, 0, 0, 0, 0, 1]]
     scalarize!(qf)
     m12(kq) = (qf.Kn1 = kq; twiss(ring; cols=["m12"], at=[6]).m12[6])
     fd = (m12(0.36 + h) - m12(0.36 - h))/2h
@@ -1508,9 +1515,9 @@ using Test
     fp = f()
     qf.Kn1 = 0.36 - 1e-6
     fm = f()
-    D = Descriptor([1, 1, 1, 1, 1, 1], 2, [1], 1)
-    qf.Kn1 = 0.36 + params(D)[1]
-    tp = twiss(bl; GTPSA_descriptor=D, at=[])
+    D = Descriptor(6, 2; np=1, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    qf.Kn1 = 0.36 + prms(D)[1]
+    tp = twiss(bl; tpsa=D, at=[])
     @test [grad(tp.q1)[1], grad(tp.q2)[1]] ≈ (fp .- fm) ./ 2e-6 rtol=1e-7
   end
 
@@ -1735,11 +1742,11 @@ using Test
         end
       end
     end
-    D = Descriptor(fill(2, 6), 2, [1, 1], 1)
-    qf.Kn1 = 1.2 + params(D)[1]
-    d.L = 0.1 + params(D)[2]
-    full = twiss(ring; GTPSA_descriptor=D)
-    few = twiss(ring; GTPSA_descriptor=D, at=[40])
+    D = Descriptor(6, 2; np=2, to=2, no=[2, 2, 2, 2, 2, 2, 1, 1])
+    qf.Kn1 = 1.2 + prms(D)[1]
+    d.L = 0.1 + prms(D)[2]
+    full = twiss(ring; tpsa=D)
+    few = twiss(ring; tpsa=D, at=[40])
     qf.Kn1 = 1.2
     d.L = 0.1
     scalarize!(ring)
@@ -1973,12 +1980,12 @@ using Test
     # its own lattice)
     ring_k(K) = Beamline([Quadrupole(Kn1=K, L=0.5), SBend(L=1.2, angle=pi/132), Drift(L=0.1),
         Quadrupole(Kn1=-0.36, L=0.5), SBend(L=1.2, angle=pi/132), Drift(L=0.1)]; species_ref=e, pc_ref=10e6)
-    D1 = Descriptor([1, 1, 1, 1, 1, 1], 1, [1], 1)
-    tk1 = twiss(ring_k(0.36 + params(D1)[1]); GTPSA_descriptor=D1)
+    D1 = Descriptor(6, 1; np=1, to=1, no=[1, 1, 1, 1, 1, 1, 1])
+    tk1 = twiss(ring_k(0.36 + prms(D1)[1]); tpsa=D1)
     @test tk1.etac[] ≈ t1.etac rtol=1e-12
     @test tk1.alphac[] ≈ t1.alphac rtol=1e-12
-    D2 = Descriptor([1, 1, 1, 1, 1, 1], 2, [1], 1)
-    tk2 = twiss(ring_k(0.36 + params(D2)[1]); GTPSA_descriptor=D2)
+    D2 = Descriptor(6, 2; np=1, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    tk2 = twiss(ring_k(0.36 + prms(D2)[1]); tpsa=D2)
     hk = 1e-6
     tp, tm = twiss(ring_k(0.36 + hk)), twiss(ring_k(0.36 - hk))
     @test tk2.etac[] ≈ t1.etac rtol=1e-12
@@ -2043,14 +2050,14 @@ using Test
       qf = Quadrupole(Kn1=DefExpr(c -> c.kqf), L=0.5); dd = Drift(L=1.2); qd = Quadrupole(Kn1=-0.36, L=0.5)
     end
     p = Beamline([qf, dd, qd, dd]; species_ref=e, pc_ref=1e9)
-    dnf = Descriptor([1, 1, 1, 1, 1, 1], 2, [1], 1)
-    p.context.kqf = 0.36 + params(dnf)[1]
-    tw = twiss(p; GTPSA_descriptor=dnf, at=[])
+    dnf = Descriptor(6, 2; np=1, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    p.context.kqf = 0.36 + prms(dnf)[1]
+    tw = twiss(p; tpsa=dnf, at=[])
     @test scalar(getterm(tw.q1, as_taylor_series=true)) == scalar(tw.q1.taylor_series)
     # Parametric element length: derivative of the tune and beta functions vs finite differences
     mk(Ld) = Beamline([Quadrupole(Kn1=0.36, L=0.5), Drift(L=Ld, n_steps=2), Quadrupole(Kn1=-0.36, L=0.5),
         Drift(L=1.2), SBend(L=1.0, angle=0.05)]; species_ref=e, pc_ref=1e9)
-    twp = twiss(mk(1.2 + params(dnf)[1]); GTPSA_descriptor=dnf, cols=["beta1"])
+    twp = twiss(mk(1.2 + prms(dnf)[1]); tpsa=dnf, cols=["beta1"])
     h = 1e-5
     tp = twiss(mk(1.2 + h); cols=["beta1"]); tm = twiss(mk(1.2 - h); cols=["beta1"])
     @test grad(twp.q1)[1] ≈ (tp.q1 - tm.q1)/(2h) rtol=1e-9
