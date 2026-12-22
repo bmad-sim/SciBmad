@@ -3,6 +3,8 @@ against the same computation done in Julia."""
 
 import math
 import re
+import subprocess
+import sys
 import warnings
 from contextvars import Context
 
@@ -418,6 +420,29 @@ def test_withvalues_is_private():
         v, J = sb.julia.SciBmad.value_and_jacobian([t.q1, f], [sb.Knob(c, "k")], [0.38])
     assert set(seen) == {(0.38, -0.355)} and v[0] == pytest.approx(q1(0.38, -0.355), rel=1e-13)
     assert c.k == 0.36
+
+
+def test_python_functions_with_threads():
+    # The engine uses the threads of Julia, but calls Python only in its own thread (else the process crashed)
+    code = """
+import scibmad as sb
+sb.init(threads=4)
+y = [0.0]
+def put(v): y[0] = v
+d = sb.Drift(L=1.0)
+f = sb.julia.seval("f -> DefExpr(() -> f())")(lambda: 0.36 + y[0])  # (not traced)
+line = [sb.Quadrupole(Kn1=f, L=0.5), d, sb.Quadrupole(Kn1=-0.35, L=0.5), d]
+bl = sb.Beamline(line, species_ref=sb.Species("electron"), E_ref=5e9)
+t, u = sb.lz_twiss(bl, rf_on=False), sb.lz_twiss(bl, rf_on=False, delta0=1e-3)
+vj = sb.julia.SciBmad.value_and_jacobian
+J = vj([t.q1, u.q1], [sb.Knob(lambda: y[0], put), sb.Knob(line[2], "Kn1")])[1]
+K = vj([t.q1, u.q1], [sb.Knob(line[2], "Kn1")])[1]
+put(1e-5); p = sb.value(u.q1); put(-1e-5); m = sb.value(u.q1); put(0.0)
+assert abs(J[1, 0] - (p - m)/2e-5) < 1e-6 and abs(J[1, 1] - K[1, 0]) < 1e-10
+print("ok", sb.julia.seval("Threads.nthreads()"))
+"""
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert r.stdout.strip() == "ok 4", r.stderr[-2000:]
 
 
 # --- errors ----------------------------------------------------------------------------------

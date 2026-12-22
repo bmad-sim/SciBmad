@@ -1796,6 +1796,11 @@ using Test
     mk(line; E_ref=5e9) = Beamline(line; species_ref=Species("electron"), E_ref)
     tune(tw) = scalar(tw.qspin isa Number ? tw.qspin : getterm(tw.qspin))
     n0cols = ["n0x", "n0y", "n0z"]
+      # (in the bends: not in most elements, here drifts between two snakes)
+    flat(n) = [Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=n*pi/12), Drift(L=0.4), Quadrupole(Kn1=-0.33, L=0.5),
+               SBend(L=1.2, angle=n*pi/12), Drift(L=0.4)]
+    long = twiss(mk([flat(1); flat(1); snake(:x); [Drift(L=0.1) for _ in 1:60]; snake(:x); flat(1); flat(1)]); rf_on=false, spin=true, cols=["n0y"])
+    @test long.n0y[2] ≈ 1 && long.n0y[40] ≈ -1
 
       # n0 points up in the arcs, whatever the bending direction and the start: in the ESR n0 is
       # longitudinal at the start, with |n0y| ~ 1e-10 of either sign. The spin tune has the sign of
@@ -1920,6 +1925,9 @@ using Test
              ("phispin", (; J1=1)), ("phispin", (; delta=1, J1=1))]
     str(name, t) = string(name, "[", join(("$k=$v" for (k, v) in pairs(t)), ","), "]")
     t5 = twiss(bl; kw..., tpsa=Descriptor(6, 5))
+      # (at locations of a table without the start)
+    few = twiss(bl; kw..., tpsa=Descriptor(6, 5), at=[3, 6])
+    @test all(i -> few.phi1[i, J1=1] == t5.phi1[i, J1=1] != 0 && few.slip[i, J1=1] == t5.slip[i, J1=1] != 0, (3, 6))
     for (name, t) in terms
         # The column alone, with its own orders, the same read from a table of numbers with high enough
         # orders, and the lazy twiss
@@ -2533,8 +2541,142 @@ using Test
       @test_throws "InterruptException" fetch(task)
       @test (r.line[1].Kn1 == 0.36) != set_knobs && r.line[1].Kn1 isa Float64 && clean()
     end
-      # A knob on a parameter group that was gotten before
+      # Conflicts: a variable of DEFAULT_CONTEXT, a function knob, and one in a task that a getter started; not with an
+      # optimization that changes only the values of the withvalues it is in
+    push!(DEFAULT_CONTEXT; k_conflict=0.36)
+    w = Any[0.0]
+    function during(f, r; kwargs...) # f() while an optimization of r runs
+      started, go = Base.Event(), Base.Event()
+      task = Threads.@spawn optimize!(vary=Knob(r.line[3], :Kn1; lower=-0.4, upper=-0.3), minimize=abs2(tune(r) - 0.05),
+                                      solver=CMAES(), maxiter=1, callback=_ -> (notify(started); wait(go)); kwargs...)
+      wait(started)
+      try
+        return f()
+      finally
+        notify(go)
+        wait(task)
+      end
+    end
+    for (r, k) in ((ring(DefExpr(c -> c.k_conflict)), @knob(DEFAULT_CONTEXT.k_conflict)),
+                   (ring(DefExpr(() -> 0.36 + w[1])), Knob(() -> w[1], v -> (w[1] = v))))
+      opt(; kwargs...) = optimize!(vary=k, targets=[tune(r) == goal[1]]; kwargs...)
+      during(r; set_knobs=false) do
+        @test_throws "set_knobs=false" opt()
+        @test w[1] == 0 && DEFAULT_CONTEXT.k_conflict == 0.36
+      end
+      @test opt().converged && (w[1] != 0 || DEFAULT_CONTEXT.k_conflict != 0.36)
+      w[1] = 0.0
+      DEFAULT_CONTEXT.k_conflict = 0.36
+    end
+    pop!(DEFAULT_CONTEXT)
+    r5 = ring()
+    during(r5) do
+      hidden = SciBmad.OptimizeProblem(vary=first_k(r1), targets=[lazy(() -> fetch(Threads.@spawn value(tune(r5)))) == 0.0])
+      @test_throws "set_knobs=false" value(hidden, [0.36])
+      @test_throws "set_knobs=false" optimize!(hidden; solver=CMAES(), maxiter=1)
+    end
+    started, go = Base.Event(), Base.Event()
+    task = Threads.@spawn withvalues(r5 => (;)) do
+      optimize!(vary=first_k(r5), targets=[tune(r5) == goal[1], lazy(() -> (notify(started); wait(go); 0.0)) == 0.0])
+      r5.line[1].Kn1
+    end
+    wait(started)
+    @test value(tune(r5)) isa Float64
+    notify(go)
+    @test fetch(task) != r5.line[1].Kn1 == 0.36 && clean()
+
+      # Two evaluations that each start one with a function knob: one is an error, instead of both waiting for ever. A task
+      # with another function knob in the setter of one
+    both_run, n_run = Base.Event(), Threads.Atomic{Int}(0)
+    inner_shared(o) = lazy(() -> (Threads.atomic_add!(n_run, 1) == 1 && notify(both_run); wait(both_run);
+                                  value_and_jacobian([tune(ring(DefExpr(() -> 0.36 + o[1])))], [Knob(() -> o[1], v -> (o[1] = v))])[1][1]))
+    tasks = [Threads.@spawn value([tune(ring()), inner_shared(Any[0.0])]) for _ in 1:2]
+    @test finished(tasks) && count(istaskfailed, tasks) == 1 && clean()
+    @test_throws "wait for each other" fetch(tasks[findfirst(istaskfailed, tasks)])
+    o1, o2 = Any[0.0], Any[0.0]
+    other_knob() = value_and_jacobian([tune(ring(DefExpr(() -> 0.36 + o2[1])))], [Knob(() -> o2[1], v -> (o2[1] = v))], [1e-3])
+    nested = Knob(() -> o1[1], v -> (o1[1] = v; fetch(Threads.@spawn other_knob())))
+    r6 = ring(DefExpr(() -> 0.36 + o1[1]))
+    tasks = [Threads.@spawn value_and_jacobian([tune(r6)], [nested], [1e-3])]
+    @test finished(tasks) && fetch(tasks[1]) == value_and_jacobian([tune(r6)], [Knob(() -> o1[1], v -> (o1[1] = v))], [1e-3])
+    @test (o1[1], o2[1]) == (0.0, 0.0) && clean()
+
+      # An interrupt while the end of an optimization with a function knob would wait for another evaluation
+    started, go, waits = Base.Event(), Base.Event(), Base.Event()
+    n_calls = Ref(0)
+    task = Threads.@spawn optimize!(vary=Knob(() -> o1[1], v -> (o1[1] = v); step=1e-3),
+      targets=[tune(r6) == goal[1] + 0.02, lazy(() -> ((n_calls[] += 1) == 2 && (notify(waits); wait(started)); 0.0)) == 0.0])
+    wait(waits)
+    other = Threads.@spawn value(lazy(() -> (wait(go); 0.0)))
+    timedwait(() -> !isempty(SciBmad._WAITING), 20.0)
+    notify(started)
+    timedwait(() -> length(SciBmad._EVALUATIONS) == 1 && !isempty(SciBmad._WAITING), 20.0)
+    @test !istaskdone(task) && !istaskdone(other)
+    schedule(task, InterruptException(); error=true)
+    @test finished([task]) && istaskfailed(task)
+    notify(go)
+    @test fetch(other) == 0.0 && clean()
+
+      # A knob on a parameter group that was gotten before, and on one that two elements have
     @test_throws "parameter group" value_and_jacobian(t.q1, [Knob(qf.UniversalParams, :L)])
+    q1, q2 = Quadrupole(Kn1=0.36, L=0.5), Quadrupole(L=0.5)
+    q2.BMultipoleParams = q1.BMultipoleParams
+    b2 = Beamline([q1, d, Quadrupole(Kn1=-0.35, L=0.5), d, q2, d, Quadrupole(Kn1=-0.35, L=0.5), d]; species_ref=Species("electron"), E_ref=5e9)
+    p2 = SciBmad.OptimizeProblem(vary=Knob(q1, :Kn1; lower=0.3, upper=0.4), targets=[tune(b2) == 0.09])
+    for f in (() -> value_and_jacobian(tune(b2), [@knob(q1.Kn1)]), () -> value(p2, [0.361]), () -> value(p2, [0.361;;]),
+              () -> value_and_jacobian(tune(b2), [Controller((q2, :Kn1) => (ele; x) -> x; vars=(; x=0.36)) => :x]))
+      @test_throws "deepcopy(a.BMultipoleParams)" f()
+    end
+    @test value_and_jacobian(tune(b2), [@knob(q1.x_offset)])[2] == [0.0]
+    @test_throws "deepcopy(a.BMultipoleParams)" value(SciBmad.OptimizeProblem(vary=Knob(() -> q1.Kn1, v -> (q1.Kn1 = v)), minimize=tune(b2)), [0.361])
+    q2.BMultipoleParams = deepcopy(q1.BMultipoleParams)
+    @test value_and_jacobian(tune(b2), [@knob(q1.Kn1)])[2][1] != 0
+      # Knobs that only take numbers have values, no derivatives: a function, a Context of numbers, a Controller
+    numbers, typed = [0.36], Context{Float64}(k=0.36)
+    k2 = b2.line[1]
+    only_numbers = Controller((k2, :Kn1) => (ele; x) -> Float64(x); vars=(; x=0.36))
+    b7 = Beamline([Quadrupole(Kn1=DefExpr(c -> c.k), L=0.5), d, Quadrupole(Kn1=-0.35, L=0.5), d]; species_ref=Species("electron"), E_ref=5e9, context=typed)
+    b8 = ring(DefExpr(() -> numbers[1]))
+    for (k, b) in ((Knob(() -> numbers[1], v -> (numbers[1] = v)), b8), (@knob(typed.k), b7), (@knob(only_numbers.x), b2))
+      p = SciBmad.OptimizeProblem(vary=k, minimize=tune(b))
+      f = value(p, [0.37])[1]
+      @test isfinite(f[1]) && f != value(p, [0.36])[1] && value(p, [0.37; 0.36;;])[1] ≈ [f; value(p, [0.36])[1];;]
+    end
+  end
+
+  @testset "Knobs read while an element is tracked" begin
+      # (by a transport map, a time dependent parameter; also with the one tracking without the knobs)
+    c = Context(k=1e-3)
+    map_(v, q, p=nothing) = ((v[1], v[2] + c.k*(1 + v[1]), v[3], v[4], v[5], v[6]), q)
+    not_symplectic(v, q, p=nothing) = ((v[1], v[2] + c.k*(1 + v[1] + v[1]*v[2]), v[3], v[4], v[5], v[6]), q)
+    for ele in (Marker(transport_map=map_), Marker(transport_map=not_symplectic), Kicker(Kn0L=TimeDependentParam(t -> c.k, false))), rf in (false, true)
+      line = [Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Drift(L=0.5), ele, Quadrupole(Kn1=-0.35, L=0.5),
+              SBend(L=1.2, angle=pi/24), Drift(L=0.5)]
+      rf && push!(line, RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition))
+      b = Beamline(line; species_ref=Species("electron"), E_ref=5e9)
+      t = lz_twiss(b; rf_on=rf)
+      e = [t.x[4], t.q1, t.beta1[6]]
+      set(k) = withvalues(() -> (tw = twiss(b; rf_on=rf); [tw.x[4], scalar(tw.q1), tw.beta1[6]]), c; k)
+      D = (set(1e-3 + 1e-5) .- set(1e-3 - 1e-5))./2e-5
+      for factor in (0.0, Inf)
+        SciBmad._VARIATION[] = factor
+        J = try
+          value_and_jacobian(e, [@knob(c.k), @knob(line[1].Kn1)])[2]
+        finally
+          SciBmad._VARIATION[] = 1.0
+        end
+        @test J[:, 1] ≈ D rtol=1e-6
+      end
+    end
+      # The orbit and δ of `initial`: z is that given, whatever the dispersion, and a derivative in δ is an error
+    line = Beamline([Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Drift(L=0.5)]; species_ref=Species("electron"), E_ref=5e9)
+    ini = Context(beta1=5.0, beta2=4.0, x=1e-3, px=1e-4, dx=0.2, dpx=0.05, z=0.02, pz=1e-3)
+    t = lz_twiss(line; rf_on=false, initial=ini)
+    v, J = value_and_jacobian([t.z[1], t.z[3], t.dx[3]], [Knob(ini, :dx), Knob(ini, :dpx), Knob(ini, :z)])
+    @test v[1] == 0.02
+    @test J[1:2, :] ≈ [0 0 1; 0 0 1] atol=1e-15
+    @test J[3, 1] ≈ (withvalues(() -> value(t.dx[3]), ini; dx=0.21) - v[3])/0.01 rtol=1e-9
+    @test_throws "derivatives in it are not computed" value_and_jacobian(t.x[3], [Knob(ini, :pz)])
   end
 
   @testset "Derivatives in knobs from one tracking without them" begin
@@ -3389,6 +3531,11 @@ using Test
                                     minimize=-ld3.area[end])
     X5 = [30.0; 45.0;;]
     F5, _ = value(prob5, X5; fidelity=(n_turns=10,))
+      # (also where each candidate has its own dynamic_aperture)
+    prob6 = SciBmad.OptimizeProblem(vary=[Knob(bl.line[5], :Kn1)], minimize=-ld3.area[end])
+    F6 = value(prob6, X3; fidelity=(n_turns=3,))[1]
+    @test F6 == value(SciBmad.OptimizeProblem(vary=prob6.knobs, minimize=-lz_dynamic_aperture(bl; kw3..., n_turns=3).area[end]), X3)[1]
+    @test F6 != value(prob6, X3)[1]
     das = batch_dynamic_aperture(bl, [:ks], X5; kw3..., n_turns=10, verbose=false)
     @test vec(F5) == -[d.area[end] for d in das]
     @test getfield(ld3, :kwargs)[:n_turns] == 50 && !haskey(getfield(ld3, :kwargs), :min_area)

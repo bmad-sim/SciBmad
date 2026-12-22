@@ -210,7 +210,7 @@ with `sum`, `mean`, `maximum`, `minimum` and `norm`.
 function lz_twiss(bl::Beamline; order=nothing, chrom=nothing, kwargs...)
   isnothing(order) && isnothing(chrom) ||
     @info "`lz_twiss` chooses the truncation orders from the quantities used: `order` and `chrom` are ignored" maxlog=1
-  for k in (:at, :cols, :base_cols, :as_taylor_series, :tpsa)
+  for k in (:at, :cols, :base_cols, :as_taylor_series, :tpsa, :GTPSA_descriptor)
     haskey(kwargs, k) && error(lazy"lz_twiss sets `$k` itself from the expressions used")
   end
   return TwissExpr(bl, Dict{Symbol,Any}(kwargs))

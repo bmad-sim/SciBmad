@@ -79,9 +79,6 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
     mono[5:6] .= J3
   end
 
-  if !TI.isvalidm(tps, mono)
-    error(lazy"Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): GTPSA truncation order(s) must be higher")
-  end
   # With lower truncation orders the term would be zero or wrong, silently
   if a.quantity === :slip && !a.coast && J1 + J2 + J3 > 0
     error("With synchrotron motion the slip is only known without amplitudes")
@@ -157,11 +154,12 @@ function _resolved(t, coast, quantity)
   return out
 end
 function _orders_needed(coast, v, d, s, order=v) # (order: the present one)
-  coast || return lazy"it needs `order` of at least $(max(v, s))"
+  given = " (or a `tpsa` with the orders for that)"
+  coast || return lazy"it needs `order` of at least $(max(v, s))$given"
   chrom = max(d - 1, s - max(v, order, 1)) # (_explicit_orders)
-  return v <= 1 ? lazy"it needs `chrom` of at least $chrom" :
-         chrom <= 0 ? lazy"it needs `order` of at least $v" :
-                      lazy"it needs `order` of at least $v and `chrom` of at least $chrom"
+  return v <= 1 ? lazy"it needs `chrom` of at least $chrom$given" :
+         chrom <= 0 ? lazy"it needs `order` of at least $v$given" :
+                      lazy"it needs `order` of at least $v and `chrom` of at least $chrom$given"
 end
 # The orders (v, d, s) (as _col_orders) of the keywords order and chrom: every quantity with chrom
 # derivatives in δ. The dispersion, the slip and r_i6 are derivatives in δ themselves (of the orbit and of

@@ -420,7 +420,9 @@ function twiss(
 
   # Of the default columns those that the TPSA has with their dependence on the parameters
   if coast && !isnothing(default_cols) && !_has_delta_params(tpsa)
-    filter!(c -> !(c in default_cols && _col_delta(c)), cols)
+    left_out = filter(c -> c in default_cols && _col_delta(c), cols)
+    isempty(left_out) || @info "`tpsa` has no products of δ and the parameters: without the columns $(join(left_out, ", "))" maxlog=1
+    setdiff!(cols, left_out)
   end
 
   if !coast && explicit_orders && chrom != 0
@@ -545,7 +547,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       if isnothing(variation)
         tr = _twiss_track(a0_rows, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
                           in_body_coordinates, delta_orbit, p_over_q_ref;
-                          prepare_with=isnothing(knobs) ? nothing : _prepare_with(knobs.all, tpsa, 6, knobs.index))
+                          with_knobs=isnothing(knobs) ? nothing : _tracking_with(knobs.all, tpsa, 6, knobs.index))
         maps = _twiss_maps(a0_rows, tr, axes(tr.data.v, 3))
         m_turn = _twiss_map(a0_rows, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
       else
@@ -792,20 +794,19 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
   no_locations = (similar(s, 0), Int[], String[], String[], Int[])
   v0 = v0_and_coast[1]
   nq = coast ? 4 : 6 # (the coordinates that have a fixed point)
-  shared = isnothing(knobs) ? Knob[] : knobs.shared
   n_knobs = length(index_all) # (all knobs or none)
   track(v; kw...) = _twiss_track(v, nothing, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
                                  in_body_coordinates, p_over_q_ref; kw...).bunch.v
   n0 = nothing
   if spin
-    n0 = _locked(() -> _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref), shared)
+    n0 = _twiss_n0(bl, v0, rf_on, batch_index, p_over_q_ref)
   end
 
   tpsa1 = GTPSA.with_descriptor(() -> isnothing(knobs) ? Descriptor(6, 1) : _linear_tpsa(knobs, n_knobs))
   eye1 = _twiss_make_identity(v0, tpsa1, Val{coast}(), Val{false}())
   tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, zero(s[1]), no_locations,
                           every_step ? collect(0:last(step_save)) : Int[], in_body_coordinates,
-                          delta_orbit, p_over_q_ref; prepare_with=_prepare_with(knobs, tpsa1, 6, index_all))
+                          delta_orbit, p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa1, 6, index_all))
   m1 = _twiss_map(eye1, view(tr_steps.bunch.v, 1, :), nothing)
   M = [TI.geti(m1.v[i], k) for i in 1:nq, k in 1:6+n_knobs]
   Ri = inv(I - M[:,1:nq])
@@ -825,7 +826,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
         x = isnothing(x) ? [sum(eta[k,q]*p[i] for (i, q) in enumerate([1; 1 .+ index]); init=zer) for k in 1:nq] :
                            [(y = zero(zer); TI.copy_tps!(y, t); y) for t in x]
         v = [(k <= nq ? x[k] : k == 6 ? p[1] + delta_orbit : zer) + (k < 6 || !coast ? v0[k] : 0) for k in 1:6]
-        out = track(reshape(v, 1, 6); prepare_with=_prepare_with(knobs, tpsa_p, 1, index))
+        out = track(reshape(v, 1, 6); with_knobs=_tracking_with(knobs, tpsa_p, 1, index))
         res = [out[1,k] - v0[k] - x[k] for k in 1:nq]
         x = [x[k] + sum(Ri[k,l]*res[l] for l in 1:nq) for k in 1:nq]
       end
@@ -850,7 +851,8 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
 end
 
 # [f(x) for x in xs], in threads if there are several. After an error the others are told to stop (cancel),
-# and it is thrown when all have ended
+# and it is thrown when all have ended. If f calls something that needs the thread of the caller (_OneThread), all
+# is computed there
 function _map_threads(f, cancel, xs)
   if Threads.nthreads() == 1 || length(xs) == 1 || get(task_local_storage(), :scibmad_serial, false)
     return map(f, xs)
@@ -858,6 +860,7 @@ function _map_threads(f, cancel, xs)
   private = Beamlines._private() # (the values of the knobs. On Julia 1.10 a task does not inherit them in all cases)
   tasks = map(xs) do x
     Threads.@spawn try
+      task_local_storage(:scibmad_thread, true)
       isnothing(private) ? f(x) : Beamlines._with_private(() -> f(x), private)
     catch
       cancel[] = true
@@ -877,10 +880,20 @@ function _map_threads(f, cancel, xs)
   end
   isnothing(interrupt) || throw(interrupt)
   errors = [t.exception for t in tasks if istaskfailed(t)]
+  if any(e -> e isa _OneThread, errors)
+    _in_thread() && throw(_OneThread()) # (for the caller of all)
+    cancel[] = false
+    return _serial(() -> map(f, xs))
+  end
   isempty(errors) || throw(errors[something(findfirst(e -> !(e isa _Cancelled), errors), 1)])
   return fetch.(tasks)
 end
 _serial(f) = task_local_storage(f, :scibmad_serial, true) # (f() with _map_threads in one thread)
+# Thrown by a function that can only be called in the thread of the caller (a Python function), in a task of
+# _map_threads (_in_thread) or another thread
+struct _OneThread <: Exception end
+Base.showerror(io::IO, ::_OneThread) = print(io, "A Python function was called in another thread than that of Python")
+_in_thread() = get(task_local_storage(), :scibmad_thread, false)
 
 # The translation a0 to the fixed point (_twiss_fixed) as a map like eye, with the knobs of a chunk
 function _twiss_a0(eye, fixed, knobs)
@@ -923,15 +936,17 @@ function _twiss_variation(setup, fixed, knobs, orders)
                 p_over_q_ref=p_over_q_ref)
   prepare(bl) = BTBL.prepare(bunch, bl; scalar_params=false, rf_on, batch_start=batch_index)
   # The elements that a knob changes (one chain each, at a constant reference energy), then those of each knob
-  chains0 = _locked(() -> prepare(bl), knobs.shared)
+  chains0 = prepare(bl)
   length(chains0) == length(bl.line) && all(c -> c.p_over_q_ref_exit === p_over_q_ref, chains0) || return nothing
   chains = _with_knobs(() -> prepare(bl), knobs, _linear_tpsa(knobs))
-  at = findall(i -> chains[i] !== chains0[i], eachindex(chains))
+  # (with those that can read a knob while they are tracked: for all knobs)
+  reads = [_has_functions(ele, pc.kc) for (ele, pc) in zip(bl.line, chains0)]
+  at = findall(i -> chains[i] !== chains0[i] || reads[i], eachindex(chains))
   # (made with the knobs set: a function knob can replace the context)
   prepare_part() = prepare(Beamline(bl.line[at]; species_ref=bl.species_ref, p_over_q_ref=bl.p_over_q_ref, context=bl.context))
   chains = [_with_knobs(prepare_part, knobs, tpsa_k, 6, [j]) for j in 1:n_knobs]
   none = _with_knobs(prepare_part, knobs, tpsa_k, 6, Int[])
-  changed = [findall(i -> c[i] !== none[i], eachindex(at)) for c in chains]
+  changed = [findall(i -> c[i] !== none[i] || reads[at[i]], eachindex(at)) for c in chains]
   length(unique(reduce(vcat, changed; init=Int[]))) == length(at) || return nothing
   _variation_time(knobs, orders, knobs.delta, sum(length, changed)/length(bl.line)) < last(_chunks(knobs, orders, knobs.delta)) ||
     return nothing
@@ -946,7 +961,7 @@ function _twiss_variation(setup, fixed, knobs, orders)
                                         _KnobChunk(knobs, index))
   f0 = start(tpsa_f, fixed, Int[])
   tr = _twiss_track(f0, bl, rf_on, batch_index, zero(s[1]), no_locations, steps, in_body_coordinates, delta_orbit,
-                    p_over_q_ref; prepare_with=_prepare_with(knobs, tpsa_f, 6, Int[]))
+                    p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa_f, 6, Int[]))
   row = Dict(step => j for (j, step) in enumerate(steps))
   F(step) = view(tr.data.v, 1, :, row[step], 2)
   copy_to(tpsa, t) = (y = zero(TI.mono(tpsa, 1)); TI.copy_tps!(y, t); y)
@@ -959,8 +974,9 @@ function _twiss_variation(setup, fixed, knobs, orders)
     return [w; y[5] - sum(DF[5,k]*w[k] for k in 1:4)]
   end
   DF = [jacobian(F(step(i))) for i in at]
-  # (e.g. radiation, a truncated map; or a time dependent element)
-  all(_is_symplectic, DF) || return nothing
+  # (e.g. radiation, a truncated map; or a time dependent element. Of those with functions if they do read a knob)
+  symplectic = map(_is_symplectic, DF)
+  all(i -> symplectic[i] || reads[at[i]], eachindex(at)) || return nothing
   all(i -> all(k -> TI.norm_tps(TI.deriv(F(i)[k], 5)) < 1e-14, 1:4), steps) || return nothing
   dk(t) = copy_to(tpsa_w, TI.deriv(t, 7))
   # The sums of w_i, by the steps after which they hold
@@ -970,9 +986,13 @@ function _twiss_variation(setup, fixed, knobs, orders)
       step_in = step(at[i] - 1)
       x = [copy_to(tpsa_k, t) for t in F(step_in)]
       out = _twiss_track(reshape(x, 1, 6), nothing, bl, rf_on, batch_index, tr.data.t_ref[row[step_in],2], no_locations,
-                         Int[], in_body_coordinates, p_over_q_ref; prepare_with=_ -> chains[j][i:i]).bunch.v
+                         Int[], in_body_coordinates, p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa_k, 6, [j]),
+                         prepare_with=_ -> chains[j][i:i]).bunch.v
       TI.norm_tps(dk(out[1,6])) < 1e-14 || return nothing
-      push!(w, (step(at[i]), last(w)[2] .+ pull(DF[i], [dk(out[1,k]) for k in 1:5])))
+      V = [dk(out[1,k]) for k in 1:5]
+      reads[at[i]] && all(iszero ∘ TI.norm_tps, V) && continue
+      symplectic[i] || return nothing
+      push!(w, (step(at[i]), last(w)[2] .+ pull(DF[i], V)))
     end
     w
   end
@@ -1014,6 +1034,12 @@ function _twiss_variation(setup, fixed, knobs, orders)
   return (; tr, fixed, step_save, js=[row[step] for step in step_save], F=[F(step) for step in step_save],
           DF=[jacobian(F(step)) for step in step_save], changes)
 end
+# Whether the tracking of an element (kc: its chain of kernels) calls functions that can read anything: transport maps,
+# field functions, time dependent parameters
+_has_functions(ele, kc) = !isnothing(ele.MapParams) || !isnothing(ele.EMFieldParams) || !isnothing(ele.FourPotentialParams) ||
+  !(kc isa BeamTracking.KernelChain) || # (built when it is tracked)
+  any(call -> BeamTracking.static_timecheck(call.args), (kc.chain..., kc.transforms_in..., kc.transforms_out...))
+
 # Whether the derivatives in x, px, y, py (rows and columns 1:4 of DF, Taylor series) are a symplectic matrix R:
 # R' S R = S at each order, relative to the size of the two columns at that order (rounding errors: 1e-15; the size of
 # the terms themselves can be much less than that of the rounding errors, e.g. 1e-9 between uncoupled planes)
@@ -1096,6 +1122,9 @@ function _initial_v0(initial, delta0)
   end
   pz = _initial_get(initial, :pz, nothing)
   !isnothing(pz) && !isnothing(delta0) && error("Give δ either as `pz` of `initial` or `delta0`")
+  any(d -> d isa TI.AbstractTPS && d != scalar(d), (pz, delta0)) && error(LazyString(
+    "δ (`pz` of `initial`, or `delta0`) depends on a knob or a GTPSA parameter: derivatives in it are not computed. ",
+    "Those in δ are e.g. `tw.dbeta1` or `tw.beta1[loc, delta=1]`"))
   orbit = (_initial_get(initial, :x, 0.0), _initial_get(initial, :px, 0.0),
            _initial_get(initial, :y, 0.0), _initial_get(initial, :py, 0.0),
            _initial_get(initial, :z, 0.0), something(pz, delta0, 0.0))
@@ -1152,8 +1181,10 @@ function _twiss_initial_map(initial, tpsa)
     TI.copy_tps!(a0.v[k], xi[k] + o + eta*xi[6])
     TI.copy_tps!(a1.v[k], sum(sum(V[k, l]*N[l, m] for l in 1:4)*xi[m] for m in 1:4))
   end
-  TI.copy_tps!(a0.v[5], xi[5] + vals[:z])
-  return NNF.factorise_a0(a0) ∘ a1
+  a0 = NNF.factorise_a0(a0)
+  # (z at the start is that given: not the terms of the time-like correction in the parameters alone)
+  TI.copy_tps!(a0.v[5], a0.v[5] - _without_delta(a0.v[5]) + vals[:z])
+  return a0 ∘ a1
 end
 
 # The map with the coordinates v (and quaternion q, or nothing) of a map like template, e.g.
@@ -1266,7 +1297,7 @@ _view_q(q) = isnothing(q) ? nothing : view(q, 1, :)
 # rows (locations, at the steps step_save) with the reference there. (Always with the reference,
 # so that all of twiss's tracking compiles the same kernels)
 function _twiss_track(m::DAMap, bl, rf_on, batch_index, t_ref0, locations, step_save, in_body_coordinates,
-                      delta_orbit, p_over_q_ref; scalar_params=false, prepare_with=nothing)
+                      delta_orbit, p_over_q_ref; scalar_params=false, with_knobs=nothing)
   if NNF.nvars(m) == 5
     v = reshape([(i < 5 ? m.v0[i]+copy(m.v[i]) : (i == 6 ? delta_orbit+m.v[i] : copy(m.v[i])))
                  for i in 1:6], 1, 6)
@@ -1275,17 +1306,19 @@ function _twiss_track(m::DAMap, bl, rf_on, batch_index, t_ref0, locations, step_
   end
   q = isnothing(m.q) ? nothing : [copy(m.q[1]) copy(m.q[2]) copy(m.q[3]) copy(m.q[4])]
   return _twiss_track(v, q, bl, rf_on, batch_index, t_ref0, locations, step_save,
-                      in_body_coordinates, p_over_q_ref; scalar_params, prepare_with)
+                      in_body_coordinates, p_over_q_ref; scalar_params, with_knobs)
 end
-# (the coordinates v and the quaternion q, or nothing)
+# (the coordinates v and the quaternion q, or nothing. with_knobs(run): the tracking run() with knobs set, see
+# _tracking_with; prepare_with: see _track)
 function _twiss_track(v::Matrix, q, bl, rf_on, batch_index, t_ref0, locations, step_save,
-                      in_body_coordinates, p_over_q_ref; scalar_params=false, prepare_with=nothing)
+                      in_body_coordinates, p_over_q_ref; scalar_params=false, with_knobs=nothing, prepare_with=nothing)
   # t_ref must hold the type of the lengths (p_over_q_ref: that of bl, at t = 0, from twiss)
   b0 = Bunch(v=v, q=q, t_ref=t_ref0, species=bl.species_ref, p_over_q_ref=p_over_q_ref)
   config = TrackConfig(; in_body_coordinates, rf_on, batch_start=batch_index,
                           save_reference=true, use_KA=false, scalar_params)
   n_steps_turn = isempty(step_save) ? 0 : last(step_save)
   run() = _track(bl, b0, config, nothing, 0, locations, step_save, n_steps_turn, Val(true); prepare_with)
+  isnothing(with_knobs) || return with_knobs(run)
   # (a transport map can convert numbers to Taylor series)
   return eltype(v) <: TI.AbstractTPS ? GTPSA.with_descriptor(run, _tpsa(first(v))) : run()
 end

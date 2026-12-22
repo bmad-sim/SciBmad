@@ -587,7 +587,11 @@ function _optimize_and_set!(solve, prob::OptimizeProblem, set_knobs)
     isnothing(last.jacobian[]) || (getfield(prob, :jacobian)[] = last.jacobian[])
     _commit!(prob.knobs, res.x, call)
   end
-  interrupted(call) = set_knobs && !isnothing(last.x[]) && _commit!(prob.knobs, last.x[], call)
+  function interrupted(call)
+    set_knobs && !isnothing(last.x[]) || return
+    isnothing(_commit!(prob.knobs, last.x[], call; waits=false)) &&
+      @warn "optimize! was interrupted while another evaluation runs: the knobs are not set to the best values so far"
+  end
   return _registered(() -> solve(last), set_knobs, exprs, set, interrupted; knobs=prob.knobs)
 end
 # callback for the solver: it sees and can change the lattice itself, not the private values of the optimization

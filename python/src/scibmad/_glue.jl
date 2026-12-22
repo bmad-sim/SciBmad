@@ -117,11 +117,15 @@ function toarray(a::AbstractArray{Py})
 end
 
 # A Python function as a Julia function. The Python side wraps the arguments into proxies and
-# converts the result back to a Julia value, which is taken out of its Python wrapper here.
+# converts the result back to a Julia value, which is taken out of its Python wrapper here. Python can only
+# be called in its own thread: SciBmad then does the whole calculation there.
 struct PyFunction <: Function
   f::Py
 end
-(p::PyFunction)(args...; kwargs...) = pyconvert(Any, p.f(args...; kwargs...))
+function (p::PyFunction)(args...; kwargs...)
+  (SciBmad._in_thread() || PythonCall.C.PyGILState_Check() == 0) && throw(SciBmad._OneThread())
+  return pyconvert(Any, p.f(args...; kwargs...))
+end
 Base.show(io::IO, p::PyFunction) = print(io, "PyFunction(", p.f, ")")
 
 # ---------------------------------------------------------------------------------------------

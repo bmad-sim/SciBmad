@@ -13,9 +13,9 @@
 # (_layout). twiss finds the closed orbit as a function of the knobs in small TPSAs first (_twiss_fixed). With
 # many knobs, or high orders in δ, a coasting beam is tracked without them instead, and only the elements that
 # they change once more with each (_twiss_variation).
-# The knobs are Taylor series only while the elements are prepared for a tracking (_prepare_with). (The sources
-# that share a TPSA, see below, and those with lengths that depend on knobs, are computed with the knobs set,
-# first and alone.) Knobs whose state is not in the lattice (_is_shared) cannot be private: see _exclusive.
+# The knobs are Taylor series only during a tracking (_tracking_with). (The sources that share a TPSA, see below,
+# and those with lengths that depend on knobs, are computed with the knobs set, first and alone.) Knobs whose state
+# is not in the lattice (_is_shared) cannot be private: see _exclusive.
 #
 # If a TwissExpr starts from the map of another one or from given parameters (a_initial, initial), all
 # share one TPSA: for a quantity that needs phase space order v and derivatives of total order n in
@@ -200,44 +200,64 @@ _is_shared(k::Knob) =
   isnothing(k.prop) || !(k.obj isa Union{LatElement,Context,Controller,Beamline,Branch,Lattice})
 
 # An evaluation with such knobs runs alone (_exclusive), as others, also without them, may use what they set: it waits
-# for those that run, and others for it. Its tasks set the knobs one after the other (_locked), each setting all back
-const _EVALUATIONS = Vector{Tuple{Any,Bool}}() # those that run: (their private values, whether alone)
-const _WAITING = Vector{Tuple{Any,Bool}}() # those that wait, in their order
+# for those that run, and others for it. It runs in one thread (_serial), and sets all back
+struct _Evaluation
+  me::Any        # its private values
+  alone::Bool
+  outside::Tuple # the calls and evaluations that called this code, see _outside
+end
+const _EVALUATIONS = _Evaluation[] # those that run
+const _WAITING = _Evaluation[]     # those that wait, in their order
 const _EVALUATIONS_CHANGED = Threads.Condition(ReentrantLock())
 _exclusive(f, shared) = withvalues() do
-  _running(() -> isempty(shared) ? f() : _set_back(f, shared), Beamlines._private(), !isempty(shared))
+  _running(() -> _set_back(isempty(shared) ? f : () -> _serial(f), shared), Beamlines._private(), !isempty(shared))
 end
-# f() as an evaluation with the private values me, alone or not
-function _running(f, me, alone)
-  lock(_EVALUATIONS_CHANGED) do
-    push!(_WAITING, (me, alone))
-    try
-      # Not for the evaluation in whose getter this one is; and then also not for those that came before and wait,
-      # as they may wait for that evaluation
-      clash(e) = alone || e[2]
-      before() = Iterators.takewhile(e -> e[1] !== me, _WAITING)
-      while any(e -> clash(e) && !_is_around(e[1]), _EVALUATIONS) ||
-            !any(e -> _is_around(e[1]), _EVALUATIONS) && any(clash, before())
+# f() as an evaluation with the private values me, alone or not. (With waits=false: nothing if it would have to wait)
+function _running(f, me, alone; waits=true)
+  new = _Evaluation(me, alone, _OUTSIDE[])
+  try
+    lock(_EVALUATIONS_CHANGED) do
+      push!(_WAITING, new)
+      # An evaluation in the getter of another one does not wait for those that came before and wait, as they may
+      # wait for the one around it
+      inner = any(e -> _is_around(e, new), _EVALUATIONS)
+      before() = Iterators.takewhile(!=(new), _WAITING)
+      while any(e -> _blocks(e, new), _EVALUATIONS) || !inner && any(e -> e.alone || alone, before())
+        waits || return false
+        _in_circle(new) && throw(_CircleError())
         wait(_EVALUATIONS_CHANGED)
       end
-      push!(_EVALUATIONS, (me, alone))
-    finally
-      filter!(e -> e[1] !== me, _WAITING)
+      filter!(!=(new), _WAITING)
+      push!(_EVALUATIONS, new)
       notify(_EVALUATIONS_CHANGED)
-    end
-  end
-  try
+      return true
+    end || return nothing
     return f()
   finally
     lock(_EVALUATIONS_CHANGED) do
-      filter!(e -> e[1] !== me, _EVALUATIONS)
+      filter!(!=(new), _WAITING)
+      filter!(!=(new), _EVALUATIONS)
       notify(_EVALUATIONS_CHANGED)
     end
   end
 end
-const _KNOBS_LOCK = ReentrantLock()
-_locked(f, shared) = isempty(shared) ? f() : lock(() -> _set_back(f, shared), _KNOBS_LOCK)
+_is_around(e::_Evaluation, w::_Evaluation) = _is_within(w.me, e.me) || any(x -> x === e.me, w.outside)
+# Whether w has to wait for e, which runs
+_blocks(e, w) = (e.alone || w.alone) && !_is_around(e, w)
+# Whether an evaluation that w waits for waits itself, through evaluations in its getters, for one around w
+function _in_circle(w)
+  found = [w]
+  for x in found # (which grows)
+    for e in _EVALUATIONS
+      _blocks(e, x) || continue
+      _is_around(e, w) && return true
+      append!(found, filter(y -> _is_around(e, y) && !(y in found), _WAITING))
+    end
+  end
+  return false
+end
 function _set_back(f, shared)
+  isempty(shared) && return f()
   # (an entry of a vector may have been set in place, or in a copy that holds Taylor series)
   saved = [(k, _getknob(k), k.index == 0 ? nothing : getproperty(k.obj, k.prop)) for k in shared]
   try
@@ -258,7 +278,7 @@ function _set_back(f, shared)
   end
 end
 
-# Whether a call or an evaluation (its private values p) is around this code: that is in its private values, or was
+# Whether a call (its private values p) is around this code: that is in its private values, or was
 # called by it to see and change the lattice itself (_outside, also in the tasks that this code starts)
 function _is_around(p)
   q = Beamlines._private()
@@ -275,11 +295,12 @@ function _knob_values(knobs)
   return any(_is_shared, knobs) ? _exclusive(values, Knob[]) : withvalues(values)
 end
 # The knobs set to x in the lattice at the end of the call (its private values). With shared knobs while no evaluation
-# runs, which could use what is set; other calls that use what the others change are errors (_registered)
-function _commit!(knobs, x, call)
+# runs, which could use what is set (nothing is set if one does and waits=false); other calls that use what the
+# others change are errors (_registered)
+function _commit!(knobs, x, call; waits=true)
   me = Beamlines.PrivateValues(Beamlines._private())
   set() = _outside(() -> setknobs!(knobs, x), me, call)
-  return any(_is_shared, knobs) ? _running(set, me, true) : set()
+  return any(_is_shared, knobs) ? _running(set, me, true; waits) : set()
 end
 # What setting the knobs changes (the keys of the private copies, see Beamlines): found by setting them to their values,
 # only for this task
@@ -353,8 +374,7 @@ function _parameter_tpsa(k::_Knobs, index, n)
 end
 
 # f() with the knobs index set to their values plus the differentials offset+1, ... of the TPSA, to which numbers
-# next to them are converted, only for this task. In one thread if there are shared knobs: tasks of an evaluation
-# in f (a getter can contain one) would wait for the lock, and this one for them
+# next to them are converted, only for this task
 function _with_knobs(f, k::_Knobs, tpsa, offset=6, index=eachindex(k.knobs))
   run() = withvalues() do
     for (j, i) in enumerate(index)
@@ -362,14 +382,13 @@ function _with_knobs(f, k::_Knobs, tpsa, offset=6, index=eachindex(k.knobs))
     end
     f()
   end
-  return GTPSA.with_descriptor(tpsa) do
-    _locked(isempty(k.shared) ? run : () -> _serial(run), k.shared)
-  end
+  return GTPSA.with_descriptor(() -> _set_back(run, k.shared), tpsa)
 end
-# For _track: prepares the elements with these knobs set
-_prepare_with(::Nothing, args...) = nothing
-_prepare_with(k::_Knobs, args...) =
-  prepare -> (k.cancel[] && throw(_Cancelled()); _with_knobs(prepare, k, args...))
+# For _twiss_track: the tracking with these knobs set. (All of it, not only the preparation of the elements: a
+# transport map or a time dependent parameter can read what a knob sets)
+_tracking_with(::Nothing, args...) = nothing
+_tracking_with(k::_Knobs, args...) =
+  track -> (k.cancel[] && throw(_Cancelled()); _with_knobs(track, k, args...))
 struct _Cancelled <: Exception end
 # A factor of the estimated time of _twiss_variation (for tests: Inf never uses it, 0 whenever it is possible)
 const _VARIATION = Ref(1.0)
@@ -390,6 +409,52 @@ function _check_controller(k::Knob, c::Controller)
     "`(ele; d) -> ele.Kn1 + d`), so that they depend on how often it was set. Use functions of its variables ",
     "alone, or a `DefExpr` and a variable of the Beamline's context."))
   return
+end
+# An error if a knob sets a parameter group that is the same object in two elements of the Beamlines of exprs
+# (b.BMultipoleParams = a.BMultipoleParams): set in the lattice, a value can be that of both, but one that is private or
+# a Taylor series is only that of one. (The groups are those that hold a Taylor series after it is set. A function or a
+# Controller may only take numbers: then all groups of the elements that it sets)
+function _check_groups(exprs, knobs)
+  ks = filter(k -> !(k.obj isa Context), knobs)
+  isempty(ks) && return
+  tpsa = GTPSA.with_descriptor(() -> Descriptor(1, 1))
+  set = IdDict{Any,Any}() # group => the Dict of the element
+  types = Set{Type}()
+  find(k, x) = withvalues() do
+    series = !_is_shared(k) && try
+      _setknob!(k, x + TI.mono(tpsa, 1))
+      true
+    catch err
+      _not_of_lattice(err) && rethrow()
+      false
+    end
+    series || _setknob!(k, x)
+    for (dict, copy) in Beamlines._private().copies
+      dict isa Dict || continue
+      for (T, group) in copy
+        haskey(dict, T) && (!series || any(i -> _has_tps(getfield(group, i)), 1:fieldcount(typeof(group)))) || continue
+        set[dict[T]] = dict
+        push!(types, T)
+      end
+    end
+  end
+  GTPSA.with_descriptor(tpsa) do
+    _set_back(() -> foreach(k -> find(k, _knob_value(k)), ks), filter(_is_shared, ks))
+  end
+  isempty(set) && return
+  for bl in unique!(Beamline[bl for src in _sources(exprs) for bl in _source_beamlines(src)]), ele in bl.line
+    while true
+      dict = getfield(ele, :pdict).dict
+      for T in types
+        get(set, get(dict, T, nothing), dict) === dict || throw(_KnobError(LazyString(
+          lazy"A knob sets a parameter of the `$(nameof(T))` of an element that another one (`$(ele.name)`) has too (the same ",
+          lazy"object): give each its own, e.g. `b.$(nameof(T)) = deepcopy(a.$(nameof(T)))`. To set both with one knob, use a ",
+          "variable of the Beamline's context or a Controller")))
+      end
+      haskey(dict, InheritParams) || break
+      ele = dict[InheritParams].parent
+    end
+  end
 end
 # (element, property) of all that a Controller sets, also through others
 function _controlled!(set, seen, c::Controller)
@@ -838,10 +903,11 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
   end
   # (with the values of the expressions, which can be those of shared knobs)
   sources() = GTPSA.with_descriptor() do
+    _check_groups(exprs, isempty(seeds) ? vary : seeds)
     st = _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
     Any[_peval(e, st) for e in exprs]
   end
-  rs = _registered(false, exprs) do
+  rs = _registered(false, exprs; several=false) do
     # A function knob or a Controller may set parameters to other values than they have now: first set, so that
     # the trackings with and without the knobs are of the same lattice
     if any(k -> isnothing(k.prop) || k.obj isa Controller, seeds)
@@ -936,7 +1002,10 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
     end
     for k in 1:n
       v = try
-        _at(() -> _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k], fidelity)[1], knobs, view(Xw, k, :))
+        _at(knobs, view(Xw, k, :)) do
+          k == 1 && _check_groups(exprs, knobs)
+          _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k], fidelity)[1]
+        end
       catch err
         _not_of_lattice(err) && rethrow()
         ok[k] = false
@@ -956,21 +1025,41 @@ struct _RunningCall
   me::Any                # its private values
   bls::Vector{Beamline}  # of its expressions
   changes::Vector{Any}   # what its knobs change (_changed_by), for an optimization
-  writes::Bool           # whether it sets them in the lattice
+  writes::Bool           # whether it sets them at its end
+  into::Any              # in the lattice (nothing), or in these private values, those around it
+  shared::Bool           # whether there are shared knobs
+  several::Bool          # whether it has several evaluations
 end
 const _CALLS = _RunningCall[]
 const _CALLS_LOCK = ReentrantLock()
 struct _ConflictError <: Exception end
 Base.showerror(io::IO, ::_ConflictError) = print(io,
-  "Another evaluation or optimization is running that uses the same elements or Context, and one of the two is an ",
-  "`optimize!` that sets the knobs at its end. Use `optimize!(...; set_knobs=false)` for all that run at the same ",
+  "Another evaluation or optimization is running that uses the same elements or Context (or may use what a knob sets ",
+  "that is a pair of functions or a property of an object of your own), and one of the two is an `optimize!` that ",
+  "sets the knobs at its end. Use `optimize!(...; set_knobs=false)` for all that run at the same ",
   "time: the result has the values of the knobs, and `setknobs!(res.problem, res.x)` sets them.")
-# (errors that do not mean that the lattice has no solution)
-_not_of_lattice(err) = err isa Union{InterruptException,_ConflictError}
+struct _CircleError <: Exception end
+Base.showerror(io::IO, ::_CircleError) = print(io,
+  "Two evaluations that run at the same time wait for each other: each of them starts another evaluation (e.g. in a ",
+  "getter) with a knob that is a pair of functions or a property of an object of your own, and such an evaluation ",
+  "has to run alone. Run them one after the other, or use knobs of elements, Contexts, ... there.")
+struct _KnobError <: Exception # (see _check_groups)
+  msg::Any
+end
+Base.showerror(io::IO, err::_KnobError) = print(io, err.msg)
+# Whether an error does not mean that the lattice has no solution. (Also one in a task that a getter started)
+_not_of_lattice(err) = err isa Union{InterruptException,_ConflictError,_CircleError,_KnobError,_OneThread}
+_not_of_lattice(err::TaskFailedException) = _not_of_lattice(err.task.exception)
+_not_of_lattice(err::CompositeException) = any(_not_of_lattice, err.exceptions)
 
-_conflict(a, b) = a.writes && _uses(b, a.changes) || b.writes && _uses(a, b.changes)
+_conflict(a, b) = _disturbs(a, b) || _disturbs(b, a)
+# Whether what a sets at its end can change the results of b. (Shared knobs: anything may use what they set. An
+# evaluation has the old or the new values, as the knobs are set while none runs, but several can have both)
+_disturbs(a, b) = a.writes && (a.shared && b.several || (isnothing(a.into) || _is_within(b.me, a.into)) && _uses(b, a.changes))
 function _uses(c::_RunningCall, changes)
   set = IdDict{Any,Nothing}(x => nothing for x in changes)
+  # (a variable that the Context of a Beamline does not have is that of DEFAULT_CONTEXT)
+  haskey(set, DEFAULT_CONTEXT) && !isempty(c.bls) && return true
   return any(x -> haskey(set, x), c.changes) || any(bl -> _uses(bl, set), c.bls)
 end
 # (all Beamlines of the Branch: they have one Context, and the reference energy can come from one before)
@@ -990,21 +1079,22 @@ _uses_line(bl, set) = haskey(set, bl) || any(bl.line) do ele
 end
 
 # f(), of a call that sets the knobs at its end (writes) with set(f(), its private values), on the Beamlines of the
-# expressions. interrupted(its private values): after an interrupt
-function _registered(f, writes, exprs, set=(r, call) -> nothing, interrupted=call -> nothing; knobs=Knob[])
+# expressions, with several evaluations or one. interrupted(its private values): after an interrupt
+function _registered(f, writes, exprs, set=(r, call) -> nothing, interrupted=call -> nothing; knobs=Knob[], several=true)
   bls = unique!(Beamline[bl for src in _sources(exprs) for bl in _source_beamlines(src)])
   changes = isempty(knobs) ? Any[] : _changed_by(knobs)
+  into = Beamlines._private()
   call = nothing
   try
     r = withvalues() do
       me = Beamlines._private()
-      new = _RunningCall(me, bls, changes, writes)
+      new = _RunningCall(me, bls, changes, writes, into, any(_is_shared, knobs), several)
       lock(_CALLS_LOCK) do
         # (not with an optimization whose evaluation this is, or one in a getter)
         any(c -> !_is_around(c.me) && _conflict(c, new), _CALLS) && throw(_ConflictError())
+        call = me
         push!(_CALLS, new)
       end
-      call = me
       f()
     end
     set(r, call)

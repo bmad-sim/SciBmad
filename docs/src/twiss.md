@@ -180,7 +180,7 @@ The default columns computed by `twiss` are:
 | `x`, `px`, `y`, `py`, `z`, `pz` | The orbit (`pz` is δ) | m, 1 |
 | `dx`, `dpx`, `dy`, `dpy` | The dispersion: the derivatives of the orbit with respect to δ | m, 1 |
 | `gammac`, `c11`, `c12`, `c21`, `c22` | The coupling: the factor γ and the coupling matrix C of the Sagan-Rubin formalism (all zero, and γ = 1, without coupling) | |
-| `slip` | The change of the arrival time per unit δ from the start of the table, times −c (at its end, −c T `etac`, with T the time through the beamline; with synchrotron motion an approximation) | m |
+| `slip` | The change of the arrival time per unit δ from the start of the table, times −c (at its end, −c T `etac`, with T the time through the beamline; with synchrotron motion an approximation, with a relative error of the order of (2π `q3`)²) | m |
 
 (twiss.rows)=
 ## Choosing rows and columns
@@ -226,7 +226,7 @@ this page):
 | `n0x`, `n0y`, `n0z`, `nx`, `ny`, `nz` | The spin direction on the closed orbit, and the invariant spin field (with `spin=true`, see [Spin](#twiss.spin)) |
 | `lx` … `lz`, `mx` … `mz`, `l0x` … `l0z`, `m0x` … `m0z`, `phispin` | The directions orthogonal to the spin field, and the spin phase advance (with `spin=true`, see [Spin](#twiss.spin)) |
 | `h<ijkl>`, `h<ijklmn>` | Resonance driving terms and detuning, see [below](#twiss.h) |
-| `N`, `Vi`, `H1` … `E3`, `a`, `a0`, `a1`, `a2`, `as` | Matrices and maps of the normal form |
+| `N`, `Vi`, `H1` … `E3`, `a`, `a0`, `a1`, `a2`, `as` | Matrices and maps of the normal form (without synchrotron motion, the terms of the `z` component of `a`, `a0`, `a1`, `a2` at the highest order in δ depend on the truncation: to use these terms alone, compute with one order more in δ) |
 
 (twiss.orders)=
 ## Chromatic and amplitude-dependent quantities
@@ -458,7 +458,8 @@ one that points up in the bends (here `twsp.n0y[qd]` is 1), which also sets the 
 tune. The invariant spin field extends
 this direction to the phase space around the closed orbit: a spin along the field stays along the
 field, at the particle's new position, after each pass. The columns `dnx`, `dny`, `dnz` are its
-derivatives with respect to δ.
+derivatives with respect to δ: without synchrotron motion along the closed orbit, which changes with δ (the
+derivatives of `n0x`, `n0y`, `n0z`); with synchrotron motion at fixed `x`, `px`, `y`, `py`, `z`.
 
 All other spins on the closed orbit rotate around `n0`. Two pairs of directions describe this
 rotation:
@@ -658,7 +659,7 @@ $$
 
 and $\exp(:h:)$ is the motion given by Hamilton's equations
 $d\tilde{x}_k/dt = \partial h/\partial\tilde{p}_k$,
-$d\tilde{p}_k/dt = -\partial h/\partial\tilde{x}_k$.
+$d\tilde{p}_k/dt = -\partial h/\partial\tilde{x}_k$ (that is, $:h:g = \{g, h\}$ here).
 
 The terms with equal exponents of $z_{2k-1}$ and $z_{2k}$ for every mode (e.g. `h2200`) change the
 tunes with the amplitudes (detuning). The others drive resonances. The column `h<ijklmn>` needs

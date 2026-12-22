@@ -540,9 +540,8 @@ function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, 
   data = (state_data, v_data, q_data, t_data, bg_data)
   _track_copy_all!(data, bunch, batch_start, 1:n_locations, 1)
 
-  # The kernel chains of the elements are built once for all turns (not included in the time t). The
-  # elements are not read after that: prepare_with(prepare) can set them and calls prepare() (from
-  # twiss with knobs in several threads)
+  # The kernel chains of the elements are built once for all turns (not included in the time t), or given by
+  # prepare_with(prepare)
   prepare() = BTBL.prepare(bunch, bl; scalar_params, rf_on, ramp_particle_energy_without_rf,
                            ramp_update_each_particle, batch_start)
   chains = isnothing(prepare_with) ? prepare() : prepare_with(prepare)

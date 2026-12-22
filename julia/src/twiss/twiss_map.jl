@@ -281,7 +281,7 @@ function _twiss_map_fcn(col, twi)
     return (j, twi, cache, vas_tps) -> _chrom_derivative(cfcn, order, j, twi, cache, vas_tps)
   end
   Symbol(replace(col, r"^d|_[1-9]$|\[.*" => "")) in _TWISS_SUMMARY || Symbol(col) in _TWISS_SUMMARY ?
-    error(lazy"`$col` is not a column but from a summary value: read it from the result, e.g. tw.q1[J1=1]") :
+    error(lazy"`$col` is not a column but from a summary value: read it from the result, `tw.$col`") :
     error(lazy"Unrecognized input col: $col")
 end
 

@@ -413,7 +413,7 @@ Open items:
   (`degree0` = 0 in `AmplitudeDependentValue`, 1 otherwise): measured on a coasting and a 6D ring
   (11 terms, 14 settings), the rule accepts only exact values and rejects every wrong one; with
   the orbital rule `getterm(qspin, delta=1, J1=1)` at order 3 was rejected (nonlinear-twiss
-  notebook). Damping has no amplitude terms (no nonlinear normal form with damping).
+  notebook). With damping there are amplitude terms since 0.10.
   `TwissExpr` takes the same order (`_leaf_order`; tested, one order lower fails 2 checks).
   Terms (maintainer, Nov 2026): indexing an amplitude-dependent value gives a derivative,
   `q1[delta=2]` = ∂²q1/∂δ² (the coefficient times the factorials; first-order terms are
@@ -425,8 +425,7 @@ Open items:
   `minimize` expression into its real and imaginary parts automatically (smooth residuals; `abs`
   has a kink at 0) — measure against `abs` on a sextupole match first. The table column type
   is `TwissColumn` (was `TwissColumnVector`; `TwissExpr`'s internal one is `_TwissExprColumn`),
-  and the tracking types are `TrackResult`, `TrackConfig`, `TrackColumn` (Nov 2026). `Experimental` (`one-torus.jl`, `coord == 0`
-  with `ais`) uses `tw.table.a[1]`, which does not exist (`tw.df`). `max_one_torus(…;
+  and the tracking types are `TrackResult`, `TrackConfig`, `TrackColumn` (Nov 2026). `max_one_torus(…;
   verbose=false)` still prints every turn.
 - Precompile workload and MatrixKick's two paths (Nov 30 2026): an upright quadrupole (also
   Kn1 < 0) compiles the plane-by-plane kernel (`ks1 = nothing`), a skew or tilted one the coupled
