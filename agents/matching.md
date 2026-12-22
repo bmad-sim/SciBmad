@@ -209,7 +209,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   those of `deriv` (their own orders); one Descriptor for all `twiss` calls with **all six
   variables at order v+n** (v: the largest order a quantity needs, `_col_order`/`_leaf_order`; n:
   the total order in the knobs), which uses the single-tracking path of `twiss`; set `GTPSA.desc_current`, set each knob
-  to value + parameter, one `twiss(...; at, cols, GTPSA_descriptor)` per `TwissExpr`, then in
+  to value + parameter, one `twiss(...; at, cols, tpsa)` per `TwissExpr`, then in
   `finally` set the numbers back (with the Descriptor still current), `scalarize!` the elements
   touched and restore `desc_current`. Each leaf is reduced to a Taylor series in the knobs alone
   (`_to_p`: the part without phase space dependence, in a parameter-only Descriptor), and the
@@ -266,7 +266,8 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   260.9 ms, with the tunes 262.4 ms.
 - Open lines are checked with numbers first (`_check_open_line`: the initial orbit and the
   transfer matrix by differences, 13 particles): with wild knob values the tracked map overflows
-  and GTPSA ends the process in the normal form (`invsqrt(NaN)`), which a solver step can cause
+  and the normal form fails (`invsqrt(NaN)`; an error since GTPSA 2, before it ended the process),
+  which a solver step can cause
   (seen with BatchSolve's Levenberg-Marquardt on the four-quadrupole line of the docs). Periodic
   lattices throw before that (closed orbit, unstable one-turn map).
 - BatchSolve's `levenberg_marquardt!(val!, val_and_jac!, y, jac, x)` runs a `MatchProblem` as it
@@ -474,14 +475,14 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   hold the value, else into a promoted copy. `_evaluate` replaces each vector with varied entries
   by a copy holding the Taylor series and puts the original object back afterwards (writing
   numbers back into the Taylor-series vector would leave the `DefExpr`s returning Taylor series,
-  and the next plain tracking aborts in GTPSA). Bitwise equal to separate scalar variables
+  and the next plain tracking is an error in GTPSA). Bitwise equal to separate scalar variables
   (values, Jacobian, `match!`).
 - Function knobs (`Knob(get, set)`) may set element parameters the engine does not know about:
   after evaluating with one, every element of the evaluated beamlines is `scalarize!`d (ESR:
   1.8 ms). Before (Nov 2026), the elements kept Taylor-series parameters and the next plain
-  `twiss` aborted Julia ("descriptors differ").
+  `twiss` failed ("descriptors differ").
 - `MatchResult` display: the REPL (`text/plain` with `:limit`) fits each table into the terminal
   height; `print` (two-argument `show`) shows every row (was 30 rows always).
   Test "Knobs on vectors, function knobs, display of many knobs" (negative controls: without
   putting the vector back 2 fail and 3 error, without the copy 1 fails, without the element
-  reset Julia aborts).
+  reset the next `twiss` fails).

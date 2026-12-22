@@ -61,7 +61,7 @@ tw = sb.twiss(ring, spin=True)
 tw.q1, tw.q2, tw.qspin
 ```
 
-   The spin tune is the fractional part of $G\gamma = 51.82$ (with the sign convention of SciBmad,
+   The spin tune is $G\gamma = 51.82$ up to a whole number (it is given between $-1/2$ and $1/2$,
    $-0.18$). The resonance is at
 
 ```{code-cell} julia
