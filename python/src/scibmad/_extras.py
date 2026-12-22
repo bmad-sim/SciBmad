@@ -166,39 +166,40 @@ class elements:
 
 
 class _WithValues:
-    __slots__ = ("_ctx", "_values", "_n")
+    __slots__ = ("_obj", "_values", "_token")
 
-    def __init__(self, ctx, values):
-        self._ctx = ctx
+    def __init__(self, obj, values):
+        self._obj = obj
         self._values = values
-        self._n = None
 
     def __enter__(self):
-        c = to_julia(self._ctx)
-        self._n = int(_core.G.nsaved(c))
-        _jcall(_core.G.getname(_core.jl.Base, _core.jl.Symbol("push!")), c,
-               **_core._kwargs_to_julia(self._values))
-        return self._ctx
+        p = _jcall(_core.G.privatevalues, to_julia(self._obj), **_core._kwargs_to_julia(self._values))
+        self._token = _core._PRIVATE.set(p)
+        return self._obj
 
     def __exit__(self, *exc):
-        _jcall(_core.G.popto, to_julia(self._ctx), self._n)
+        _core._PRIVATE.reset(self._token)
         return False
 
 
 def withvalues(*args, **values):
-    """Temporary values of context variables, as Julia's ``withvalues(f, c; kwargs...)``::
+    """Values of the variables of a context, or of the properties of an element, a controller, a
+    beamline, ..., for a block of code, as Julia's ``withvalues``::
 
         with scibmad.withvalues(ctx, vrf=2e6):
             ...  # ctx.vrf is 2e6 here
         # and its old value again here (also if the block raised an exception)
 
+    The values are private: only the block sees them, not other threads. This holds for everything
+    that is set in the block (``qf.Kn1 = 0.4``): it is gone after it, except in objects that were made in it.
+
     ``withvalues(f, ctx, **values)`` calls ``f()`` with the values set and returns its result.
     """
     _core._init()
     if len(args) == 2 and callable(args[0]):
-        f, ctx = args
-        jf = _core.G.getname(_core.jl.SciBmad, _core.jl.Symbol("withvalues"))
-        return wrap(_jcall(jf, to_julia(f), to_julia(ctx), **_core._kwargs_to_julia(values)))
+        f, obj = args
+        with _WithValues(obj, values):
+            return f()
     if len(args) != 1:
         raise TypeError("withvalues(ctx, **values) or withvalues(f, ctx, **values)")
     return _WithValues(args[0], values)

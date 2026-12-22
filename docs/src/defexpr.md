@@ -174,8 +174,9 @@ sb.pop_(sb.DEFAULT_CONTEXT)
 print("After pop_   :", cav.voltage)
 ```
 
-Alternatively, `withvalues` does the same around a block of code{pytext}` (a with-block)`, and
-restores the values even if the code throws an error:
+Alternatively, `withvalues` sets the values only for a block of code{pytext}` (a with-block)`. They are
+private: nothing else sees them, and whatever the block sets is gone after it, also if the code throws
+an error. It works with elements too ({jl}`withvalues(qf => (; Kn1=0.4)) do ... end`{py}`with sb.withvalues(qf, Kn1=0.4):`):
 
 ```{code-cell} julia
 withvalues(DEFAULT_CONTEXT; vrf=2.0e6) do

@@ -1,8 +1,8 @@
 # Julia side of the Python interface. It is included into a module of its own (`PySciBmad`) in
 # Main when Python starts Julia. It knows nothing about SciBmad's API beyond the few functions
-# whose Python form must differ from the Julia one (`Context` stacks for `withvalues`, `DefExpr`
-# tracing): everything else is reached generically by name, so that new functionality of the
-# Julia packages is available in Python without changes here.
+# whose Python form must differ from the Julia one (`withvalues`, `DefExpr` tracing): everything
+# else is reached generically by name, so that new functionality of the Julia packages is
+# available in Python without changes here.
 module PySciBmad
 
 using PythonCall
@@ -266,14 +266,15 @@ end
 # ---------------------------------------------------------------------------------------------
 # The few functions whose Python form differs
 
-# Context stacks for the Python `with withvalues(ctx, ...)` block, as Beamlines' `withvalues`
-# restores them (also what the block pushed and did not pop)
-nsaved(c) = length(getfield(c, :saved))
-function popto(c, n::Integer)
-  while length(getfield(c, :saved)) > n
-    pop!(c)
-  end
-  return nothing
+# The Python `with withvalues(obj, ...)` block: the private values of Beamlines' `withvalues`, and
+# a call with them, for each one in the block. (A call from a Python function that Julia called in
+# the block has the values of that place, e.g. those that `optimize!` tries)
+const _private = SciBmad.Beamlines._private
+privatevalues(obj; values...) = SciBmad.withvalues(_private, obj => NamedTuple(values))
+function within(p, f, args...; kwargs...)
+  q = _private()
+  !isnothing(q) && SciBmad._is_within(q, p) && return f(args...; kwargs...)
+  return SciBmad.Beamlines._with_private(() -> f(args...; kwargs...), p)
 end
 
 # Deferred expressions traced from Python functions: the function is called once with a
