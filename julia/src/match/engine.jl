@@ -11,7 +11,8 @@
 # together or in chunks, in threads if there are several (_split_leaves, _chunks). Each call has its own TPSA
 # (_layout). twiss finds the closed orbit as a function of the knobs in small TPSAs first (_twiss_fixed).
 # The lattice holds numbers, except while the elements are prepared for a tracking (_prepare_with), one
-# tracking at a time.
+# tracking at a time. (The sources that share a TPSA, see below, and those with lengths that depend on knobs,
+# are computed with the knobs set in the lattice, first and alone.)
 #
 # If a TwissExpr starts from the map of another one or from given parameters (a_initial, initial), all
 # share one TPSA: for a quantity that needs phase space order v and derivatives of total order n in
@@ -190,7 +191,7 @@ _copy_knobs(k::_Knobs, delta) =
 
 # Held while the knobs are Taylor series in the lattice, and while Descriptors are made: a new one becomes the
 # current one of GTPSA, with which numbers set next to a knob are converted. (One for all evaluations, as
-# the current Descriptor is one for all threads)
+# the current Descriptor is one for all threads. Several at once need different lattices)
 const _KNOBS_LOCK = ReentrantLock()
 
 # The knobs index of all, those of one chunk
@@ -507,13 +508,15 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
                                 for (k, v) in getfield(tw, :kwargs))
   orders = isnothing(D) ? reduce((a, b) -> max.(a, b), _leaf_orders.(leaves)) : nothing
   full = false
+  no_energy() = bl.p_over_q_ref isa TI.AbstractTPS &&
+    error("Derivatives in the reference energy are not computed: a knob cannot change it")
   if isnothing(knobs)
+    no_energy()
     kw = keywords()
   else
     # What depends on the knobs besides the elements' strengths
     kw, full = _with_knobs(knobs, _linear_tpsa(knobs)) do
-      bl.p_over_q_ref isa TI.AbstractTPS &&
-        error("Derivatives of a periodic twiss in the reference energy are not computed: a knob cannot change it")
+      no_energy()
       keywords(), eltype(_line_steps(bl)[1]) <: TI.AbstractTPS
     end
     for (k, v) in kw

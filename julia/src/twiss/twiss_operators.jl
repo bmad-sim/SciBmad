@@ -639,8 +639,9 @@ function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
 
   o = twi.a0[j].v[k]
   if k == 5 && iscoasting(twi) && TI.is_tps(twi.phi3_or_slip[j]) isa TI.IsTPS
-    # (as a function of δ and the parameters: the canonised a has only the value)
-    o = TI.scalar(o) + _linear_coefficient(twi.phi3_or_slip[j], 0, 5)
+    # (in δ: that of the change of z, the canonised a has another one)
+    dz = _linear_coefficient(twi.phi3_or_slip[j], 0, 5)
+    o = _without_delta(o) + dz - _without_delta(dz)
     cache.tps[sym] = o
     return as_tps ? o : scalar(o)
   end
@@ -861,7 +862,7 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   if iscoasting(twi)
     z0 = _z_orbit(j, twi) # (which phi3 does not have)
     if TI.is_tps(phi3) isa TI.IsTPS
-      return TI.deriv((z0 + phi3) / beta, 6)
+      return _resolved(TI.deriv((z0 + phi3) / beta, 6), true, :slip)
     else # phi3 is the derivative of the change of z
       return phi3 / beta - z0*tilde_m*tilde_m*beta/rel_p^3
     end
@@ -1008,16 +1009,9 @@ function _frame(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
   end
 
   as_tps || return scalar(cache.tps[sym])
-  # (l and m are canonised for all δ from the total order 2, see _col_orders)
-  return axis == 2 || !iscoasting(twi) ? cache.tps[sym] : _cut_unresolved(cache.tps[sym])
-end
-function _cut_unresolved(t)
-  out = zero(t)
-  TI.foreach_term(t) do mono, c
-    d = Int(mono[6])
-    (d == 0 || _has_orders(t, true, 1, d, max(d, 2), view(mono, 7:length(mono)))) && TI.setm!(out, c, mono)
-  end
-  return out
+  # (l and m are canonised for all δ from the total order 2, see _col_orders: not resolved below)
+  return axis == 2 || !iscoasting(twi) || TI.totalord(cache.tps[sym]) > 1 ? cache.tps[sym] :
+         cache.tps[sym]*0 + scalar(cache.tps[sym])
 end
 
 # On the closed orbit (a function of δ and the parameters)

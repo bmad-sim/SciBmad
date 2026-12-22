@@ -66,7 +66,7 @@ an error (`_term_orders`, `_has_orders`).
    second order terms (x·y but not x²), and composing with the first order part of the orbit
    in δ turns them into wrong first order terms (uncoupled lattices were right either way, coupled
    ones with dispersion wrong). With δ as the only parameter (every coasting `twiss` without knobs; 0.10),
-   `_twiss_fixed_point` gives `a0` instead: Newton's method with the linear map and orbits tracked as
+   `_twiss_fixed` gives `a0` instead: Newton's method with the linear map and orbits tracked as
    Taylor series in δ alone (one order per iteration), then one tracking of `a0`. With GTPSA
    parameters it is refined max(1, ⌈log2(to − v + 1)⌉) times (`to` the total order, v that of the
    variables). `chrom=n` (old meaning) equals `order=n` to 1e-13 (n = 2, 3; coupled, with

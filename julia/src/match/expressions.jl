@@ -260,7 +260,7 @@ function Base.getproperty(tw::TwissExpr, key::Symbol)
     return _TwissLeaf(tw, "q" * m.captures[1], 0, 0, (n, 0, 0, 0))
   end
   col = String(key)
-  _col_order(col) # errors for an unknown column
+  _check_col(col)
   return _TwissExprColumn(tw, col)
 end
 
@@ -365,10 +365,11 @@ function _col_orders(col)
   error(lazy"A lazy twiss has no quantity `$col`. See the `twiss` docstring for the columns.")
 end
 
-# The total order a column needs, of the columns that expressions support
-function _col_order(col)
+# An error for a column that expressions do not have
+function _check_col(col)
   col in _MATRIX_COLS && error(lazy"Matrix column `$col` is not supported in expressions yet")
-  return last(_col_orders(col))
+  _col_orders(col)
+  return
 end
 
 # The truncation orders (v, d, s) of a quantity (see _col_orders), and whether it is a term with δ
@@ -387,17 +388,7 @@ function _col_delta(col)
   return startswith(col, "d") && !startswith(col, "dampdec")
 end
 
-_source_order(tw::TwissExpr, leaves) = maximum(_leaf_order, leaves)
-function _leaf_order(l::_TwissLeaf)
-  if l.index == 0
-    # (the degree of the map terms that give the term, as in _adv_get: the spin tune comes from the
-    # constant part of the spin map, one order less than the orbital tunes)
-    delta, J1, J2, J3 = l.mono
-    return l.mono == (0, 0, 0, 0) ? 1 :
-           max(1, last(_term_orders(_summary_quantity(l), delta, J1 + J2 + J3)))
-  end
-  return _col_order(l.col)
-end
+_source_order(tw::TwissExpr, leaves) = maximum(l -> last(_leaf_orders(l)), leaves)
 
 # Term selection of a summary value, as getterm
 function Base.getindex(l::_TwissLeaf; delta::Integer=0, J1::Integer=0, J2::Integer=0,
@@ -442,7 +433,7 @@ function Base.getindex(c::_TwissExprColumn, args...; delta::Integer=0, J1::Integ
   isempty(args) && error("Index the column with a location, e.g. [qd], [5] or [end]")
   locs, one = _column_locations(getfield(c.tw, :bl), _part(c), args...)
   col = _term_col(c.col, delta, J1, J2, J3)
-  _col_order(col) # (errors for an unknown one)
+  _check_col(col)
   leaves = LatticeExpr[_TwissLeaf(c.tw, col, l[1], l[2], (0, 0, 0, 0)) for l in locs]
   return one ? only(leaves) : ExprVector(leaves)
 end

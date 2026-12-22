@@ -371,8 +371,10 @@ the longitudinal motion:
 
 - `slip`, the change of the arrival time per unit δ. `slip[J1=1]` is its dependence on the
   amplitude of mode 1.
-- `zadv`, the change of z from the start of the table, averaged over the phases of the
-  oscillations. A particle that oscillates arrives at another time than one on the closed orbit.
+- `zadv`, the change of z from the start of the table. A particle that oscillates arrives at another
+  time than one on the closed orbit. Over the whole beamline, `zadv[J1=1]` gives the average of this
+  change over the phases of the oscillations; at a location within, a periodic part of z is left out,
+  as for the phase advances.
 
 The change of z with the amplitude and the change of the phase advance with δ are the same quantity,
 up to the units of 2π of the phase advance:

@@ -96,6 +96,10 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   if !as_taylor_series
     return TI.getm(tps, mono)
   else
+    n = nn - 6
+    if any(k -> TI.isvalidm(tps, [i == k for i in 1:nn]) && !_has_orders(tps, a.coast, orders..., [i == k - 6 for i in 1:n]), 7:nn)
+      error(lazy"The dependence of the term (delta=$delta, J1=$J1, J2=$J2, J3=$J3) on the parameters is not resolved by the truncation")
+    end
     # cycle
     out = zero(tps)
     ords = similar(mono)

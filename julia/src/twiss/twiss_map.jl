@@ -93,7 +93,6 @@ for i in 1:6, k in 1:6
   _TWISS_FCN_MAP["m$i$k"] = @eval $g
 end
 
-const _INVERTED_TWISS_FCN_MAP = Dict(value => key for (key, value) in _TWISS_FCN_MAP)
 
 const _TWISS_COLUNIT_MAP = Dict{String,String}(
   "index"  => ""      ,
@@ -184,15 +183,14 @@ end
 
 @inline function _chrom_derivative(cfcn, order, j, twi, cache, ::Val{as_tps}) where {as_tps}
   x = cfcn(j, twi, cache, Val{true}()) # as_tps=true !!!!!
+  TI.is_tps(x) isa TI.IsTPS || error("This quantity has no derivative in δ here")
   
   if as_tps
-    TI.is_tps(x) isa TI.IsTPS || error("This quantity has no derivative in δ here")
     for _ in 1:order
       x = TI.deriv(x, 6)            
     end
     return x
   else
-    TI.is_tps(x) isa TI.IsTPS || error("This quantity has no derivative in δ here")
     mono = zeros(UInt8, 6)
     mono[end] = order
     return factorial(order)*TI.getm(x, mono)

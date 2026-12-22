@@ -375,8 +375,9 @@ function twiss(
     spinregex = r"^(?:d?(?:[lnm]0?[xyz]|phispin)(?:_[1-9])?|phispin\[.*|as)$"
     if !any(x->occursin(spinregex, x), cols)
       # Then add default cols:
-      default_cols = [something(default_cols, String[]); "n0x"; "n0y"; "n0z"; "dnx"; "dny"; "dnz"]
-      cols = [cols; default_cols[end-5:end]]
+      spin_cols = ["n0x", "n0y", "n0z", "dnx", "dny", "dnz"]
+      default_cols = [something(default_cols, String[]); spin_cols]
+      cols = [cols; spin_cols]
     end
   end
 
@@ -491,6 +492,9 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   beta_gamma_ref = Vector{Float64}(undef, length(s)) # Store the reference energy at each step
   t_ref = Vector{eltype(s)}(undef, length(s)) # Store the reference time at each step (type of the lengths, e.g. TPS for parametric lengths)
 
+  # z of a coasting beam at the start: given, with its dependence on the parameters
+  z_start = !coast ? nothing : isnothing(a_initial) ? v0_and_coast[1][5] : _without_delta(a_initial.v[5])
+
   # The maps are tracked with track, which saves them at the rows (the steps step_save) with the
   # reference there. If the GTPSA truncation order is uniform, the identity is tracked once: the
   # maps from the start to the rows, the last one the one-turn map, give a and its value at every
@@ -572,8 +576,6 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
         a = a0 ∘ b
       end
     end
-    # z at the start is that of the orbit given there (the maps have its change in a turn)
-    coast && TI.seti!(a.v[5], v0_and_coast[1][5], 0)
     a_initial, r_and_tunes = a, (r, tunes)
   end
 
@@ -625,6 +627,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       _twiss_push_a(maps, a_right, canonise, phase, damp, coast, turns, orbit_only, transfer,
                     no_summary)
   end
+  coast && !orbit_only && _set_z!(fac, a0s, phi3_or_slip, z_start)
   _twiss_reference!(beta_gamma_ref, t_ref, tr,
                     tr === tr_steps ? step_save .+ 1 : axes(tr.data.v, 3))
 
@@ -646,6 +649,28 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                Dict{Tuple{Int,Int},Int}(l => r for (r, l) in enumerate(rows)),
                orbit_only ? Dict{String,Vector{AmplitudeDependentValue}}() :
                _twiss_advances(twi, cache, include_start, include_end))
+end
+
+# The terms of t in the parameters alone, without δ (and its value)
+function _without_delta(t)
+  out = zero(t)
+  TI.foreach_term((mono, c) -> all(==(0), view(mono, 1:6)) && TI.setm!(out, c, mono), t)
+  return out
+end
+
+# z of the orbit of a coasting beam at every row, as a function of the parameters: z_start and its change. (Nothing
+# depends on z: normal and factorise leave a at the start, and so at every row, with any constant in z)
+function _set_z!(fac, a0s, phi3_or_slip, z_start)
+  z = [_without_delta(a0.v[5]) for a0 in a0s]
+  is_series = TI.is_tps(phi3_or_slip[1]) isa TI.IsTPS # (else a number: the derivative in δ)
+  for j in eachindex(z)
+    dz = z_start + (is_series ? _without_delta(phi3_or_slip[j]) + (scalar(z[j]) - scalar(z[1])) : z[j] - z[1])
+    for t in (a0s[j].v[5], fac[j].a.v[5])
+      t0 = t - _without_delta(t) + dz # (a0 and a may share their series)
+      TI.copy_tps!(t, t0)
+    end
+  end
+  return
 end
 
 # The advances at the rows of the table as functions of δ and of the amplitudes (see Twiss)
@@ -900,7 +925,7 @@ function _initial_v0(initial, delta0)
   names = initial isa AbstractDict ? Symbol.(keys(initial)) : propertynames(initial)
   for k in names # (other columns of a table row are ignored, e.g. name and phi1; typos are not)
     k in _INITIAL_KEYS || haskey(_TWISS_FCN_MAP, String(k)) ||
-      (try _col_order(String(k)); true catch; false end) || # (e.g. dbeta1, dx_2, h3000)
+      (try _check_col(String(k)); true catch; false end) || # (e.g. dbeta1, dx_2, h3000)
       error(lazy"`initial` has no parameter `$k`")
   end
   for k in (:beta1, :beta2)
@@ -1165,7 +1190,7 @@ function _a_r_tunes(m::DAMap, n0=nothing)
     return a, r, SA[Q_x, Q_y, Q_s]
   else
     Q_spin = -atan(real(r.q.q2), real(r.q.q0))/pi # not two pi bc quaternion
-    Q_spin -= floor(TI.scalar(Q_spin)) # (from 0 to 1, as phispin: no jump at 1/2)
+    Q_spin = _mod1(Q_spin) # (from 0 to 1, as phispin: no jump at 1/2)
     return a, r, SA[Q_x, Q_y, Q_s, Q_spin]
   end
 end
@@ -1213,7 +1238,7 @@ function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phisp
   end
   if !isnothing(phispin) # (the spin may turn by more than half a turn between rows: modulo 1)
     nu = only(spin_phase)
-    phispin[j] = j != 1 ? _resolved(nu - floor(TI.scalar(nu)), coast, :spin) : zero(nu)
+    phispin[j] = j != 1 ? _resolved(_mod1(nu), coast, :spin) : zero(nu)
   end
   if damping
     damp1[j] = j != 1 ? copy(damp[1]) : zero(damp[1])
@@ -1228,6 +1253,8 @@ end
 # one order more in δ there (dφ/dδ of the phases φ); it is taken from the phases: the map is
 # symplectic, so that they and the change of z are derivatives of one function of J and δ,
 # ∂Δz/∂Jₖ = 2π ∂φₖ/∂δ. (In the variables of the phases, J₁ = z₁z₂ and J₂ = z₃z₄.)
+# (1.0 for a tiny negative number is 0)
+_mod1(t) = (r = t - floor(TI.scalar(t)); TI.scalar(r) < 1 ? r : r - 1)
 _z_advance(phi1, phi2, z, coast) = z # (order 1: numbers)
 function _z_advance(phi1::T, phi2::T, z::T, coast) where {T<:TI.AbstractTPS}
   out = zero(z)

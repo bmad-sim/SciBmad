@@ -1701,9 +1701,9 @@ using Test
       # TwissExpr takes the order a term needs, for the spin tune one less than for the tunes
     tes = lz_twiss(fodo; spin=true)
     t6s = twiss(fodo; tpsa=Descriptor(6, 6), at=[], spin=true)
-    @test SciBmad._leaf_order(tes.qspin[delta=1, J1=1]) == 3 &&
-          SciBmad._leaf_order(tes.q1[delta=1, J1=1]) == 4 &&
-          SciBmad._leaf_order(tes.qspin[delta=1]) == 1
+    @test last(SciBmad._leaf_orders(tes.qspin[delta=1, J1=1])) == 3 &&
+          last(SciBmad._leaf_orders(tes.q1[delta=1, J1=1])) == 4 &&
+          last(SciBmad._leaf_orders(tes.qspin[delta=1])) == 1
     @test value([tes.qspin[delta=1], tes.qspin[delta=2], tes.qspin[J1=1],
                  tes.qspin[delta=1, J1=1]]) ≈
           [t6s.qspin[delta=1], t6s.qspin[delta=2], t6s.qspin[J1=1],
@@ -1833,6 +1833,8 @@ using Test
       @test tune(t) ≈ mod(ag, 1) atol=1e-3
       @test t.phispin[end] ≈ tune(t) atol=1e-12
     end
+      # (0, not 1, for a tiny negative number)
+    @test SciBmad._mod1(-1e-18) == 0 && SciBmad._mod1(-0.25) == 0.75 && SciBmad._mod1(3.0) == 0
       # Without a spin rotation on the closed orbit every axis is an n0: up
     bend(sgn) = SBend(L=1.0, angle=sgn*0.05)
     quads = [Quadrupole(Kn1=0.36, L=0.5), Drift(L=1.6), Quadrupole(Kn1=-0.36, L=0.5), Drift(L=1.6)]
@@ -1881,6 +1883,18 @@ using Test
     t4 = twiss(bl; kw..., tpsa=Descriptor(6, 4), cols=["d$c$e" for c in cols for e in ("", "_2")]).df
     for c in names(t4)
       startswith(c, "d") && @test twiss(bl; kw..., cols=[c]).df[!, c] ≈ t4[!, c] rtol=1e-9 atol=1e-11
+    end
+      # (the products of δ and a parameter, where the TPSA has just these)
+    t = lz_twiss(bl; rf_on=false, spin=true)
+    k0 = bl.line[1].Kn1
+    for D in (Descriptor(6, 2; np=1, to=2, no=ones(Int, 7)), Descriptor(5, 1; np=2, po=2, ko=2, to=2)),
+        c in ("lx", "mz", "l0x", "l0z", "m0z")
+      GTPSA.desc_current = D
+      bl.line[1].Kn1 = k0 + SciBmad.TI.mono(D, 7)
+      x = twiss(bl; kw..., tpsa=D, cols=[c]).df[!, c]
+      scalarize!(bl)
+      J = value_and_jacobian([getproperty(t, Symbol("d", c))[i] for i in (1, 4, 7)], [@knob(bl.line[1].Kn1)])[2]
+      @test [t[[0, 0, 0, 0, 0, 1, 1]] for t in x] ≈ J[:, 1] rtol=1e-9
     end
       # (as Taylor series: without the terms in δ that the orders do not give)
     for c in ("lz", "l0x", "phispin"), chrom in (0, 1)
@@ -1995,6 +2009,19 @@ using Test
     v, J = value_and_jacobian([lz_twiss(bl; rf_on=false).dx[6]], [@knob(ele.Kn1)])
     @test dx(Descriptor(5, 1; np=2, po=2, ko=2, to=2))[[0, 0, 0, 0, 0, 0, 1]] ≈ J[1] rtol=1e-8
     @test_throws ErrorException dx(Descriptor(5, 1; np=2, to=2))
+      # (and of the chromaticity: x*δ*k; that of the tune is there)
+    function dq(D, delta=0)
+      GTPSA.desc_current = D
+      ele.Kn1 = k0 + SciBmad.TI.mono(D, 7)
+      q1 = twiss(bl; rf_on=false, tpsa=D, at=[]).q1
+      scalarize!(bl)
+      return q1[delta=delta, as_taylor_series=true]
+    end
+    v, J = value_and_jacobian([lz_twiss(bl; rf_on=false).q1, lz_twiss(bl; rf_on=false).dq1], [@knob(ele.Kn1)])
+    D2, D3 = Descriptor(6, 2; np=1, to=2, no=ones(Int, 7)), Descriptor(6, 3; np=1, to=3, no=ones(Int, 7))
+    @test dq(D2)[[0, 0, 0, 0, 0, 0, 1]] ≈ J[1] rtol=1e-9
+    @test dq(D3, 1)[[0, 0, 0, 0, 0, 0, 1]] ≈ J[2] rtol=1e-9
+    @test_throws "parameters" dq(D2, 1)
       # (the default columns are those it has)
     D1, D2 = Descriptor(5, 1; np=2, to=2), Descriptor(5, 1; np=2, po=2, ko=2, to=2)
     @test !hasproperty(twiss(bl; rf_on=false, tpsa=D1).df, :dx) && hasproperty(twiss(bl; rf_on=false, tpsa=D2).df, :dx)
@@ -2233,6 +2260,22 @@ using Test
     ks = [@knob(bl.line[1].Kn1), @knob(bl.line[2].Kn2), @knob(bl.line[10].Kn0L)]
     @test check([t.z[1], t.z[4], t.z[11]], ks)
     @test check([t.z[4], t.dbeta1[4]], ks)
+    x0 = twiss(bl; rf_on=false, cols=["x", "px", "y", "py"], at=[1]).df
+    zt = track(bl; v0=[x0.x[1] x0.px[1] x0.y[1] x0.py[1] 0.013 0.0], rf_on=false, at=:).data.v[1, 5, :, end]
+    for kw in ((;), (; order=2), (; chrom=1), (; tpsa=Descriptor(6, 1; np=2, to=1)), (; tpsa=Descriptor(6, 2; np=2, to=2)),
+               (; tpsa=Descriptor(5, 1; np=2, po=2, ko=2, to=2)))
+      tz = twiss(bl; rf_on=false, v0=[0.0 0 0 0 0.013 0], cols=["z", "beta1"], kw...)
+      @test scalar.(tz.df.z) ≈ zt rtol=1e-12
+    end
+      # (of an open line: also with those of z at its start)
+    open_line = mk(line())
+    c = Context(beta1=5.0, beta2=4.0, z=0.02, x=1e-3)
+    t = lz_twiss(open_line; rf_on=false, initial=c)
+    @test check([t.z[1], t.z[4], t.z[11]], [Knob(c, :z), Knob(c, :x)])
+    t = lz_twiss(open_line; rf_on=false, a_initial=lz_twiss(bl; rf_on=false).a[end])
+    @test check([t.z[1], t.z[4], t.z[11]], [ks; @knob(open_line.line[1].Kn1)])
+    @test_throws "reference energy" value_and_jacobian([lz_twiss(open_line; rf_on=false, initial=c).beta1[4]],
+                                                       [@knob(open_line.E_ref)])
 
       # An error in one thread (a ring that is not stable): the others stop, and none of them sets the knobs
       # after they were set back
