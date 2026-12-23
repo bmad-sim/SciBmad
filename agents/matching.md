@@ -224,6 +224,10 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     with δ a parameter (`Descriptor(5, …)`: δ·k needs `ko` = d+1, which with several knobs would keep all
     products of knobs), whichever `_pass_time` estimates faster (from the number of products of
     coefficients). High orders in δ: one by one; h terms: together. Several threads: chunks too.
+    Both are still needed next to `_twiss_variation` (measured Dec 23 2026, ESR): without the layout with one knob per
+    tracking a single knob with derivatives in δ is 7-22% slower, and many knobs where `_twiss_variation` is not possible
+    (`in_body_coordinates`) 50 s instead of 31 s; without the splitting, driving terms of order 4 together with ∂³β/∂δ³ take 1.3
+    (2 knobs) to 1.75 times (10 knobs) as long. For low orders neither matters.
   - `_TwissTask`: `twiss` with `_knobs` does all that reads the lattice as numbers and returns the
     rest as a task. `_twiss_fixed` finds the fixed point as a function of δ and the knobs (linear maps, then
     Taylor series in the parameters alone), and the table comes from one tracking around it.

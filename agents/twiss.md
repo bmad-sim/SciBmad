@@ -51,7 +51,12 @@ an error (`_term_orders`, `_has_orders`).
    **One way to the maps at the rows** (`_twiss_core`, Dec 2026): the translation `a0` to the orbit is tracked, `a` at a
    row is the map to it composed with inv(`a0`) ∘ `a`. Only where `a0` comes from differs: `a_initial` (an open line; until
    then `a` itself was tracked), `_twiss_a0` (`_twiss_fixed`), `_twiss_refined_a0` (a TPSA of the user), or none (uniform orders:
-   the identity). Open lines agree with tracking `a` to 1e-13 of each column.
+   the identity). Open lines agree with tracking `a` to 1e-13 of each column. Tables with few rows cost the same, full default
+   tables of the ESR about 10% more (a composition per row: 99 -> 108 ms).
+   **Timings of `twiss` and OpenBLAS:** `inv` of a small matrix (LinearAlgebra, in the inverse of a map in NonlinearNormalForm) wakes
+   the threads of OpenBLAS, which then wait actively: a periodic table of the ESR takes 2.2e9 cycles instead of 0.47e9 with
+   `OPENBLAS_NUM_THREADS=1`, and 4-10% more time. Compare versions with that variable set, by instructions and cycles
+   (`/usr/bin/time -l` on macOS, two numbers of calls); not fixed (Dec 2026).
    **Variables below the maximum order** (`chrom` of at least 1, or a Descriptor with GTPSA
    parameters and the variables at order 1): the one-turn map around the closed orbit then lacks
    the terms (x², ...) that the dependence of the fixed point on δ or on a parameter turns into
