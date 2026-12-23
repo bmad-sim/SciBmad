@@ -252,7 +252,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     `_map_threads` then computes everything in the thread of the caller (else a segmentation fault).
   - A function knob or a Controller can set parameters to other values than they have: `_evaluate` sets them first
     (private), else the trackings with and without the knobs are of different lattices.
-  - The current Descriptor is that of `GTPSA.with_descriptor` in `_with_knobs` and `_twiss_track` (a transport map
+  - The current Descriptor is that of `GTPSA.withdesc` in `_with_knobs` and `_twiss_track` (a transport map
     can convert numbers). `_map_threads` waits for all tasks before an error goes on, and `cancel` stops the others.
   - `_check_controller`: a `Controller` whose functions use the present value of what they set (`ele.Kn1 + d`) is an
     error as a knob: the lattice depends on how often it was set, so that the evaluation was at another point.

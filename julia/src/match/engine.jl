@@ -387,7 +387,7 @@ function _with_knobs(f, k::_Knobs, tpsa, offset=6, index=eachindex(k.knobs))
     end
     f()
   end
-  return GTPSA.with_descriptor(() -> _set_back(run, k.shared), tpsa)
+  return GTPSA.withdesc(() -> _set_back(run, k.shared), tpsa)
 end
 # For _twiss_track: the tracking with these knobs set. (All of it, not only the preparation of the elements: a
 # transport map or a time dependent parameter can read what a knob sets)
@@ -422,7 +422,7 @@ end
 function _check_groups(exprs, knobs)
   ks = filter(k -> !(k.obj isa Context), knobs)
   isempty(ks) && return
-  tpsa = GTPSA.with_descriptor(() -> Descriptor(1, 1))
+  tpsa = GTPSA.withdesc(() -> Descriptor(1, 1))
   set = IdDict{Any,Any}() # group => the Dict of the element
   types = Set{Type}()
   find(k, x) = withvalues() do
@@ -443,7 +443,7 @@ function _check_groups(exprs, knobs)
       end
     end
   end
-  GTPSA.with_descriptor(tpsa) do
+  GTPSA.withdesc(tpsa) do
     _set_back(() -> foreach(k -> find(k, _knob_value(k)), ks), filter(_is_shared, ks))
   end
   isempty(set) && return
@@ -907,7 +907,7 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
     end
   end
   # (with the values of the expressions, which can be those of shared knobs)
-  sources() = GTPSA.with_descriptor() do
+  sources() = GTPSA.withdesc() do
     _check_groups(exprs, isempty(seeds) ? vary : seeds)
     st = _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
     Any[_peval(e, st) for e in exprs]
