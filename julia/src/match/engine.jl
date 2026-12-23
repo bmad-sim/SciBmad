@@ -514,7 +514,6 @@ function _to_p(a::AmplitudeDependentValue, mono4, pzero, index=1:TI.ndiffs(a.tay
 end
 
 # Copy of the Taylor series t in the Descriptor of zer (terms it does not have are dropped)
-_redescribe(t::TI.AbstractTPS, zer) = (out = zero(zer); TI.copy_tps!(out, t); out)
 function _redescribe(m::DAMap, zer)
   _tpsa(first(m.v)) == _tpsa(zer) && return m
   nv = NNF.nvars(m)
@@ -618,7 +617,8 @@ _twiss_time(k::_Knobs, orders, delta, coast) =
 # 50 s for 46230). Good enough to choose, not to predict (within a factor of 1.6)
 function _pass_time((v, d, s), delta, single, chunk, coast)
   # (with synchrotron motion all six are variables of the highest order: closed form)
-  coast || return 0.75 + 0.00106*(1 + 2*chunk)*binomial(12 + max(v, s), 12)
+  time(products) = 0.75 + 0.00106*products
+  coast || return time((1 + 2*chunk)*binomial(12 + max(v, s), 12))
   vo = delta && !single ? max(v, d, s) : v
   to = max(vo, s + 1)
   # (the orders of x, px, y, py, of z, of δ and of a knob)
@@ -631,7 +631,7 @@ function _pass_time((v, d, s), delta, single, chunk, coast)
               if keep(x, z, e, n)]
   m0 = monos(0)
   products(ms, n) = count(((a, b),) -> keep(a[1] .+ b[1], a[2] + b[2], a[3] + b[3], n), Iterators.product(m0, ms))
-  return 0.75 + 0.00106*(products(m0, 0) + 2*chunk*products(monos(1), 1))
+  return time(products(m0, 0) + 2*chunk*products(monos(1), 1))
 end
 
 # The twiss calls for all quantities used of a TwissExpr
@@ -655,7 +655,7 @@ function _run_tasks!(st::_EvalState, sources, pzero)
     fixed(index) = first(tasks).fixed(any(t -> _every_step(t.setup), tasks), order, index)
     k = first(tasks).knobs
     variations = nothing
-    if k.n == 1 && all(t -> !t.setup.in_body_coordinates && !any(ele -> ele.rad_damping, t.setup.bl.line), tasks) &&
+    if k.n == 1 && all(t -> !t.setup.in_body_coordinates, tasks) &&
        sum(t -> _twiss_time(k, t.orders, t.knobs.delta, coast), tasks) <
        sum(t -> last(_chunks(k, t.orders, t.knobs.delta, coast)), tasks)
       # (with one tracking without the knobs)
@@ -663,12 +663,15 @@ function _run_tasks!(st::_EvalState, sources, pzero)
       variations = _map_threads(t -> t.variation(f), cancel, tasks)
     end
     if isnothing(variations) || any(isnothing, variations)
+      @debug "Derivatives in $(length(k.knobs)) knobs: trackings with the knobs"
       f = fixed(eachindex(k.knobs))
-      variations = fill((; fixed=f), length(tasks))
+      jobs = [(t, c, f, nothing) for t in tasks for c in t.knobs.chunks]
+    else
+      @debug "Derivatives in $(length(k.knobs)) knobs: one tracking without them"
+      jobs = [(t, c, v.fixed, v) for (t, v) in zip(tasks, variations) for c in t.knobs.chunks]
     end
-    jobs = [(t, c, v) for (t, v) in zip(tasks, variations) for c in t.knobs.chunks]
-    return _map_threads(cancel, jobs) do (t, c, v)
-      t.core((; t.setup..., v.fixed, knobs=_KnobChunk(t.knobs, c), variation=haskey(v, :F) ? v : nothing))
+    return _map_threads(cancel, jobs) do (t, c, f, variation)
+      t.core((; t.setup..., fixed=f, knobs=_KnobChunk(t.knobs, c), variation))
     end
   end
   cancel = last(first(first(sources))).knobs.cancel

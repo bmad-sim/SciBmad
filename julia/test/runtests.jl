@@ -2808,8 +2808,7 @@ using Test
   end
 
   @testset "Derivatives in knobs from one tracking without them" begin
-      # Against trackings with the knobs (tested above). They are different calculations, equal up to rounding
-      # errors: bitwise equal numbers show that the tracking without knobs was not used
+      # Against trackings with the knobs (tested above), equal up to rounding errors; and whether it was used
     line() = [Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24, n_steps=3), Drift(L=0.3),
               Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02), Sextupole(Kn2=-1.2, L=0.2), SBend(L=1.2, angle=pi/24),
               Drift(L=0.3), Multipole(Kn3L=20.0), Kicker(Kn0L=2e-5, Ks0L=1e-5)]
@@ -2819,9 +2818,11 @@ using Test
         SciBmad._VARIATION[] = Inf
         v, J = value_and_jacobian(e, knobs)
         SciBmad._VARIATION[] = factor
-        w, K = value_and_jacobian(e, knobs)
+        logger = Test.TestLogger(min_level=Base.CoreLogging.Debug)
+        w, K = Base.CoreLogging.with_logger(() -> value_and_jacobian(e, knobs), logger)
+        used = any(l -> contains(string(l.message), "one tracking without them"), logger.logs)
         close = all(i -> maximum(abs, J[i, :] .- K[i, :]) < 1e-9*maximum(abs, J[i, :]) + 1e-13, axes(J, 1))
-        return isapprox(v, w; rtol=1e-12) && close, J != K
+        return isapprox(v, w; rtol=1e-12) && close, used
       finally
         SciBmad._VARIATION[] = 1.0
       end
@@ -2850,9 +2851,13 @@ using Test
     t2 = lz_twiss(bl2; rf_on=false)
     pair = Knob(() -> bl2.line[5].Kn1, v -> (bl2.line[5].Kn1 = v; bl2.line[16].Kn2 = 1.0 + v))
     @test both([t2.dbeta1_2[4], t2.dq1_2], [@knob(qf.Kn1), pair, @knob(bl2.line[2].Kn2)]) == (true, true)
-      # Not possible: a row within an element that a knob changes, and behind a map that is not symplectic (before it
-      # is); and not worth it with a single knob
-    @test both([t.beta1[3, 1], t.dbeta1_3[6]], knobs) == (true, false)
+      # Rows within an element that a knob changes, elements in slices, and maps that are not symplectic
+    @test both([t.beta1[3, 1], t.dbeta1[3, 2], t.x[3, 2], t.dbeta1_3[6]], knobs) == (true, true)
+    sliced = [line(); line()]
+    foreach(i -> sliced[i].n_slices = 2, (3, 4, 13))
+    bls = mk(sliced)
+    ts = lz_twiss(bls; rf_on=false)
+    @test both([ts.beta1[3, 4], ts.dbeta1_3[6], ts.dq1], [@knob(bls.line[3].Kn1), @knob(bls.line[11].Kn1)]) == (true, true)
     l = [line(); line()]
     l[8] = Marker(transport_map=(v, q, p=nothing) -> ((v[1], v[2] - 3*v[1]^2 + v[1]*v[2], v[3], v[4], v[5], v[6]), q))
     l[10] = Drift(L=0.1)
@@ -2860,7 +2865,7 @@ using Test
     bl3 = mk(l)
     t3 = lz_twiss(bl3; rf_on=false)
     k3 = [@knob(bl3.line[i].Kn1) for i in (1, 5, 11)]
-    @test both([t3.dq1_2, t3.dbeta1_3[14]], k3) == (true, false)
+    @test both([t3.dq1_2, t3.dbeta1_3[14]], k3) == (true, true)
     @test both([t3.dq1_2, t3.dbeta1_3[14]], [k3[1:2]; @knob(bl3.line[2].Kn2)]) == (true, true)
       # (also if it is only slightly so, at a higher order in x only, on some of the way)
     push_v(f) = Marker(transport_map=(v, q, p=nothing) -> (f(v), q))
@@ -2871,7 +2876,7 @@ using Test
       l[14] = isnothing(second) ? Drift(L=0.3) : push_v(second)
       t4 = lz_twiss(mk(deepcopy_no_beamline.(l)); rf_on=false, damping=false)
       k4 = [@knob(getfield(t4, :bl).line[i].Kn1) for i in (1, 5, 11, 15)]
-      @test both([t4.dq1_2, t4.dq1_3, t4.dbeta1_3[14]], k4) == (true, false)
+      @test both([t4.dq1_2, t4.dq1_3, t4.dbeta1_3[14]], k4) == (true, true)
     end
       # A function knob that replaces the context, and knobs that set the same parameter
     c = Context(k=0.36, k2=1.2)
@@ -2883,7 +2888,9 @@ using Test
     @test first(both([t5.dq1_2, t5.dbeta1_3[14]], [new_context, @knob(bl5.line[2].Kn2), @knob(bl5.line[15].Kn1)]))
     twice = Knob(() -> bl.line[1].Kn1, v -> (bl.line[1].Kn1 = v))
     @test_throws "same parameter" value_and_jacobian([t.q1], [@knob(bl.line[1].Kn1), twice])
+      # Not worth it with a single knob, and not possible in the coordinates of the body
     @test both([t.q1], knobs[1:1], 1.0) == (true, false)
+    @test both([lz_twiss(bl; rf_on=false, in_body_coordinates=true).beta1[6]], knobs) == (true, false)
       # Spin: with it, behind a snake whose angle is a knob (n0 is horizontal), and with synchrotron motion (also
       # knobs of the cavity, which move the closed orbit in z)
     spin_cols(t, n) = [t.qspin, t.n0x[3], t.n0y[3], t.n0z[8], t.n0y[n], t.l0x[4], t.m0z[7], t.lx[5], t.mz[n], t.phispin[6]]
@@ -2911,27 +2918,24 @@ using Test
     for e in (e7, [real(t7.h300000[1]), imag(t7.h210000[13])], [real(t7.h220000[1]), t7.q3[J1=1]], e8, [t8.qspin[J3=1], t8.nx[4]])
       @test both(e, k7) == (true, true)
     end
-      # (against finite differences of the lattice really set)
-    e9 = [e7; e8]
-    K = value_and_jacobian(e9, k7)[2]
-    for (j, h) in enumerate((1e-4, 1e-2, 1e-6, 1e-2, 1e-4, 1e-1, 1e4, 1e-2))
-      x0 = SciBmad._knob_value(k7[j])
-      at(x) = (SciBmad.setknobs!(k7[j:j], [x]); value(e9))
-      d = (8*(at(x0 + h) - at(x0 - h)) - at(x0 + 2h) + at(x0 - 2h))/12h
-      SciBmad.setknobs!(k7[j:j], [x0])
-      @test all(i -> abs(d[i] - K[i,j]) < 1e-5*maximum(abs, K[i,:]) + 1e-12, eachindex(d))
+      # With radiation, whose maps are not symplectic
+    bl9 = mk([line(); line(); cavity()])
+    foreach(e -> e.rad_damping = true, bl9.line)
+    t9 = lz_twiss(bl9; spin=true)
+    e9 = [t9.q1, t9.q3, t9.beta1[6], t9.z[9], t9.damp1, t9.qspin, t9.n0x[3], t9.l0x[4], t9.phispin[6]]
+    k9 = [Knob(bl9.line[i], p) for (i, p) in ((1, :Kn1), (2, :Kn2), (10, :Kn0L), (12, :Kn2), (3, :Kn1), (19, :Kn3L), (21, :voltage), (21, :phi0))]
+    @test both(e9, k9) == (true, true)
+      # (these and those with synchrotron motion against finite differences of the lattice really set)
+    for (e, ks) in (([e7; e8], k7), (e9, k9))
+      K = value_and_jacobian(e, ks)[2]
+      for (j, h) in enumerate((1e-4, 1e-2, 1e-6, 1e-2, 1e-4, 1e-1, 1e4, 1e-2))
+        x0 = SciBmad._knob_value(ks[j])
+        at(x) = (SciBmad.setknobs!(ks[j:j], [x]); value(e))
+        d = (8*(at(x0 + h) - at(x0 - h)) - at(x0 + 2h) + at(x0 - 2h))/12h
+        SciBmad.setknobs!(ks[j:j], [x0])
+        @test all(i -> abs(d[i] - K[i,j]) < 1e-5*maximum(abs, K[i,:]) + 1e-12, eachindex(d))
+      end
     end
-      # Not with radiation, whose maps are not symplectic, nor behind such a map
-    bl10 = mk([line(); line(); cavity()])
-    foreach(e -> e.rad_damping = true, bl10.line)
-    t10 = lz_twiss(bl10; spin=true)
-    @test both([t10.q1, t10.qspin], [@knob(bl10.line[1].Kn1), @knob(bl10.line[2].Kn2)]) == (true, false)
-    l = [line(); line(); cavity()]
-    l[8] = push_v(v -> (v[1], v[2]*(1 - 1e-7), v[3:6]...))
-    bl11 = mk(l)
-    t11 = lz_twiss(bl11; damping=false)
-    @test both([t11.q1, t11.q3], [@knob(bl11.line[1].Kn1), @knob(bl11.line[11].Kn1)]) == (true, false)
-    @test both([t11.q1, t11.q3], [@knob(bl11.line[1].Kn1), @knob(bl11.line[2].Kn2)]) == (true, true)
   end
 
   @testset "Phases and tunes with few rows" begin

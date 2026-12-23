@@ -218,21 +218,21 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   - `_TwissTask`: `twiss` with `_knobs` does all that reads the lattice as numbers and returns the
     rest as a task. `_twiss_fixed` finds the fixed point as a function of δ and the knobs (linear maps, then
     Taylor series in the parameters alone), and the table comes from one tracking around it.
-  - `_twiss_variation` (first derivatives, with and without synchrotron motion and spin; if `_variation_time` is less): ONE
+  - `_twiss_variation` (first derivatives, all cases but `in_body_coordinates`; if `_variation_time` is less): ONE
     tracking without the knobs, one order higher in x, and each element that a knob changes tracked alone with it.
-    ∂F_r/∂k = DF_r (w₀ + Σ w_i), w_i = DF_i⁻¹ V_i, with DF_i the derivatives of the map in x, symplectic (4x4 and a row
-    for z of a coasting beam, else 6x6). Spin: ∂Q_r/∂k = DQ_r (w₀ + Σ w_i) + Q_r Σ σ_i, σ_i = Q_i⁻¹ (V_q,i - DQ_i w_i) (the
-    quaternion of a later element on the left; without σ, or with the product in the other order, wrong by factors
-    of 30). With an element with `rad_damping` it is not tried. Changed elements are
-    found by comparing the prepared chains (`!==`). Everything it relies on is checked, else the trackings with
-    knobs are done: maps symplectic at each order (relative to whole columns: the cross-plane elements of an
-    uncoupled ring are near rounding errors), coasting: no dependence on z, no change of pz; one chain per element, a constant
-    reference, no row within a changed element. Cost hardly depends on the number of knobs: 252 chromatic and
+    ∂F_r/∂k = DF_r (w₀ + Σ w_i), w_i = DF_i⁻¹ V_i, with DF_i the derivatives of the map in x (6x6 always; a real inverse, so
+    radiation and other maps that are not symplectic are no exception). Spin: ∂Q_r/∂k = DQ_r (w₀ + Σ w_i) + Q_r Σ σ_i,
+    σ_i = Q_i⁻¹ (V_q,i - DQ_i w_i), the quaternion of a later element on the left (as everywhere in `twiss`: with a transport
+    map that multiplies q from the right, n0 of `twiss` itself is not periodic). Changed elements are found by comparing the
+    prepared chains of all their slices (`!==`). Rows within a changed element: its own tracking is saved there too. The
+    trackings with knobs are done instead if the reference energy changes, or if a "coasting" map depends on z or a knob
+    changes pz. `JULIA_DEBUG=SciBmad` (the `@debug` messages of `_run_tasks!`, on which the tests rely) says which way was
+    taken; `_VARIATION` forces one or the other in tests. Cost hardly depends on the number of knobs: 252 chromatic and
     driving terms in 34 knobs on an ESR with 5507 elements, 1.13, one thread: 5.5 s (52 s with the knobs in the
-    TPSA; 0.9.4: 143 s); agrees with 0.9.4 to 2e-9. `_VARIATION` forces one or the other in tests.
-    With synchrotron motion and spin on the ESR (one thread, 30 knobs): q1, q3, β 0.16 s (0.32 with the knobs in the TPSA),
-    ∂q1/∂J1 0.80 (7.0), qspin and n0 0.34 (0.86), with RF 0.33 (0.85), ∂²n0/∂δ² 0.53 (3.3). `_pass_time` chose the faster way in
-    46 of 48 cases (2 to 30 knobs, 1 and 10 threads; the others: 2 knobs, 4% and 22%).
+    TPSA; 0.9.4: 143 s); agrees with 0.9.4 to 2e-9.
+    With synchrotron motion and spin on the ESR (one thread, 30 knobs): q1, q3, β 0.15 s (0.30 with the knobs in the TPSA),
+    ∂q1/∂J1 0.87 (7.1), qspin and n0 0.33 (0.83), with RF 0.33 (0.95), ∂²n0/∂δ² 0.51 (3.3).
+    `_pass_time` chose the faster way in 46 of 48 cases (2 to 30 knobs, 1 and 10 threads; the others: 2 knobs, 4% and 22%).
   - Simultaneous calls: the knobs are set in a `withvalues` of Beamlines (`_with_knobs`) during each tracking
     (`_tracking_with`), so that only the task that does it sees them, in elements, contexts and Controllers, also in
     what a `DefExpr` or a function captured; the lattice is never changed. All of the tracking, not only

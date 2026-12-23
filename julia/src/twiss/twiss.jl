@@ -323,7 +323,7 @@ function twiss(
                _orders, _knobs, initial, a_initial, damping, delta0, v0, spin, spin_phase, base_cols, cols, as_taylor_series,
                coast_tol, symplectic_tol, batch_index)
     part_table(tw) = _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
-    return tw isa _TwissTask ? _TwissTask(tw.core, tw.setup, tw.orders, tw.spin, tw.fixed, tw.variation, tw.knobs, part_table) : part_table(tw)
+    return tw isa _TwissTask ? _TwissTask(tw.core, tw.setup, tw.orders, tw.fixed, tw.variation, tw.knobs, part_table) : part_table(tw)
   end
 
   if !isnothing(initial)
@@ -483,7 +483,7 @@ function twiss(
   fixed(every_step, order, index) =
     Base.invokelatest(_twiss_fixed, Val(coast), Val(spin), setup, _knobs, every_step, order, index)
   variation(fixed) = Base.invokelatest(_twiss_variation, Val(coast), Val(spin), setup, fixed, _knobs, orders)
-  return _TwissTask(core, setup, orders, spin, fixed, variation, _knobs, identity)
+  return _TwissTask(core, setup, orders, fixed, variation, _knobs, identity)
 end
 
 # A twiss call with knobs: the tables of the chunks of the knobs, post(core((; setup..., fixed, ...))), from the
@@ -492,7 +492,6 @@ struct _TwissTask
   core::Any
   setup::Any
   orders::NTuple{3,Int}
-  spin::Bool
   fixed::Any
   variation::Any
   knobs::Any
@@ -552,7 +551,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       # alone
       if isnothing(fixed)
         fixed = _twiss_fixed(Val{coast}(), Val{false}(), setup, nothing, _every_step(setup),
-                             TI.totalord(tpsa) - _order_of_vars(tpsa))
+                             TI.totalord(tpsa) - _order_of_vars(tpsa, 4))
       end
       tr_steps = fixed.tr_steps
       a0_rows = _twiss_a0(eye, fixed, knobs)
@@ -582,7 +581,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       # The last tracking saves a0 at the rows: composed with inv(a0) ∘ a, which has no constant
       # part (so nothing is lost either), it gives a there. Around a fixed point right to order p
       # the terms of order p+2 are wrong at the highest order v of the variables: p = to-v is enough
-      n_refine = max(1, ceil(Int, log2(TI.totalord(tpsa) - _order_of_vars(tpsa) + 1)))
+      n_refine = max(1, ceil(Int, log2(TI.totalord(tpsa) - _order_of_vars(tpsa, coast ? 4 : 6) + 1)))
       for k in 1:n_refine
         a0 = factorise(a; compute_r=Val{false}()).a0
         if k < n_refine
@@ -825,8 +824,8 @@ function _check_cachable(tpsa, coast)
   return all(i -> _has_power(tpsa, i, TI.totalord(tpsa)), 1:(coast ? 4 : 6))
 end
 
-# The highest order of all the variables that oscillate in the TPSA (nq: 4 for a coasting beam, else 6)
-_order_of_vars(tpsa, nq=4) = findlast(n -> all(i -> _has_power(tpsa, i, n), 1:nq), 1:TI.totalord(tpsa))
+# The highest order of all the variables that oscillate in the TPSA (the first nq: 4 for a coasting beam, else 6)
+_order_of_vars(tpsa, nq) = findlast(n -> all(i -> _has_power(tpsa, i, n), 1:nq), 1:TI.totalord(tpsa))
 
 # The fixed point as a function of the parameters (δ of a coasting beam and the knobs, if any), as terms:
 # for each coordinate (orders of δ and of the knobs) => coefficient, from the linear map around the orbit
@@ -871,7 +870,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
         p = [TI.mono(tpsa_p, i) for i in 1:1+length(index)]
         zer = zero(p[1])
         x = isnothing(x) ? [sum(eta[k,q]*p[i] for (i, q) in enumerate([1; 1 .+ index]); init=zer) for k in 1:nq] :
-                           [(y = zero(zer); TI.copy_tps!(y, t); y) for t in x]
+                           [_redescribe(t, zer) for t in x]
         v = [(k <= nq ? x[k] : k == 6 ? p[1] + delta_orbit : zer) + (k < 6 || !coast ? v0[k] : 0) for k in 1:6]
         out = track(reshape(v, 1, 6); with_knobs=_tracking_with(knobs, tpsa_p, 1, index))
         res = [out[1,k] - v0[k] - x[k] for k in 1:nq]
@@ -961,23 +960,22 @@ function _twiss_a0(eye, fixed, knobs)
   return NNF.factorise_a0(a0)
 end
 
-# The maps to the rows around the fixed point as functions of the knobs to first order, from ONE tracking
-# without knobs: F_r(x) = M_r(a0(x)). If a knob k changes the element i, with the entrance coordinates F_(i-1), by
-# V_i = ∂/∂k element_i(F_(i-1)), then all rows behind it change as if the coordinates x at the start changed by
-# w_i = (DF_i)^-1 V_i, with DF the derivatives in x: ∂F_r/∂k = DF_r (w_0 + sum of w_i of the elements before r). w_0
-# is that of the fixed point a0, the start F_0. Only the elements that a knob changes are tracked with it (once
-# for each). The derivatives need the maps one order higher in x. The maps must be symplectic: DF is a symplectic
-# matrix, whose inverse is known. For a coasting beam that is the matrix of x, px, y, py, and z has a row of its own
-# (nothing depends on z, and δ does not change).
-# Spin: the quaternion Q_r(x) from the start to r changes as x does, and by the rotation σ_i that the element adds:
-# ∂Q_r/∂k = DQ_r (w_0 + sum of w_i) + Q_r (sum of σ_i), σ_i = Q_i^-1 (∂/∂k (q_i Q_(i-1)) - DQ_i w_i), as
-# Q_r = q_r ... q_i ... q_1. The coordinates and the quaternion are one vector here (1:6 and 7:10), and w and σ too.
-# fixed: the fixed point without the knobs (_twiss_fixed). (Returns nothing if that does not apply, all of which is
-# checked, or if so many elements change that it is not faster)
+# The maps to the rows around the fixed point as functions of the knobs to first order, from ONE tracking without
+# knobs. F_r(x): the coordinates at the row r as functions of those at the start, around the fixed point a0. A knob k
+# that changes the element i, with the entrance coordinates F_(i-1), changes its exit by V_i = ∂/∂k element_i(F_(i-1)),
+# and all rows behind it as if the coordinates at the start changed by w_i = (DF_i)^-1 V_i, with DF the derivatives
+# in x: ∂F_r/∂k = DF_r (w_0 + sum of w_i of the elements before r). w_0 is the change of the fixed point itself. Only the
+# elements that a knob changes are tracked with it, and the maps one order higher in x, which DF loses.
+# Spin: the quaternion Q_r(x) = q_r ... q_1 from the start to r changes with x in the same way, and by the rotation σ_i
+# that the element adds: ∂Q_r/∂k = DQ_r (w_0 + sum of w_i) + Q_r (sum of σ_i), σ_i = Q_i^-1 (∂/∂k (q_i Q_(i-1)) - DQ_i w_i).
+# (As everywhere in twiss, an element multiplies the quaternion from the left.) Coordinates and quaternion are one
+# vector here (1:6 and 7:10), and w and σ too.
+# fixed: the fixed point without the knobs (_twiss_fixed). Returns nothing if the reference energy changes, if the
+# beam does not coast although it should (see below), or if so many elements change that it is not faster
 function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders) where {coast, spin}
   (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, step_save, v0_and_coast, delta_orbit, tpsa) = setup
-  nq = coast ? 4 : 6 # (the coordinates that oscillate)
   to = TI.totalord(tpsa)
+  # (of the tracking without knobs, of its derivatives in x, and of the elements with a knob)
   tpsa_f, tpsa_w, tpsa_k = GTPSA.withdesc() do
     if coast
       v, d = orders[1], orders[2]
@@ -988,84 +986,89 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
       Descriptor(6, to), Descriptor(6, to - 1), _layout(knobs, 1:1, orders, false, false)
     end
   end
+  zero_w, zero_k = zero(TI.mono(tpsa_w, 1)), zero(TI.mono(tpsa_k, 1))
   n_knobs = length(knobs.knobs)
-  one_k = one(TI.mono(tpsa_k, 1))
   bunch = Bunch(v=reshape([TI.mono(tpsa_k, i) + 0.0 for i in 1:6], 1, 6),
-                q=spin ? [one_k zero(one_k) zero(one_k) zero(one_k)] : nothing, t_ref=zero(s[1]),
+                q=spin ? [one(zero_k) zero(zero_k) zero(zero_k) zero(zero_k)] : nothing, t_ref=zero(s[1]),
                 species=bl.species_ref, p_over_q_ref=p_over_q_ref)
-  prepare(bl) = BTBL.prepare(bunch, bl; scalar_params=false, rf_on, batch_start=batch_index)
-  # The elements that a knob changes (one chain each, at a constant reference energy), then those of each knob
-  chains0 = prepare(bl)
-  length(chains0) == length(bl.line) && all(c -> c.p_over_q_ref_exit === p_over_q_ref, chains0) || return nothing
-  chains = _with_knobs(() -> prepare(bl), knobs, _linear_tpsa(knobs))
-  # (with those that can read a knob while they are tracked: for all knobs)
-  reads = [_has_functions(ele, pc.kc) for (ele, pc) in zip(bl.line, chains0)]
-  at = findall(i -> chains[i] !== chains0[i] || reads[i], eachindex(chains))
-  # (made with the knobs set: a function knob can replace the context)
-  prepare_part() = prepare(Beamline(bl.line[at]; species_ref=bl.species_ref, p_over_q_ref=bl.p_over_q_ref, context=bl.context))
-  chains = [_with_knobs(prepare_part, knobs, tpsa_k, 6, [j]) for j in 1:n_knobs]
-  none = _with_knobs(prepare_part, knobs, tpsa_k, 6, Int[])
-  changed = [findall(i -> c[i] !== none[i] || reads[at[i]], eachindex(at)) for c in chains]
-  length(unique(reduce(vcat, changed; init=Int[]))) == length(at) || return nothing
+  # The chains of kernels of each element (one per slice), where the element i ends at the step ends[i]
+  function prepare(bl, ends)
+    slices = BTBL.prepare(bunch, bl; scalar_params=false, rf_on, batch_start=batch_index)
+    exits = [c.step_exit for c in slices]
+    return [slices[searchsortedlast(exits, a)+1:searchsortedlast(exits, b)] for (a, b) in zip([0; ends], ends)]
+  end
+  differ(a, b) = any(((x, y),) -> x !== y, zip(a, b))
+  begins = _line_steps(bl)[4]
+  # The elements that a knob changes, and those that can read a knob while they are tracked
+  chains0 = prepare(bl, begins[2:end])
+  all(c -> c.p_over_q_ref_exit === p_over_q_ref, Iterators.flatten(chains0)) || return nothing
+  chains = _with_knobs(() -> prepare(bl, begins[2:end]), knobs, _linear_tpsa(knobs))
+  reads = [any(c -> _has_functions(ele, c.kc), cs) for (ele, cs) in zip(bl.line, chains0)]
+  at = findall(i -> differ(chains[i], chains0[i]) || reads[i], eachindex(chains))
+  # Their chains with each knob alone, and which of them it changes. (Prepared with the knobs set: a function knob can
+  # replace the context)
+  ends_at = cumsum(begins[at .+ 1] - begins[at])
+  prepare_at() = prepare(Beamline(bl.line[at]; species_ref=bl.species_ref, p_over_q_ref=bl.p_over_q_ref, context=bl.context),
+                         ends_at)
+  chains = [_with_knobs(prepare_at, knobs, tpsa_k, 6, [j]) for j in 1:n_knobs]
+  none = _with_knobs(prepare_at, knobs, tpsa_k, 6, Int[])
+  changed = [findall(i -> differ(c[i], none[i]) || reads[at[i]], eachindex(at)) for c in chains]
   _variation_time(knobs, orders, knobs.delta, coast, sum(length, changed)/length(bl.line)) <
     last(_chunks(knobs, orders, knobs.delta, coast)) || return nothing
-  # Their steps are saved: none of them empty, nor the one before (its state is saved at its last step), and no
-  # row within them
-  step(i) = i == 0 ? 0 : chains0[i].step_exit
-  all(i -> step(i-1) < step(i) && (i < 3 || step(i-2) < step(i-1)) && !any(r -> step(i-1) < r < step(i), step_save), at) ||
-    return nothing
-  steps = sort!(unique([step_save; step.(at .- 1); step.(at)]))
+
+  steps = sort!(unique([step_save; begins[at]; begins[at .+ 1]]))
+  row = Dict(step => j for (j, step) in enumerate(steps))
   no_locations = (similar(s, 0), Int[], String[], String[], Int[])
   start(tpsa, fixed, index) = _twiss_a0(_twiss_make_identity(v0_and_coast[1], tpsa, Val{coast}(), Val{spin}()), fixed,
                                         _KnobChunk(knobs, index))
   f0 = start(tpsa_f, fixed, Int[])
   tr = _twiss_track(f0, bl, rf_on, batch_index, zero(s[1]), no_locations, steps, in_body_coordinates, delta_orbit,
                     p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa_f, 6, Int[]))
-  row = Dict(step => j for (j, step) in enumerate(steps))
-  function F(step)
-    v = view(tr.data.v, 1, :, row[step], 2)
-    return spin ? [v; _view_q(tr.data.q, row[step])] : v
-  end
-  copy_to(tpsa, t) = (y = zero(TI.mono(tpsa, 1)); TI.copy_tps!(y, t); y)
-  jacobian(f) = [copy_to(tpsa_w, TI.deriv(f[i], k)) for i in eachindex(f), k in 1:nq]
-  # w = DF^-1 y of a change y of the coordinates: R^-1 = -S R' S with S x = (x2, -x1, x4, -x3, ...); and σ (f = F)
-  function pull(f, DF, y)
-    S(x) = [isodd(k) ? x[k+1] : -x[k-1] for k in 1:nq]
-    Sy = S(y)
-    w = -S([sum(DF[l,k]*Sy[l] for l in 1:nq) for k in 1:nq])
-    coast && append!(w, [y[5] - sum(DF[5,k]*w[k] for k in 1:4), zero(w[1])])
+  saved(tr, j) = spin ? [tr.data.v[1,:,j,2]; tr.data.q[1,:,j,2]] : tr.data.v[1,:,j,2]
+  F = [saved(tr, j) for j in eachindex(steps)]
+  jacobian(f) = [_redescribe(TI.deriv(t, k), zero_w) for t in f, k in 1:6]
+  # For a coasting beam δ is a parameter, and nothing may depend on z
+  D_end = jacobian(last(F))
+  !coast || all(k -> k == 5 || TI.norm_tps(D_end[k,5]) < 1e-14, axes(D_end, 1)) || return nothing
+
+  # [w; σ] for the change y of f
+  function pull(f, y)
+    DF = jacobian(f)
+    A = inv([TI.scalar(DF[l,k]) for l in 1:6, k in 1:6])
+    w = _times(A, y)
+    for _ in 1:TI.totalord(tpsa_w) # (each gives one more order)
+      w = w .+ _times(A, y .- _times(DF, w))
+    end
     spin || return w
-    q = Quaternion((copy_to(tpsa_w, f[k]) for k in 7:10)...)
-    dq = Quaternion((y[k] - sum(DF[k,l]*w[l] for l in 1:nq) for k in 7:10)...)
-    σ = inv(q)*dq
+    q = Quaternion((_redescribe(t, zero_w) for t in f[7:10])...)
+    σ = inv(q)*Quaternion((y .- _times(DF, w))[7:10]...)
     return [w; σ.q0; σ.q1; σ.q2; σ.q3]
   end
-  DF = [jacobian(F(step(i))) for i in at]
-  # (e.g. radiation, a truncated map; or a time dependent element. Of those with functions if they do read a knob)
-  symplectic = map(R -> _is_symplectic(R, nq), DF)
-  all(i -> symplectic[i] || reads[at[i]], eachindex(at)) || return nothing
-  !coast || all(i -> all(k -> k in 5:6 || TI.norm_tps(TI.deriv(F(i)[k], 5)) < 1e-14, eachindex(F(i))), steps) || return nothing
-  dk(t) = copy_to(tpsa_w, TI.deriv(t, 7))
-  # The sums of w_i (and σ_i), by the steps after which they hold
+  dk(t) = _redescribe(TI.deriv(t, 7), zero_w)
+  # The sums of [w; σ] for each knob, and the steps from which they hold: those saved in and at the end of the elements it
+  # changes
   changes = _map_threads(knobs.cancel, 1:n_knobs) do j
-    w = [(0, [zero(TI.mono(tpsa_w, 1)) for _ in 1:(spin ? 10 : 6)])]
+    sums = [0 => [zero(zero_w) for _ in first(F)]]
     for i in changed[j]
-      step_in = step(at[i] - 1)
-      x = [copy_to(tpsa_k, t) for t in F(step_in)]
+      before = last(last(sums))
+      step_in, step_out = begins[at[i]], begins[at[i]+1]
+      inside = filter(step -> step_in < step <= step_out, steps)
+      x = [_redescribe(t, zero_k) for t in F[row[step_in]]]
       out = _twiss_track(reshape(x[1:6], 1, 6), spin ? reshape(x[7:10], 1, 4) : nothing, bl, rf_on, batch_index,
-                         tr.data.t_ref[row[step_in],2], no_locations, Int[], in_body_coordinates, p_over_q_ref;
-                         with_knobs=_tracking_with(knobs, tpsa_k, 6, [j]), prepare_with=_ -> chains[j][i:i]).bunch
-      V = [dk(t) for t in (spin ? [out.v[1,:]; out.q[1,:]] : out.v[1,:])]
-      !coast || TI.norm_tps(V[6]) < 1e-14 || return nothing
-      reads[at[i]] && all(iszero ∘ TI.norm_tps, V) && continue
-      symplectic[i] || return nothing
-      push!(w, (step(at[i]), last(w)[2] .+ pull(F(step(at[i])), DF[i], V)))
+                         tr.data.t_ref[row[step_in],2], no_locations, inside .- step_out .+ ends_at[i], in_body_coordinates,
+                         p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa_k, 6, [j]), prepare_with=_ -> chains[j][i])
+      for (l, step) in enumerate(inside)
+        V = dk.(saved(out, l))
+        !coast || TI.norm_tps(V[6]) < 1e-14 || return nothing
+        push!(sums, step => before .+ pull(F[row[step]], V))
+      end
     end
-    w
+    sums
   end
   any(isnothing, changes) && return nothing
+
   # The change ξ of the fixed point, as a function of δ: ξ = R ξ + R (sum of w_i) at the end, around x = 0
-  D_end = jacobian(F(last(steps)))
+  nq = coast ? 4 : 6 # (the coordinates that have a fixed point)
   of_delta(t, m) = TI.geti(t, 0) * 0 + TI.getm(t, [0, 0, 0, 0, 0, m])
   n = to - _order_of_vars(tpsa, nq) # (1 with synchrotron motion: δ is no parameter)
   R = [[of_delta(D_end[l,k], m) for l in 1:nq, k in 1:nq] for m in 0:min(n-1, orders[2])]
@@ -1075,7 +1078,7 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
     append!(m, zeros(Int, n_knobs))
   end
   for j in 1:n_knobs
-    dF = [sum(D_end[l,k]*last(changes[j])[2][k] for k in 1:nq) for l in 1:nq]
+    dF = _times(D_end, last(last(changes[j])))
     xi = Vector{Float64}[]
     for m in 0:length(R)-1
       y = [of_delta(dF[l], m) for l in 1:nq]
@@ -1089,69 +1092,51 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
     end
   end
   fixed = (; fixed..., terms)
-  # (and that of the start)
-  coordinates(m) = spin ? [m.v[1:6]; [m.q[k] for k in 1:4]] : m.v[1:6]
-  start0 = coordinates(f0)
-  DF0 = jacobian(start0)
+  # (and that of the start, where the quaternion is 1)
+  coordinates(a0) = spin ? [a0.v[1:6]; [a0.q[k] for k in 1:4]] : a0.v[1:6]
   for j in 1:n_knobs
-    w0 = pull(start0, DF0, dk.(coordinates(start(tpsa_k, fixed, [j]))))
+    w0 = pull(coordinates(f0), dk.(coordinates(start(tpsa_k, fixed, [j]))))
     for (_, w) in changes[j]
       w .= w .+ w0
     end
   end
-  return (; tr, fixed, step_save, js=[row[step] for step in step_save], F=[F(step) for step in step_save],
-          DF=[jacobian(F(step)) for step in step_save], changes)
+  js = [row[step] for step in step_save]
+  return (; tr, fixed, step_save, js, F=F[js], DF=jacobian.(F[js]), changes)
 end
+# A x of a matrix A (numbers or Taylor series, 6 columns) and the first 6 of the Taylor series x
+_times(A, x) = [sum(A[l,k]*x[k] for k in 1:6) for l in axes(A, 1)]
+# t in the TPSA of zer
+_redescribe(t::TI.AbstractTPS, zer) = (out = zero(zer); TI.copy_tps!(out, t); out)
+
 # Whether the tracking of an element (kc: its chain of kernels) calls functions that can read anything: transport maps,
 # field functions, time dependent parameters
 _has_functions(ele, kc) = !isnothing(ele.MapParams) || !isnothing(ele.EMFieldParams) || !isnothing(ele.FourPotentialParams) ||
   !(kc isa BeamTracking.KernelChain) || # (built when it is tracked)
   any(call -> BeamTracking.static_timecheck(call.args), (kc.chain..., kc.transforms_in..., kc.transforms_out...))
 
-# Whether the derivatives in the nq coordinates that oscillate (rows and columns 1:nq of DF, Taylor series) are a symplectic matrix R:
-# R' S R = S at each order, relative to the size of the two columns at that order (rounding errors: 1e-15; the size of
-# the terms themselves can be much less than that of the rounding errors, e.g. 1e-9 between uncoupled planes)
-function _is_symplectic(DF, nq)
-  n = TI.totalord(DF[1,1])
-  function norms(t) # (of the orders 0, 1, ...)
-    x = zeros(n + 1)
-    TI.foreach_term((mono, c) -> x[1 + Int(sum(mono))] += abs(c), t)
-    return x
-  end
-  N = [sum(norms(DF[l,k]) for l in 1:nq) for k in 1:nq]
-  for k in 1:nq, m in k+1:nq
-    residual = norms(sum(DF[l,k]*DF[l+1,m] - DF[l+1,k]*DF[l,m] for l in 1:2:nq) - (isodd(k) && m == k + 1))
-    for o in 0:n
-      residual[1+o] <= 1e-12*sum(N[k][1+i]*N[m][1+o-i] for i in 0:o) || return false
-    end
-  end
-  return true
-end
 # The maps (as template) to the rows with the knobs index as parameters
 function _varied_maps(variation, template, index)
   (; step_save, F, DF, changes) = variation
-  nq = size(DF[1], 2)
   return map(eachindex(step_save)) do r
-    f = [(y = zero(template.v[1]); TI.copy_tps!(y, t); y) for t in F[r]]
+    f = [_redescribe(t, template.v[1]) for t in F[r]]
     ords = zeros(Int, TI.ndiffs(template.v[1]))
     for (p, j) in enumerate(index)
-      w = changes[j][findlast(c -> c[1] <= step_save[r], changes[j])][2]
+      w = last(changes[j][findlast(c -> first(c) <= step_save[r], changes[j])])
       ords[7:end] .= 0
       ords[6+p] = 1
-      df = [sum(DF[r][k,l]*w[l] for l in 1:nq) for k in eachindex(f)]
-      nq == 4 && (df[5] += w[5]) # (z of a coasting beam)
-      if length(f) > 6
-        q = Quaternion((_redescribe(F[r][k], w[1]) for k in 7:10)...)*Quaternion(w[7:10]...)
+      df = _times(DF[r], w)
+      if !isnothing(template.q)
+        q = Quaternion((_redescribe(t, w[1]) for t in F[r][7:10])...)*Quaternion(w[7:10]...)
         df[7:10] .+= (q.q0, q.q1, q.q2, q.q3)
       end
-      for k in eachindex(f)
-        TI.foreach_term(df[k]) do mono, c
+      for (t, dt) in zip(f, df)
+        TI.foreach_term(dt) do mono, c
           ords[1:6] .= view(mono, 1:6)
-          TI.trysetm!(f[k], c, ords)
+          TI.trysetm!(t, c, ords)
         end
       end
     end
-    _twiss_map(template, f[1:6], length(f) > 6 ? f[7:10] : nothing)
+    _twiss_map(template, f[1:6], isnothing(template.q) ? nothing : f[7:10])
   end
 end
 
