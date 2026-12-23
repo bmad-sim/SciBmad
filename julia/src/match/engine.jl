@@ -11,8 +11,8 @@
 # computed in one twiss call or in two, those without a derivative in δ apart, and the knobs of a call all
 # together or in chunks, in threads if there are several (_split_leaves, _chunks). Each call has its own TPSA
 # (_layout). twiss finds the closed orbit as a function of the knobs in small TPSAs first (_twiss_fixed). With
-# many knobs, or high orders in δ, a coasting beam is tracked without them instead, and only the elements that
-# they change once more with each (_twiss_variation).
+# many knobs, or high orders, the ring is tracked without them instead, and only the elements that they change once
+# more with each (_twiss_variation).
 # The knobs are Taylor series only during a tracking (_tracking_with). (The sources that share a TPSA, see below,
 # and those with lengths that depend on knobs, are computed with the knobs set, first and alone.) Knobs whose state
 # is not in the lattice (_is_shared) cannot be private: see _exclusive.
@@ -334,7 +334,7 @@ end
 
 # The TPSA of twiss for the orders (v, d, s) with the knobs, and their chunks
 function _knobs_tpsa!(k::_Knobs, orders, coast)
-  chunk, single = coast && k.n == 1 ? _chunks(k, orders, k.delta) : (length(first(_fixed_chunks(k))), false)
+  chunk, single = k.n == 1 ? _chunks(k, orders, k.delta, coast) : (length(first(_fixed_chunks(k))), false)
   # (one TPSA for all, also for a last chunk with fewer knobs)
   k.chunks = collect.(Iterators.partition(eachindex(k.knobs), chunk))
   return _layout(k, 1:chunk, orders, coast, single)
@@ -581,25 +581,25 @@ function _split_leaves(leaves, knobs)
   with = filter(_leaf_delta, leaves)
   (isempty(with) || length(with) == length(leaves)) && return [leaves]
   without = filter(!_leaf_delta, leaves)
-  time(ls, delta) = _twiss_time(knobs, reduce((a, b) -> max.(a, b), _leaf_orders.(ls)), delta)
+  time(ls, delta) = _twiss_time(knobs, reduce((a, b) -> max.(a, b), _leaf_orders.(ls)), delta, true) # (derivatives in δ: a coasting beam)
   return time(leaves, true) <= time(with, true) + time(without, false) ? [leaves] : [with, without]
 end
 
-# How the knobs (to first order) of a coasting beam are computed, as (chunk, single, time): how many
-# together, whether δ is a parameter of the TPSA although derivatives in δ and a knob are needed, and the
+# How the knobs (to first order) are computed, as (chunk, single, time): how many
+# together, whether δ (of a coasting beam) is a parameter of the TPSA although derivatives in δ and a knob are needed, and the
 # estimated time. That is possible with a single knob only: with more, the products of two knobs would come
 # with those of δ and a knob. It is faster for high orders in δ, as δ and the variables then have
 # orders of their own (x*px and x*y are not in the TPSA)
-function _chunks(k::_Knobs, orders, delta)
+function _chunks(k::_Knobs, orders, delta, coast)
   np = length(k.knobs)
   # (trackings at the same time slow each other down, by garbage collection and the memory: about 10% for each
   # more, on the ESR with 2 to 10)
   function time(chunk, single)
     runs = cld(np, chunk)
-    return cld(runs, k.threads)*_pass_time(orders, delta, single, chunk)*(1 + 0.1*(min(runs, k.threads) - 1))
+    return cld(runs, k.threads)*_pass_time(orders, delta, single, chunk, coast)*(1 + 0.1*(min(runs, k.threads) - 1))
   end
   together = argmin(last, [(chunk, false, time(chunk, false)) for chunk in unique(cld.(np, 1:k.threads))])
-  delta || return together
+  coast && delta || return together
   apart = (1, true, time(1, true))
   return last(apart) < last(together) ? apart : together
 end
@@ -607,14 +607,18 @@ end
 # The estimated times of the derivatives in the knobs with one tracking without them (_twiss_variation), and
 # with the faster of that and of the trackings with knobs
 # (n: the trackings of the ring with one knob that those of the elements the knobs change amount to)
-_variation_time(k::_Knobs, orders, delta, n=0) =
-  _VARIATION[]*(_pass_time(orders .+ (1, 0, 0), true, true, 0) + (n > 0 ? n*_pass_time(orders, delta, true, 1)/k.threads : 0))
-_twiss_time(k::_Knobs, orders, delta) = min(last(_chunks(k, orders, delta)), _variation_time(k, orders, delta))
+_variation_time(k::_Knobs, orders, delta, coast, n=0) =
+  _VARIATION[]*(_pass_time(coast ? orders .+ (1, 0, 0) : orders .+ 1, true, true, 0, coast) +
+                (n > 0 ? n*_pass_time(orders, delta, true, 1, coast)/k.threads : 0))
+_twiss_time(k::_Knobs, orders, delta, coast) =
+  min(last(_chunks(k, orders, delta, coast)), _variation_time(k, orders, delta, coast))
 
 # The estimated time of a tracking with chunk knobs, relative: an overhead and the number of products of
 # coefficients in a product of two Taylor series (fitted to the ESR: 0.9 s for 330 products, 7.6 s for 6030,
 # 50 s for 46230). Good enough to choose, not to predict (within a factor of 1.6)
-function _pass_time((v, d, s), delta, single, chunk)
+function _pass_time((v, d, s), delta, single, chunk, coast)
+  # (with synchrotron motion all six are variables of the highest order: closed form)
+  coast || return 0.75 + 0.00106*(1 + 2*chunk)*binomial(12 + max(v, s), 12)
   vo = delta && !single ? max(v, d, s) : v
   to = max(vo, s + 1)
   # (the orders of x, px, y, py, of z, of δ and of a knob)
@@ -646,13 +650,14 @@ end
 function _run_tasks!(st::_EvalState, sources, pzero)
   run_source(calls) = begin
     tasks = last.(calls)
-    nq = t -> t.setup.v0_and_coast[2] ? 4 : 6
-    order = maximum(TI.totalord(t.setup.tpsa) - _order_of_vars(t.setup.tpsa, nq(t)) for t in tasks)
+    coast = first(tasks).setup.v0_and_coast[2]
+    order = maximum(TI.totalord(t.setup.tpsa) - _order_of_vars(t.setup.tpsa, coast ? 4 : 6) for t in tasks)
     fixed(index) = first(tasks).fixed(any(t -> _every_step(t.setup), tasks), order, index)
     k = first(tasks).knobs
     variations = nothing
-    if k.n == 1 && all(t -> t.setup.v0_and_coast[2] && !t.spin && !t.setup.in_body_coordinates, tasks) &&
-       sum(t -> _twiss_time(k, t.orders, t.knobs.delta), tasks) < sum(t -> last(_chunks(k, t.orders, t.knobs.delta)), tasks)
+    if k.n == 1 && all(t -> !t.setup.in_body_coordinates && !any(ele -> ele.rad_damping, t.setup.bl.line), tasks) &&
+       sum(t -> _twiss_time(k, t.orders, t.knobs.delta, coast), tasks) <
+       sum(t -> last(_chunks(k, t.orders, t.knobs.delta, coast)), tasks)
       # (with one tracking without the knobs)
       f = fixed(Int[])
       variations = _map_threads(t -> t.variation(f), cancel, tasks)

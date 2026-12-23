@@ -2182,14 +2182,14 @@ using Test
       end
         # (these were all layouts: the knobs together with δ a variable, and one by one with δ a parameter)
       kn = SciBmad._Knobs(knobs(b), zeros(3), [1, 1, 1], 1, 1, 1)
-      @test SciBmad._chunks(kn, SciBmad._col_orders("dbeta2"), true)[1:2] == (3, false)
-      @test SciBmad._chunks(kn, SciBmad._col_orders("dbeta1_3"), true)[1:2] == (1, true)
+      @test SciBmad._chunks(kn, SciBmad._col_orders("dbeta2"), true, true)[1:2] == (3, false)
+      @test SciBmad._chunks(kn, SciBmad._col_orders("dbeta1_3"), true, true)[1:2] == (1, true)
         # (trackings at the same time are slower than one: with ten threads, ten of them are not taken instead of the one
         # without knobs. In a _serial, as evaluations with function knobs, there is one thread)
       kn = SciBmad._Knobs(repeat(knobs(b), 4)[1:10], zeros(10), ones(Int, 10), 1, 1, 10)
       for c in ("dbeta1", "dbeta2_2", "h3000")
         orders, delta = SciBmad._col_orders(c), startswith(c, "d")
-        @test last(SciBmad._chunks(kn, orders, delta)) > SciBmad._variation_time(kn, orders, delta)
+        @test last(SciBmad._chunks(kn, orders, delta, true)) > SciBmad._variation_time(kn, orders, delta, true)
       end
       @test SciBmad._serial(SciBmad._n_threads) == 1 && SciBmad._n_threads() == Threads.nthreads()
       @test all(k -> getproperty(k.obj, k.prop) isa Float64, knobs(b)) # (set back)
@@ -2851,7 +2851,7 @@ using Test
     pair = Knob(() -> bl2.line[5].Kn1, v -> (bl2.line[5].Kn1 = v; bl2.line[16].Kn2 = 1.0 + v))
     @test both([t2.dbeta1_2[4], t2.dq1_2], [@knob(qf.Kn1), pair, @knob(bl2.line[2].Kn2)]) == (true, true)
       # Not possible: a row within an element that a knob changes, and behind a map that is not symplectic (before it
-      # is). With spin; and not worth it with a single knob
+      # is); and not worth it with a single knob
     @test both([t.beta1[3, 1], t.dbeta1_3[6]], knobs) == (true, false)
     l = [line(); line()]
     l[8] = Marker(transport_map=(v, q, p=nothing) -> ((v[1], v[2] - 3*v[1]^2 + v[1]*v[2], v[3], v[4], v[5], v[6]), q))
@@ -2883,8 +2883,55 @@ using Test
     @test first(both([t5.dq1_2, t5.dbeta1_3[14]], [new_context, @knob(bl5.line[2].Kn2), @knob(bl5.line[15].Kn1)]))
     twice = Knob(() -> bl.line[1].Kn1, v -> (bl.line[1].Kn1 = v))
     @test_throws "same parameter" value_and_jacobian([t.q1], [@knob(bl.line[1].Kn1), twice])
-    @test both([lz_twiss(bl; rf_on=false, spin=true).dn0x_2[4]], knobs) == (true, false)
     @test both([t.q1], knobs[1:1], 1.0) == (true, false)
+      # Spin: with it, behind a snake whose angle is a knob (n0 is horizontal), and with synchrotron motion (also
+      # knobs of the cavity, which move the closed orbit in z)
+    spin_cols(t, n) = [t.qspin, t.n0x[3], t.n0y[3], t.n0z[8], t.n0y[n], t.l0x[4], t.m0z[7], t.lx[5], t.mz[n], t.phispin[6]]
+    ts = lz_twiss(bl; rf_on=false, spin=true)
+    for e in (spin_cols(ts, 13), [ts.dn0x[4], ts.dn0x_2[4], ts.qspin[delta=1], ts.dq1], [ts.qspin[J1=1, delta=1], ts.nx[4]])
+      @test both(e, knobs) == (true, true)
+    end
+    c = Context(angle=Float64(pi))
+    snake = Marker(transport_map=(v, q, p) -> (v, isnothing(q) ? q : begin # (a rotation around x)
+      a, b = cos(p[1]/2), sin(p[1]/2)
+      (a*q[1] - b*q[2], a*q[2] + b*q[1], a*q[3] - b*q[4], a*q[4] + b*q[3])
+    end), transport_map_params=(DefExpr(c -> c.angle),))
+    bl6 = mk([line(); snake; line()]; context=c)
+    t6 = lz_twiss(bl6; rf_on=false, spin=true)
+    @test abs(value(t6.n0y[1])) < 0.01
+    k6 = [@knob(bl6.line[1].Kn1), @knob(bl6.line[10].Kn0L), @knob(bl6.line[10].Ks0L), Knob(c, :angle), @knob(bl6.line[13].Kn2)]
+    @test both([spin_cols(t6, 14); t6.dn0y_2[4]], k6) == (true, true)
+    cavity() = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    bl7 = mk([line(); line(); cavity()])
+    t7, t8 = lz_twiss(bl7), lz_twiss(bl7; spin=true)
+    k7 = [[Knob(bl7.line[i], p) for (i, p) in ((1, :Kn1), (2, :Kn2), (10, :Kn0L), (12, :Kn2), (3, :Kn1), (19, :Kn3L))];
+          @knob(bl7.line[21].voltage); @knob(bl7.line[21].phi0)]
+    e7 = [t7.q1, t7.q3, t7.beta1[6], t7.x[8], t7.z[9], t7.pz[4], t7.c12[5], t7.phi3[13], t7.zx[4], t7.r52[8]]
+    e8 = [spin_cols(t8, 14); t8.q3]
+    for e in (e7, [real(t7.h300000[1]), imag(t7.h210000[13])], [real(t7.h220000[1]), t7.q3[J1=1]], e8, [t8.qspin[J3=1], t8.nx[4]])
+      @test both(e, k7) == (true, true)
+    end
+      # (against finite differences of the lattice really set)
+    e9 = [e7; e8]
+    K = value_and_jacobian(e9, k7)[2]
+    for (j, h) in enumerate((1e-4, 1e-2, 1e-6, 1e-2, 1e-4, 1e-1, 1e4, 1e-2))
+      x0 = SciBmad._knob_value(k7[j])
+      at(x) = (SciBmad.setknobs!(k7[j:j], [x]); value(e9))
+      d = (8*(at(x0 + h) - at(x0 - h)) - at(x0 + 2h) + at(x0 - 2h))/12h
+      SciBmad.setknobs!(k7[j:j], [x0])
+      @test all(i -> abs(d[i] - K[i,j]) < 1e-5*maximum(abs, K[i,:]) + 1e-12, eachindex(d))
+    end
+      # Not with radiation, whose maps are not symplectic, nor behind such a map
+    bl10 = mk([line(); line(); cavity()])
+    foreach(e -> e.rad_damping = true, bl10.line)
+    t10 = lz_twiss(bl10; spin=true)
+    @test both([t10.q1, t10.qspin], [@knob(bl10.line[1].Kn1), @knob(bl10.line[2].Kn2)]) == (true, false)
+    l = [line(); line(); cavity()]
+    l[8] = push_v(v -> (v[1], v[2]*(1 - 1e-7), v[3:6]...))
+    bl11 = mk(l)
+    t11 = lz_twiss(bl11; damping=false)
+    @test both([t11.q1, t11.q3], [@knob(bl11.line[1].Kn1), @knob(bl11.line[11].Kn1)]) == (true, false)
+    @test both([t11.q1, t11.q3], [@knob(bl11.line[1].Kn1), @knob(bl11.line[2].Kn2)]) == (true, true)
   end
 
   @testset "Phases and tunes with few rows" begin
