@@ -2805,6 +2805,12 @@ using Test
     @test J[1:2, :] ≈ [0 0 1; 0 0 1] atol=1e-15
     @test J[3, 1] ≈ (withvalues(() -> value(t.dx[3]), ini; dx=0.21) - v[3])/0.01 rtol=1e-9
     @test_throws "derivatives in it are not computed" value_and_jacobian(t.x[3], [Knob(ini, :pz)])
+      # (also in an open line)
+    line = Beamline([Quadrupole(Kn1=0.36, L=0.5), Marker(transport_map=map_), Drift(L=0.5)]; species_ref=Species("electron"), E_ref=5e9)
+    t = lz_twiss(line; rf_on=false, initial=ini)
+    e = [t.x[3], t.beta1[3], t.dbeta2[3]]
+    at(k) = withvalues(() -> value(e), c; k)
+    @test value_and_jacobian(e, [@knob(c.k), Knob(ini, :beta1)])[2][:, 1] ≈ (at(1e-3 + 1e-5) .- at(1e-3 - 1e-5))./2e-5 rtol=1e-6 atol=1e-9
   end
 
   @testset "Derivatives in knobs from one tracking without them" begin

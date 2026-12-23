@@ -265,8 +265,8 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     mine.k)`), in one thread (`_serial`). Two evaluations at the same time that both start one with a shared knob in a
     getter would wait for each other: with n of them, all but one are errors (`_in_circle`). Not seen: a getter whose
     evaluation is done by a task started before it (e.g. a worker that reads a Channel); it can wait for ever.
-  - A transport map or time dependent parameter that reads a knob is an error (a MethodError) where the knobs are set
-    for the whole twiss: with `initial`, `a_initial`, or a length among the knobs. A `DefExpr` works there.
+  - A transport map or time dependent parameter that reads a knob is an error (a MethodError, or of GTPSA) where the knobs are set
+    for the whole twiss: with a length among the knobs, and for open lines with derivatives of order 2 and higher. A `DefExpr` works there.
   - A Python function can only be called in Python's thread: elsewhere `PyFunction` throws `_OneThread`, and
     `_map_threads` then computes everything in the thread of the caller (else a segmentation fault).
   - A function knob or a Controller can set parameters to other values than they have: `_evaluate` sets them first
