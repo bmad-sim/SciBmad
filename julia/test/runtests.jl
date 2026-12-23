@@ -2052,7 +2052,7 @@ using Test
       end
       full = twiss(bl; kw..., tpsa=Descriptor(6, 5), cols=[name])
       @test collect(own) ≈ [getindex(getproperty(full, Symbol(name)), i; t...) for i in [1:10; 11]] rtol=1e-9 atol=1e-10
-      @test value(getindex(getproperty(lz_twiss(bl; kw...), Symbol(name)), 6; t...)) ≈ own[6] rtol=1e-9
+      @test value(getindex(getproperty(lz_twiss(bl; rf_on=false), Symbol(name)), 6; t...)) ≈ own[6] rtol=1e-9
     end
       # At the end of a ring they are those of the ring
     f5 = twiss(bl; kw..., tpsa=Descriptor(6, 5), cols=["phi1", "phi2", "slip", "zadv", "phispin"])
@@ -2079,7 +2079,7 @@ using Test
 
       # Derivatives in knobs, and optimized
     ele, sx = bl.line[1], bl.line[2]
-    exprs(b) = (t = lz_twiss(b; kw...); [t.phi1[6, J1=1], t.slip[end, J1=1], t.phispin[9, J2=1], t.zadv[4, delta=1, J2=1]])
+    exprs(b) = (t = lz_twiss(b; rf_on=false); [t.phi1[6, J1=1], t.slip[end, J1=1], t.phispin[9, J2=1], t.zadv[4, delta=1, J2=1]])
     v, J = value_and_jacobian(exprs(bl), [@knob(ele.Kn1), @knob(sx.Kn2)])
     h = 1e-5
     d1 = (value(exprs(mk(line(0.36 + h)))) .- value(exprs(mk(line(0.36 - h)))))./2h
@@ -2176,10 +2176,10 @@ using Test
         (line, 5, ["beta1", "alpha2", "c12", "phi1", "x", "dx", "dpy_2", "r16", "r52", "slip", "dbeta2", "w1a",
                      "w2", "dphi1_2", "dbeta1_3", "h3000", "dh2000", "h1110", "n0x", "dn0z", "lx", "phispin"],
          ((:q1, (;)), (:q2, (; delta=1)), (:q1, (; delta=2)), (:q1, (; J1=1)), (:etac, (;)), (:etac, (; delta=1)),
-          (:qspin, (;)), (:qspin, (; delta=1))), (rf_on=false, spin=true)),
+          (:qspin, (;)), (:qspin, (; delta=1))), (; rf_on=false)),
         (() -> [line(); rf], 4, ["beta1", "x", "z", "phi3", "zx", "dx", "r56", "h300000", "n0z"],
-         ((:q1, (;)), (:q3, (;)), (:etac, (;)), (:q2, (; J3=1))), (; spin=true)))
-      v0, J0 = complete(l, order, cols, sums; kw...)
+         ((:q1, (;)), (:q3, (;)), (:etac, (;)), (:q2, (; J3=1))), (;)))
+      v0, J0 = complete(l, order, cols, sums; spin=true, kw...)
       b = mk(l())
       t = lz_twiss(b; kw...)
       e = [[getproperty(t, Symbol(c))[6] for c in cols]; [isempty(term) ? getproperty(t, q) :
