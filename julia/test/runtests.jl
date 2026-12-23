@@ -1880,6 +1880,18 @@ using Test
       @test all(v -> vec3(df, v)[1, :] ≈ vec3(df, v)[end, :], ("l", "n", "m"))
       @test abs(rem(df.phispin[end] - tune(tw), 1, RoundNearest)) < 1e-10
     end
+    # The default columns with spin; l and m are orthogonal to n (not to n0) and to each other in all of phase space
+    lnm = [string(a, k) for a in ("l", "n", "m") for k in "xyz"]
+    for (ring, rf_on) in ((mk(cell()), false), (mk([cell(); rf]), true))
+      df = twiss(ring; rf_on, spin=true).df
+      @test names(df) == [names(twiss(ring; rf_on).df); "n0" .* ["x", "y", "z"]; "dn" .* ["x", "y", "z"]; lnm[[1:3; 7:9]]]
+      @test all(v -> vec3(df, v)[1, :] ≈ vec3(df, v)[end, :], ("l", "n0", "m"))
+      f = twiss(ring; rf_on, spin=true, order=2, cols=lnm, as_taylor_series=true).df
+      dots(g) = [maximum(abs, [sum(f[i, a*k]*g(f[i, b*k]) for k in ("x", "y", "z"))[j] for i in 1:size(f, 1)]) for
+                 (a, b) in (("l", "n"), ("m", "n"), ("l", "m")), j in 0:SciBmad.TI.nmonos(f.lx[1])-1]
+      @test maximum(dots(identity)) < 1e-9
+      @test maximum(dots(SciBmad.TI.scalar)[1:2, :]) > 0.1 # (control: the values on the closed orbit)
+    end
       # The dependence on δ, each column with its own orders, against a complete order 4 and against
       # differences of the columns at other δ
     bl = mk(cell())

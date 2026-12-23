@@ -375,7 +375,7 @@ function twiss(
     spinregex = r"^(?:d?(?:[lnm]0?[xyz]|phispin)(?:_[1-9])?|phispin\[.*|as)$"
     if !any(x->occursin(spinregex, x), cols)
       # Then add default cols:
-      spin_cols = ["n0x", "n0y", "n0z", "dnx", "dny", "dnz"]
+      spin_cols = ["n0x", "n0y", "n0z", "dnx", "dny", "dnz", "lx", "ly", "lz", "mx", "my", "mz"]
       default_cols = [something(default_cols, String[]); spin_cols]
       cols = [cols; spin_cols]
     end

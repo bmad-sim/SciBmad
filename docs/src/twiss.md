@@ -462,11 +462,13 @@ field, at the particle's new position, after each pass. The columns `dnx`, `dny`
 derivatives with respect to δ: without synchrotron motion along the closed orbit, which changes with δ (the
 derivatives of `n0x`, `n0y`, `n0z`); with synchrotron motion at fixed `x`, `px`, `y`, `py`, `z`.
 
-All other spins on the closed orbit rotate around `n0`. Two pairs of directions describe this
-rotation:
+All other spins rotate around the spin field n (on the closed orbit, around `n0`). Two pairs of
+directions describe this rotation:
 
-- `lx`, `ly`, `lz` and `mx`, `my`, `mz` are two directions orthogonal to the spin field and to each
-  other, which also repeat themselves after each pass.
+- `lx`, `ly`, `lz` and `mx`, `my`, `mz` (also in the table) are two directions orthogonal to the spin
+  field and to each other, which also repeat themselves after each pass. As n, they are functions
+  of the phase space coordinates (with `as_taylor_series`); the table has their values on the closed
+  orbit.
 - `l0x`, `l0y`, `l0z` and `m0x`, `m0y`, `m0z` are equal to them at the start of the table, and from
   there follow the motion of the spins. They do not repeat themselves.
 
@@ -490,6 +492,11 @@ print(twf.lx[-1], twf.lz[-1])    # (1, 0) at the end, as at the start
 print(twf.l0x[-1], twf.l0z[-1])  # (0.9646, 0.2635)
 print(np.cos(φs), np.sin(φs))    # the same
 ```
+
+Only n is given by the ring: l and m can be turned around it by any angle, so they are a convention
+(on the closed orbit, x and z rotated by the shortest rotation from the vertical to `n0`). Where `n0`
+crosses 30° below the horizontal plane, e.g. in a ring with Siberian snakes, the convention changes,
+and l, m and `phispin` can jump from one row to the next. n, `l0`, `m0` and the spin tune do not.
 
 `phispin` has derivatives with respect to δ and the amplitudes, as the
 [other phase advances](#twiss.advances).
