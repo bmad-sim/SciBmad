@@ -209,7 +209,10 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   those of `deriv` (their own orders). A `TwissExpr` has TPSAs of its own. Exceptions: sources that are none, and with
   derivatives of order 2 and higher in the knobs open lines and the rings they start from, share one Descriptor with
   **all six variables at order v+n** (v: the largest order a quantity needs; n: the total order in the knobs), with the
-  knobs set in the lattice; so has a `TwissExpr` with a length that depends on a knob (`_full_tpsa`). All others:
+  knobs set in the lattice. All others:
+  - Lengths as knobs (`_Knobs.lengths`): `s` of the rows (`_rows_s`; the circumference, `alphac`, the spin phase) and the
+    reference time (`_t_ref0`; `etac`, elements that depend on the time) are Taylor series in the knobs of a chunk. In
+    `_twiss_variation` the change of the reference time is summed up with [w; σ], and chains are compared without the position.
   - Open lines (Dec 2026): `_start_map` gives a at the start in a TPSA with some of the knobs: `initial` evaluated with these
     set, or the map of the source before, which `_store_leaves!` keeps in the shared Descriptor with all knobs
     (`_redescribe` moves the parameters). Sources are computed in the order of their dependence, with the orders (v, d, s)
@@ -266,7 +269,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     getter would wait for each other: with n of them, all but one are errors (`_in_circle`). Not seen: a getter whose
     evaluation is done by a task started before it (e.g. a worker that reads a Channel); it can wait for ever.
   - A transport map or time dependent parameter that reads a knob is an error (a MethodError, or of GTPSA) where the knobs are set
-    for the whole twiss: with a length among the knobs, and for open lines with derivatives of order 2 and higher. A `DefExpr` works there.
+    for the whole twiss: open lines with derivatives of order 2 and higher. A `DefExpr` works there.
   - A Python function can only be called in Python's thread: elsewhere `PyFunction` throws `_OneThread`, and
     `_map_threads` then computes everything in the thread of the caller (else a segmentation fault).
   - A function knob or a Controller can set parameters to other values than they have: `_evaluate` sets them first

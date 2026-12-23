@@ -1976,7 +1976,7 @@ using Test
       @test maximum(x) - minimum(x) < 1e-8
       @test abs(x[1] - nu((0.3, 1.0), 1e-9)) > 1e-7 # (it depends on the amplitudes)
     end
-      # Derivatives in knobs (also a length: another TPSA), and errors
+      # Derivatives in knobs (also a length), and errors
     line = [cell(); cell()]
     ring = mk(line)
     for spin_phase in (nothing, shortest), k in (:Kn1, :L)
@@ -2980,6 +2980,27 @@ using Test
     tg = lz_twiss(lineA; rf_on=false, a_initial=given)
     K = value_and_jacobian([tg.beta1[7], tg.dx[7]], kA)[2]
     @test K ≈ value_and_jacobian([tg.beta1[7], tg.dx[7]], [kA; k_start[1:1]])[2][:, 1:3] && all(iszero, value_and_jacobian([tg.beta1[7]], k_start[1:1])[2])
+      # Lengths: s, the circumference and the reference time behind them change too. That time is read by a kicker that
+      # depends on it (with synchrotron motion: else there is no closed orbit), the knob by a transport map
+    c = Context(k=0.02)
+    reader() = Marker(transport_map=(v, q, p=nothing) -> ((v[1], v[2] - c.k*v[1], v[3], v[4] + c.k*v[3], v[5], v[6]), q))
+    kicker() = Kicker(Kn0L=TimeDependentParam(t -> 1e-5*(1 + 2e6*t), false), L=0.3)
+    bll, blt = mk([line(); reader(); line()]), mk([line(); kicker(); line(); cavity()])
+    tl, tt, tp = lz_twiss(bll; rf_on=false), lz_twiss(blt; damping=false), lz_twiss(bll; rf_on=false, start=5, stop=15, initial=start)
+    for (e, ks) in (([tl.beta1[6], tl.s[9], tl.s[3, 2], tl.x[8], tl.z[9], tl.phi1[13], tl.alphac, tl.etac, tl.dq1, tl.lx[5], tl.phispin[6]],
+                     [@knob(bll.line[4].L), @knob(bll.line[3].L), Knob(c, :k), @knob(bll.line[15].L)]),
+                    ([tt.x[15], tt.px[20], tt.q3, tt.etac], [@knob(blt.line[4].L), @knob(blt.line[22].L), @knob(blt.line[1].Kn1)]),
+                    ([tp.s[7], tp.beta1[15]], [@knob(bll.line[2].L), @knob(bll.line[8].L)]))
+      @test both(e, ks) == (true, true)
+      K = value_and_jacobian(e, ks)[2]
+      for j in eachindex(ks)
+        x0 = SciBmad._knob_value(ks[j])
+        at(x) = (SciBmad.setknobs!(ks[j:j], [x]); value(e))
+        d = (8*(at(x0 + 1e-4) - at(x0 - 1e-4)) - at(x0 + 2e-4) + at(x0 - 2e-4))/12e-4
+        SciBmad.setknobs!(ks[j:j], [x0])
+        @test all(i -> abs(d[i] - K[i,j]) < 1e-5*maximum(abs, K[i,:]) + 1e-9, eachindex(d))
+      end
+    end
       # With radiation, whose maps are not symplectic
     bl9 = mk([line(); line(); cavity()])
     foreach(e -> e.rad_damping = true, bl9.line)

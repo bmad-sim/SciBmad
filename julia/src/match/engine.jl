@@ -14,7 +14,7 @@
 # many knobs, or high orders, the ring is tracked without them instead, and only the elements that they change once
 # more with each (_twiss_variation).
 # The knobs are Taylor series only during a tracking (_tracking_with). (The sources that share a TPSA, see below,
-# and those with lengths that depend on knobs, are computed with the knobs set, first and alone.) Knobs whose state
+# are computed with the knobs set, first and alone.) Knobs whose state
 # is not in the lattice (_is_shared) cannot be private: see _exclusive.
 #
 # An open line starts from a map that depends on the knobs, made in each of its TPSAs (_start_map): from given parameters
@@ -193,11 +193,12 @@ mutable struct _Knobs
   # indexes) computed together
   delta::Bool
   chunks::Vector{Vector{Int}}
+  lengths::Bool # whether lengths of the beamline depend on knobs, and so s and the reference time at the rows
 end
 _Knobs(knobs, x0, orders, mixed, n, threads) =
-  _Knobs(knobs, x0, orders, mixed, n, filter(_is_shared, knobs), threads, Threads.Atomic{Bool}(false), true, Vector{Int}[])
+  _Knobs(knobs, x0, orders, mixed, n, filter(_is_shared, knobs), threads, Threads.Atomic{Bool}(false), true, Vector{Int}[], false)
 _copy_knobs(k::_Knobs, delta) =
-  _Knobs(k.knobs, k.x0, k.orders, k.mixed, k.n, k.shared, k.threads, k.cancel, delta, Vector{Int}[])
+  _Knobs(k.knobs, k.x0, k.orders, k.mixed, k.n, k.shared, k.threads, k.cancel, delta, Vector{Int}[], k.lengths)
 
 # Whether the state of a knob is not (only) in the lattice: that of a function knob, whose functions may use
 # anything, or of an object of the user. All tasks see it when it is set (withvalues cannot make it private)
@@ -344,14 +345,6 @@ function _knobs_tpsa!(k::_Knobs, orders, coast)
   k.chunks = collect.(Iterators.partition(eachindex(k.knobs), chunk))
   return _layout(k, 1:chunk, orders, coast, single)
 end
-# The TPSA if lengths depend on the knobs: all variables to the highest order. The identity is tracked once,
-# with the knobs set in the lattice
-function _full_tpsa(k::_Knobs, orders)
-  V = k.n + maximum(orders)
-  po = max(k.n, maximum(k.orders))
-  return Descriptor(6, V; np=length(k.knobs), po, ko=po, to=V, no=[fill(V, 6); k.orders])
-end
-
 # The chunks of the knobs in which the fixed point is computed
 _fixed_chunks(k::_Knobs) = collect.(Iterators.partition(eachindex(k.knobs), k.n > 1 ? length(k.knobs) :
                                                         cld(length(k.knobs), k.threads)))
@@ -730,7 +723,7 @@ function _run_tasks!(st::_EvalState, sources, pzero)
     k = 0
     for (leaves, task) in calls
       for (i, index) in enumerate(task.knobs.chunks)
-        _store_leaves!(st, task.post(ts[k += 1]), leaves, pzero, index, i == 1)
+        _store_leaves!(st, task.post(ts[k += 1], index), leaves, pzero, index, i == 1)
       end
     end
   end
@@ -762,7 +755,6 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
     end
     return kw
   end
-  full = false
   no_energy() = bl.p_over_q_ref isa TI.AbstractTPS &&
     error("Derivatives in the reference energy are not computed: a knob cannot change it")
   if isnothing(knobs)
@@ -770,7 +762,7 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
     kw = keywords()
   else
     # What depends on the knobs besides the elements' strengths
-    kw, full = _with_knobs(knobs, _linear_tpsa(knobs)) do
+    kw, knobs.lengths = _with_knobs(knobs, _linear_tpsa(knobs)) do
       no_energy()
       for (j, k) in enumerate(knobs.knobs)
         x = _getknob(k)
@@ -796,10 +788,6 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
                       _knobs=knobs, kw..., start...)::Union{Twiss,_TwissTask}
   if isnothing(knobs)
     t = run(D, orders, nothing)
-  elseif full
-    tpsa = _full_tpsa(knobs, orders)
-    start = _is_open(tw) ? (; a_initial=_start_map(st, tw, knobs)(tpsa, eachindex(knobs.knobs)), initial=nothing) : (;)
-    t = _with_knobs(() -> run(tpsa, nothing, nothing; start...), knobs, tpsa)
   else
     t = run(nothing, orders, knobs; _start=_is_open(tw) ? _start_map(st, tw, knobs) : nothing)
   end

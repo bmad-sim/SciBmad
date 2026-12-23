@@ -325,8 +325,13 @@ function twiss(
     tw = twiss(part; at=at_part, in_body_coordinates, rf_on, order, chrom, tpsa,
                _orders, _knobs, _start, initial, a_initial, damping, delta0, v0, spin, spin_phase, base_cols, cols, as_taylor_series,
                coast_tol, symplectic_tol, batch_index)
-    part_table(tw) = _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
-    return tw isa _TwissTask ? _TwissTask(tw.core, tw.setup, tw.orders, tw.fixed, tw.variation, tw.knobs, part_table) : part_table(tw)
+    part_table(tw, s) = _twiss_part_table(tw, bl, i_start, i_stop, locs, s)
+    if !(tw isa _TwissTask)
+      s = first(_location_info(bl, locs, ls))
+      return part_table(tw, hasproperty(tw.df, :s) && eltype(tw.df.s) <: TI.AbstractTPS ? s : scalar.(s))
+    end
+    return _TwissTask(tw.core, tw.setup, tw.orders, tw.fixed, tw.variation, tw.knobs,
+                      (table, index) -> part_table(table, _rows_s(bl, locs, _knobs, tw.setup.tpsa, index)))
   end
 
   if !isnothing(initial)
@@ -465,7 +470,7 @@ function twiss(
   # only at run time, and with coast, spin and as_taylor_series as types: through invokelatest,
   # which inference does not follow (else code inferred for any type, invalidated when packages
   # add methods, e.g. for GPU arrays, would be compiled)
-  setup = (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
+  setup = (; bl, locs, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
        ele_steps, rows, include_start, include_end, a_initial, tpsa,
        v0_and_coast, delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only,
        transfer, spin_phase, start=_start, fixed=nothing, knobs=nothing, variation=nothing)
@@ -477,10 +482,10 @@ function twiss(
   fixed(every_step, order, index) = !isnothing(a_initial) ? (; tr_steps=every_step ? _twiss_linear_steps(Val(coast), setup) : nothing) :
     Base.invokelatest(_twiss_fixed, Val(coast), Val(spin), setup, _knobs, every_step, order, index)
   variation(fixed) = Base.invokelatest(_twiss_variation, Val(coast), Val(spin), setup, fixed, _knobs, orders)
-  return _TwissTask(core, setup, orders, fixed, variation, _knobs, identity)
+  return _TwissTask(core, setup, orders, fixed, variation, _knobs, (table, index) -> table)
 end
 
-# A twiss call with knobs: the tables of the chunks of the knobs, post(core((; setup..., fixed, ...))), from the
+# A twiss call with knobs: the tables of the chunks of the knobs, post(core((; setup..., fixed, ...)), index), from the
 # fixed point as a function of δ and the knobs (setup.start: from that map, of an open line)
 struct _TwissTask
   core::Any
@@ -500,6 +505,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
      ele_steps, rows, include_start, include_end, a_initial, tpsa, v0_and_coast,
      delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer, spin_phase, start, fixed, knobs, variation) = setup
   isnothing(start) || (a_initial = start(tpsa, knobs.index))
+  !isnothing(knobs) && knobs.all.lengths && (s = _rows_s(bl, setup.locs, knobs.all, tpsa, knobs.index))
   beta_gamma_ref = Vector{Float64}(undef, length(s)) # Store the reference energy at each step
   t_ref = Vector{eltype(s)}(undef, length(s)) # Store the reference time at each step (type of the lengths, e.g. TPS for parametric lengths)
 
@@ -600,7 +606,12 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
     _twiss_push_a(maps, isnothing(a0_rows) ? a_initial : inv(a0_rows) ∘ a_initial, canonise, phase, damp, coast, turns,
                   orbit_only, transfer, no_summary)
   coast && !orbit_only && _set_z!(fac, a0s, phi3_or_slip, z_start)
-  _twiss_reference!(beta_gamma_ref, t_ref, tr, js)
+  _twiss_reference!(beta_gamma_ref, t_ref, tr, js, s[1])
+  if !isnothing(variation) && eltype(t_ref) <: TI.AbstractTPS
+    for (p, j) in enumerate(knobs.index), r in eachindex(t_ref)
+      TI.seti!(t_ref[r], _sums_at(variation.changes[j], step_save[r]).t_ref, 6 + p)
+    end
+  end
 
   twi = TwissInternal(s, names, kinds, idxs, beta_gamma_ref, t_ref, fac, a0s, transfers, phi1,
                       phi2, phi3_or_slip, damp1, damp2, damp3, phispin, isnothing(phispin) ? nothing : similar(phispin),
@@ -632,6 +643,12 @@ function _twiss_linear_steps(::Val{coast}, setup) where {coast}
   return _twiss_track(eye, bl, rf_on, batch_index, 0.0, (similar(s, 0), Int[], String[], String[], Int[]),
                       collect(0:last(step_save)), in_body_coordinates, delta_orbit, p_over_q_ref; scalar_params=true)
 end
+
+# s of the locations locs, as functions of the knobs index in the TPSA if lengths depend on knobs
+_rows_s(bl, locs, knobs, tpsa, index) = (s() = first(_location_info(bl, locs, _line_steps(bl)));
+                                         knobs.lengths ? _with_knobs(s, knobs, tpsa, 6, index) : s())
+# The reference time 0 at the start, of the type of the lengths
+_t_ref0(s, knobs, tpsa) = !isnothing(knobs) && knobs.lengths ? zero(TI.mono(tpsa, 1)) : zero(s[1])
 
 # The terms of t in the parameters alone, without δ (and its value)
 function _without_delta(t)
@@ -712,9 +729,8 @@ function _twiss_advances(twi, cache, include_start, include_end)
 end
 
 # The table of the part with the indexes and s of the whole beamline bl (the last row, the end of
-# the part, is the beginning of the element i_stop), its rows at the locations locs of bl (ls:
-# _line_steps of bl)
-function _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
+# the part, is the beginning of the element i_stop), its rows at the locations locs of bl, with these s
+function _twiss_part_table(tw, bl, i_start, i_stop, locs, s)
   df = tw.df
   ends = hasproperty(df, :index) ? findall(==(-1), df.index) : Int[]
   if hasproperty(df, :index)
@@ -731,8 +747,7 @@ function _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
     df.index[ends] .= -1
   end
   if hasproperty(df, :s)
-    s = first(_location_info(bl, locs, ls))
-    df.s .= eltype(df.s) <: TI.AbstractTPS ? s : scalar.(s)
+    eltype(s) <: eltype(df.s) ? (df.s .= s) : (df.s = s) # (lengths before the part can depend on knobs, and those in it not)
   end
   stop = i_stop <= length(bl.line) ? i_stop : nothing
   rows = Dict{Tuple{Int,Int},Int}(l => r for (r, l) in enumerate(locs))
@@ -815,7 +830,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
   v0 = v0_and_coast[1]
   nq = coast ? 4 : 6 # (the coordinates that have a fixed point)
   n_knobs = length(index_all) # (all knobs or none)
-  track(v; kw...) = _twiss_track(v, nothing, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
+  track(v, tpsa; kw...) = _twiss_track(v, nothing, bl, rf_on, batch_index, _t_ref0(s, knobs, tpsa), no_locations, Int[],
                                  in_body_coordinates, p_over_q_ref; kw...).bunch.v
   n0 = nothing
   if spin
@@ -824,7 +839,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
 
   tpsa1 = GTPSA.withdesc(() -> isnothing(knobs) ? Descriptor(6, 1) : _linear_tpsa(knobs, n_knobs))
   eye1 = _twiss_make_identity(v0, tpsa1, Val{coast}(), Val{false}())
-  tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, zero(s[1]), no_locations,
+  tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, _t_ref0(s, knobs, tpsa1), no_locations,
                           every_step ? collect(0:last(step_save)) : Int[], in_body_coordinates,
                           delta_orbit, p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa1, 6, index_all))
   m1 = _twiss_map(eye1, view(tr_steps.bunch.v, 1, :), nothing)
@@ -846,7 +861,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
         x = isnothing(x) ? [sum(eta[k,q]*p[i] for (i, q) in enumerate([1; 1 .+ index]); init=zer) for k in 1:nq] :
                            [_redescribe(t, zer) for t in x]
         v = [(k <= nq ? x[k] : k == 6 ? p[1] + delta_orbit : zer) + (k < 6 || !coast ? v0[k] : 0) for k in 1:6]
-        out = track(reshape(v, 1, 6); with_knobs=_tracking_with(knobs, tpsa_p, 1, index))
+        out = track(reshape(v, 1, 6), tpsa_p; with_knobs=_tracking_with(knobs, tpsa_p, 1, index))
         res = [out[1,k] - v0[k] - x[k] for k in 1:nq]
         x = [x[k] + sum(Ri[k,l]*res[l] for l in 1:nq) for k in 1:nq]
       end
@@ -944,7 +959,8 @@ end
 # Spin: the quaternion Q_r(x) = q_r ... q_1 from the start to r changes with x in the same way, and by the rotation σ_i
 # that the element adds: ∂Q_r/∂k = DQ_r (w_0 + sum of w_i) + Q_r (sum of σ_i), σ_i = Q_i^-1 (∂/∂k (q_i Q_(i-1)) - DQ_i w_i).
 # (As everywhere in twiss, an element multiplies the quaternion from the left.) Coordinates and quaternion are one
-# vector here (1:6 and 7:10), and w and σ too.
+# vector here (1:6 and 7:10), and w and σ too. A length also changes the reference time behind the element, which only
+# elements that depend on the time read.
 # fixed: the fixed point without the knobs (_twiss_fixed; not used for an open line). Returns nothing if the reference energy changes, if the
 # beam does not coast although it should (see below), or if so many elements change that it is not faster
 function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders) where {coast, spin}
@@ -963,21 +979,24 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
   end
   zero_w, zero_k = zero(TI.mono(tpsa_w, 1)), zero(TI.mono(tpsa_k, 1))
   n_knobs = length(knobs.knobs)
-  bunch = Bunch(v=reshape([TI.mono(tpsa_k, i) + 0.0 for i in 1:6], 1, 6),
-                q=spin ? [one(zero_k) zero(zero_k) zero(zero_k) zero(zero_k)] : nothing, t_ref=zero(s[1]),
-                species=bl.species_ref, p_over_q_ref=p_over_q_ref)
   # The chains of kernels of each element (one per slice), where the element i ends at the step ends[i]
-  function prepare(bl, ends)
+  function prepare(bl, ends, tpsa)
+    x = TI.mono(tpsa, 1)
+    bunch = Bunch(v=reshape([TI.mono(tpsa, i) + 0.0 for i in 1:6], 1, 6), q=spin ? [one(x) zero(x) zero(x) zero(x)] : nothing,
+                  t_ref=_t_ref0(s, knobs, tpsa), species=bl.species_ref, p_over_q_ref=p_over_q_ref)
     slices = BTBL.prepare(bunch, bl; scalar_params=false, rf_on, batch_start=batch_index)
     exits = [c.step_exit for c in slices]
     return [slices[searchsortedlast(exits, a)+1:searchsortedlast(exits, b)] for (a, b) in zip([0; ends], ends)]
   end
-  differ(a, b) = any(((x, y),) -> x !== y, zip(a, b))
+  # (all that the kernels use: not the position in the beamline)
+  used(kc) = kc isa BeamTracking.KernelChain ? (kc.chain, kc.transforms_in, kc.transforms_out, kc.ref.L, kc.ref.g, kc.ref.ds_step) : kc
+  differ(a, b) = any(((x, y),) -> used(x.kc) !== used(y.kc), zip(a, b))
   begins = _line_steps(bl)[4]
   # The elements that a knob changes, and those that can read a knob while they are tracked
-  chains0 = prepare(bl, begins[2:end])
+  chains0 = prepare(bl, begins[2:end], tpsa_k)
   all(c -> c.p_over_q_ref_exit === p_over_q_ref, Iterators.flatten(chains0)) || return nothing
-  chains = _with_knobs(() -> prepare(bl, begins[2:end]), knobs, _linear_tpsa(knobs))
+  linear = _linear_tpsa(knobs)
+  chains = _with_knobs(() -> prepare(bl, begins[2:end], linear), knobs, linear)
   reads = [any(c -> _has_functions(ele, c.kc), cs) for (ele, cs) in zip(bl.line, chains0)]
   at = findall(i -> differ(chains[i], chains0[i]) || reads[i], eachindex(chains))
   # Their chains with each knob alone, and which of them it changes. (Prepared with the knobs set: a function knob can
@@ -985,7 +1004,7 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
   ends_at = cumsum(begins[at .+ 1] - begins[at])
   # (none: the knobs only change the start of an open line)
   prepare_at() = isempty(at) ? empty(chains0) :
-    prepare(Beamline(bl.line[at]; species_ref=bl.species_ref, p_over_q_ref=bl.p_over_q_ref, context=bl.context), ends_at)
+    prepare(Beamline(bl.line[at]; species_ref=bl.species_ref, p_over_q_ref=bl.p_over_q_ref, context=bl.context), ends_at, tpsa_k)
   chains = [_with_knobs(prepare_at, knobs, tpsa_k, 6, [j]) for j in 1:n_knobs]
   none = _with_knobs(prepare_at, knobs, tpsa_k, 6, Int[])
   changed = [findall(i -> differ(c[i], none[i]) || reads[at[i]], eachindex(at)) for c in chains]
@@ -1021,22 +1040,23 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
     return [w; σ.q0; σ.q1; σ.q2; σ.q3]
   end
   dk(t) = _redescribe(TI.deriv(t, 7), zero_w)
-  # The sums of [w; σ] for each knob, and the steps from which they hold: those saved in and at the end of the elements it
-  # changes
+  # The sums of [w; σ] and the change of the reference time for each knob, and the steps from which they hold: those saved
+  # in and at the end of the elements it changes
   changes = _map_threads(knobs.cancel, 1:n_knobs) do j
-    sums = [0 => [zero(zero_w) for _ in first(F)]]
+    sums = [(; step=0, w=[zero(zero_w) for _ in first(F)], t_ref=0.0)]
     for i in changed[j]
-      before = last(last(sums))
+      before = last(sums)
       step_in, step_out = begins[at[i]], begins[at[i]+1]
       inside = filter(step -> step_in < step <= step_out, steps)
       x = [_redescribe(t, zero_k) for t in F[row[step_in]]]
       out = _twiss_track(reshape(x[1:6], 1, 6), spin ? reshape(x[7:10], 1, 4) : nothing, bl, rf_on, batch_index,
-                         tr.data.t_ref[row[step_in],2], no_locations, inside .- step_out .+ ends_at[i], in_body_coordinates,
+                         tr.data.t_ref[row[step_in],2] + (knobs.lengths ? before.t_ref*TI.mono(tpsa_k, 7) : 0), no_locations, inside .- step_out .+ ends_at[i], in_body_coordinates,
                          p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa_k, 6, [j]), prepare_with=_ -> chains[j][i])
       for (l, step) in enumerate(inside)
         V = dk.(saved(out, l))
         !coast || TI.norm_tps(V[6]) < 1e-14 || return nothing
-        push!(sums, step => before .+ pull(F[row[step]], V))
+        push!(sums, (; step, w=before.w .+ pull(F[row[step]], V),
+                     t_ref=knobs.lengths ? TI.geti(out.data.t_ref[l,2], 7) : 0.0))
       end
     end
     sums
@@ -1044,14 +1064,14 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
   any(isnothing, changes) && return nothing
 
   if isnothing(start)
-    fixed = _twiss_closure(fixed, D_end, [last(last(sums)) for sums in changes], coast ? 4 : 6, orders[2], tpsa)
+    fixed = _twiss_closure(fixed, D_end, [last(sums).w for sums in changes], coast ? 4 : 6, orders[2], tpsa)
   end
   # The change of the start, where the quaternion is 1
   coordinates(a0) = spin ? [a0.v[1:6]; [a0.q[k] for k in 1:4]] : a0.v[1:6]
   for j in 1:n_knobs
     w0 = pull(coordinates(f0), dk.(coordinates(orbit(tpsa_k, fixed, [j]))))
-    for (_, w) in changes[j]
-      w .= w .+ w0
+    for sums in changes[j]
+      sums.w .= sums.w .+ w0
     end
   end
   js = [row[step] for step in step_save]
@@ -1096,6 +1116,8 @@ _has_functions(ele, kc) = !isnothing(ele.MapParams) || !isnothing(ele.EMFieldPar
   !(kc isa BeamTracking.KernelChain) || # (built when it is tracked)
   any(call -> BeamTracking.static_timecheck(call.args), (kc.chain..., kc.transforms_in..., kc.transforms_out...))
 
+# The sums (_twiss_variation) that hold at a step
+_sums_at(sums, step) = sums[findlast(x -> x.step <= step, sums)]
 # The maps (as template) to the rows with the knobs index as parameters
 function _varied_maps(variation, template, index)
   (; step_save, F, DF, changes) = variation
@@ -1103,7 +1125,7 @@ function _varied_maps(variation, template, index)
     f = [_redescribe(t, template.v[1]) for t in F[r]]
     ords = zeros(Int, TI.ndiffs(template.v[1]))
     for (p, j) in enumerate(index)
-      w = last(changes[j][findlast(c -> first(c) <= step_save[r], changes[j])])
+      w = _sums_at(changes[j], step_save[r]).w
       ords[7:end] .= 0
       ords[6+p] = 1
       df = _times(DF[r], w)
@@ -1246,9 +1268,9 @@ _twiss_maps(m, tr, js) = [_twiss_map(m, view(tr.data.v, 1, :, j, 2), _view_q(tr.
                           for j in js]
 
 # The reference at the rows (the locations js of track), saved by track
-function _twiss_reference!(beta_gamma_ref, t_ref, tr, js)
+function _twiss_reference!(beta_gamma_ref, t_ref, tr, js, zer)
   beta_gamma_ref .= view(tr.data.beta_gamma_ref, js, 2)
-  t_ref .= view(tr.data.t_ref, js, 2)
+  t_ref .= TI.like.(view(tr.data.t_ref, js, 2), Ref(zer)) # (with the type of the lengths, as zer)
   return nothing
 end
 
