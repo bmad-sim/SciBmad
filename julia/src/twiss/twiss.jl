@@ -511,95 +511,66 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   # z of a coasting beam at the start: given, with its dependence on the parameters
   z_start = !coast ? nothing : isnothing(a_initial) ? v0_and_coast[1][5] : _without_delta(a_initial.v[5])
 
-  # The maps are tracked with track, which saves them at the rows (the steps step_save) with the
-  # reference there. If the GTPSA truncation order is uniform, the identity is tracked once: the
-  # maps from the start to the rows, the last one the one-turn map, give a and its value at every
-  # row (a composed with them). Else a is computed from the one-turn map, and the tracking of its
-  # fixed point a0 (below) gives a at the rows too. With a_initial, a_initial is tracked.
+  # The maps from the start to the rows are tracked with track, which saves them there (the steps step_save) with the
+  # reference. Tracked is the translation a0 to the orbit as a function of δ and the parameters: the maps around that
+  # orbit have no constant part, so that a at the start, without a0, composed with them loses no term, whatever the
+  # orders of the TPSA. For an open line a0 is that of a_initial; for a periodic one it is found first. If all orders
+  # of the TPSA are the same, the identity at the closed orbit (a0_rows is nothing) does as well.
+  # The phases of the rows are known modulo 1 (see _store_twiss!). If the rows are not all integration steps they can
+  # be more than half a turn apart, and whole turns come from the linear maps to every step (tr_steps, _twiss_turns)
   locations = (s, idxs, names, kinds, ele_steps)
-  maps = nothing
-  r_and_tunes = nothing
-  tr = nothing
-  # The phases of the rows are known modulo 1 (see _store_twiss!). If the rows are not all
-  # integration steps they can be more than half a turn apart, and whole turns come from the
-  # linear maps to every step (_twiss_turns). A linear twiss without parameters saves its own
-  # tracking at every step for that (tr_steps); else the identity is tracked once more at order 1
+  no_locations = (similar(s, 0), Int[], String[], String[], Int[])
   n_steps_total = last(step_save)
   sparse = length(step_save) < n_steps_total + 1
-  no_locations = (similar(s, 0), Int[], String[], String[], Int[])
+  periodic = isnothing(a_initial)
   tr_steps = nothing
-  a0_rows = nothing
-  if isnothing(a_initial)
+  eye = _twiss_make_identity(v0_and_coast[1], tpsa, Val{coast}(), Val{spin}())
+  track_map(m, locations, steps; kw...) = _twiss_track(m, bl, rf_on, batch_index, zero(s[1]), locations, steps,
+                                                       in_body_coordinates, delta_orbit, p_over_q_ref; kw...)
+  one_turn(m, tr) = _twiss_map(m, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
+  if !periodic
+    a0_rows = NNF.factorise_a0(a_initial)
+  elseif isnothing(fixed) && _check_cachable(tpsa, coast)
+    a0_rows = nothing
+  elseif !isnothing(fixed) || (coast && TI.ndiffs(tpsa) == 6)
+    # From the linear maps (to every step for the whole turns, if needed) and orbits as Taylor series in δ and the
+    # knobs alone
+    if isnothing(fixed)
+      fixed = _twiss_fixed(Val{coast}(), Val{spin}(), setup, nothing, _every_step(setup),
+                           TI.totalord(tpsa) - _order_of_vars(tpsa, 4))
+    end
+    tr_steps = fixed.tr_steps
+    a0_rows = _twiss_a0(eye, fixed, knobs)
+  else
+    a0_rows = _twiss_refined_a0(m -> one_turn(m, track_map(m, no_locations, Int[])), eye, coast)
+  end
+
+  start = something(a0_rows, eye)
+  if !isnothing(variation)
+    tr, js = variation.tr, variation.js
+    maps = _varied_maps(variation, start, knobs.index)
+    m_turn = maps[end]
+  else
+    if isnothing(a0_rows) && sparse && !spin && TI.ndiffs(tpsa) == 6 && TI.totalord(tpsa) == 1
+      # (this is the linear map: saved at every step for the whole turns)
+      tr, js = track_map(start, no_locations, collect(0:n_steps_total)), step_save .+ 1
+      tr_steps = tr
+    else
+      tr = track_map(start, locations, step_save;
+                     with_knobs=isnothing(knobs) ? nothing : _tracking_with(knobs.all, tpsa, 6, knobs.index))
+      js = axes(tr.data.v, 3)
+    end
+    maps = _twiss_maps(start, tr, js)
+    m_turn = one_turn(start, tr)
+  end
+
+  r_and_tunes = nothing
+  if periodic
     n0 = !spin ? nothing : !isnothing(fixed) ? fixed.n0 :
          _twiss_n0(bl, v0_and_coast[1], rf_on, batch_index, p_over_q_ref)
-    eye = _twiss_make_identity(v0_and_coast[1], tpsa, Val{coast}(), Val{spin}())
-    if isnothing(fixed) && _check_cachable(tpsa, coast)
-      if sparse && !spin && TI.ndiffs(tpsa) == 6 && TI.totalord(tpsa) == 1
-        tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations,
-                          collect(0:n_steps_total), in_body_coordinates, delta_orbit, p_over_q_ref)
-        tr_steps = tr
-        maps = _twiss_maps(eye, tr, step_save .+ 1)
-      else
-        tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                          in_body_coordinates, delta_orbit, p_over_q_ref)
-        maps = _twiss_maps(eye, tr, axes(tr.data.v, 3))
-      end
-      a, r, tunes = _a_r_tunes(maps[end], n0)
-    elseif (coast && TI.ndiffs(tpsa) == 6) || !isnothing(fixed)
-      # The fixed point a0 as a function of the parameters (δ and the knobs) comes from the linear maps
-      # (which also give the whole turns of the phases) and orbits as Taylor series in the parameters
-      # alone
-      if isnothing(fixed)
-        fixed = _twiss_fixed(Val{coast}(), Val{false}(), setup, nothing, _every_step(setup),
-                             TI.totalord(tpsa) - _order_of_vars(tpsa, 4))
-      end
-      tr_steps = fixed.tr_steps
-      a0_rows = _twiss_a0(eye, fixed, knobs)
-      if isnothing(variation)
-        tr = _twiss_track(a0_rows, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                          in_body_coordinates, delta_orbit, p_over_q_ref;
-                          with_knobs=isnothing(knobs) ? nothing : _tracking_with(knobs.all, tpsa, 6, knobs.index))
-        maps = _twiss_maps(a0_rows, tr, axes(tr.data.v, 3))
-        m_turn = _twiss_map(a0_rows, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
-      else
-        tr = variation.tr
-        maps = _varied_maps(variation, a0_rows, knobs.index)
-        m_turn = maps[end]
-      end
-      m0 = inv(a0_rows) ∘ m_turn
-      b, r, tunes = _a_r_tunes(m0, n0)
-      a = a0_rows ∘ b
-    else
-      tr0 = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
-                         in_body_coordinates, delta_orbit, p_over_q_ref)
-      a, r, tunes = _a_r_tunes(_twiss_map(eye, view(tr0.bunch.v, 1, :), _view_q(tr0.bunch.q)), n0)
-      # With phase space variables below the maximum order, the one-turn map around the closed
-      # orbit lacks terms (e.g. x^2) that the fixed point's dependence on δ and on parameters
-      # turns into terms of lower order in x, so a is only right to first order in them. Tracking
-      # the fixed point itself (a0, a translation) loses nothing: the one-turn map around it
-      # gives a again, with the error of the fixed point squared each time (a Newton iteration).
-      # The last tracking saves a0 at the rows: composed with inv(a0) ∘ a, which has no constant
-      # part (so nothing is lost either), it gives a there. Around a fixed point right to order p
-      # the terms of order p+2 are wrong at the highest order v of the variables: p = to-v is enough
-      n_refine = max(1, ceil(Int, log2(TI.totalord(tpsa) - _order_of_vars(tpsa, coast ? 4 : 6) + 1)))
-      for k in 1:n_refine
-        a0 = factorise(a; compute_r=Val{false}()).a0
-        if k < n_refine
-          tr0 = _twiss_track(a0, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
-                             in_body_coordinates, delta_orbit, p_over_q_ref)
-        else
-          tr = _twiss_track(a0, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                            in_body_coordinates, delta_orbit, p_over_q_ref)
-          maps = _twiss_maps(a0, tr, axes(tr.data.v, 3))
-          a0_rows = a0
-          tr0 = tr
-        end
-        m0 = inv(a0) ∘ _twiss_map(a0, view(tr0.bunch.v, 1, :), _view_q(tr0.bunch.q))
-        b, r, tunes = _a_r_tunes(m0, n0)
-        a = a0 ∘ b
-      end
-    end
-    a_initial, r_and_tunes = a, (r, tunes)
+    b, r, tunes = _a_r_tunes(isnothing(a0_rows) ? m_turn : inv(a0_rows) ∘ m_turn, n0)
+    a_initial = isnothing(a0_rows) ? b : a0_rows ∘ b
+    r_and_tunes = (r, tunes)
   end
 
   if isnothing(damping)
@@ -621,7 +592,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
 
   turns = nothing
   if (sparse || orbit_only) && !no_summary
-    if isnothing(tr_steps) && !sparse && !isnothing(maps) && isnothing(a0_rows)
+    if isnothing(tr_steps) && !sparse && isnothing(a0_rows)
       tr_steps = tr # (the identity, tracked to every step)
     elseif isnothing(tr_steps)
       tpsa1 = GTPSA.withdesc(() -> Descriptor(6, 1))
@@ -634,23 +605,12 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
     turns = _twiss_turns(tr_steps, a_initial, step_save)
   end
 
-  # a at every row: the maps to the rows (from the start, or the tracked a0) composed with a (or
-  # inv(a0) ∘ a), or a itself tracked
-  if isnothing(maps)
-    tr = _twiss_track(a_initial, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                      in_body_coordinates, delta_orbit, p_over_q_ref)
-    fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phispin =
-      _twiss_push_a(tr, a_initial, canonise, phase, damp, coast, turns, orbit_only, transfer,
-                    no_summary)
-  else
-    a_right = isnothing(a0_rows) ? a_initial : inv(a0_rows) ∘ a_initial
-    fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phispin =
-      _twiss_push_a(maps, a_right, canonise, phase, damp, coast, turns, orbit_only, transfer,
-                    no_summary)
-  end
+  # a at every row
+  fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, phispin =
+    _twiss_push_a(maps, isnothing(a0_rows) ? a_initial : inv(a0_rows) ∘ a_initial, canonise, phase, damp, coast, turns,
+                  orbit_only, transfer, no_summary)
   coast && !orbit_only && _set_z!(fac, a0s, phi3_or_slip, z_start)
-  _twiss_reference!(beta_gamma_ref, t_ref, tr,
-                    tr === tr_steps ? step_save .+ 1 : !isnothing(variation) ? variation.js : axes(tr.data.v, 3))
+  _twiss_reference!(beta_gamma_ref, t_ref, tr, js)
 
   twi = TwissInternal(s, names, kinds, idxs, beta_gamma_ref, t_ref, fac, a0s, transfers, phi1,
                       phi2, phi3_or_slip, damp1, damp2, damp3, phispin, isnothing(phispin) ? nothing : similar(phispin),
@@ -822,6 +782,21 @@ function _check_cachable(tpsa, coast)
   # order n of the composition only needs terms of the maps up to order n), but z of a coasting beam,
   # on which the maps do not depend. Parameters may have lower orders
   return all(i -> _has_power(tpsa, i, TI.totalord(tpsa)), 1:(coast ? 4 : 6))
+end
+
+# The translation a0 to the fixed point as a function of the parameters, for a TPSA of the user whose phase space
+# variables have lower orders than the parameters. The one-turn map around the closed orbit (one_turn(eye)) then lacks
+# terms (e.g. x^2) that the fixed point's dependence on the parameters turns into terms of lower order in x, so its a0
+# is only right to first order in them. The one-turn map around a0 gives a better one, with the error squared each time
+# (a Newton iteration). Around a fixed point right to order p the terms of order p+2 are wrong at the highest order v of
+# the variables: p = to-v is enough
+function _twiss_refined_a0(one_turn, eye, coast)
+  tpsa = _tpsa(first(eye.v))
+  a0 = factorise(normal(one_turn(eye)); compute_r=Val{false}()).a0
+  for _ in 2:ceil(Int, log2(TI.totalord(tpsa) - _order_of_vars(tpsa, coast ? 4 : 6) + 1))
+    a0 = factorise(a0 ∘ normal(inv(a0) ∘ one_turn(a0)); compute_r=Val{false}()).a0
+  end
+  return a0
 end
 
 # The highest order of all the variables that oscillate in the TPSA (the first nq: 4 for a coasting beam, else 6)
@@ -1305,19 +1280,17 @@ function _twiss_turns(tr_steps, a, step_save)
   return turns
 end
 
-# The functions at every row from a at the start: composed with the maps to the rows, or a itself
-# tracked (saved at the rows by track). With only the orbit asked for (orbit_only), the rows only
-# need a0 (the translation to the fixed point, as factorise gives it), and only the first and the
+# The functions at every row from the maps to the rows and a at the start. With only the orbit asked for (orbit_only),
+# the rows only need a0 (the translation to the fixed point, as factorise gives it), and only the first and the
 # last are factorised (for the summary; the last one's phases are unwrapped with turns, and the
 # longitudinal one against the first row; with no_summary, none are). With transfer, also the map
 # from the start to every row around the fixed point at the start (for the r columns): a (before
 # factorise canonises it) composed with the inverse of a at the first row without its translation
 # (which has no constant part, so that nothing is lost when the variables have lower orders than
 # the parameters)
-function _twiss_push_a(maps_or_tr, a_initial, canonise, phase, damp, coast, turns, orbit_only,
+function _twiss_push_a(maps, a_initial, canonise, phase, damp, coast, turns, orbit_only,
                        transfer, no_summary=false)
-  tracked = maps_or_tr isa TrackResult
-  n = tracked ? size(maps_or_tr.data.v, 3) : length(maps_or_tr)
+  n = length(maps)
   fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3 = _twiss_make_base_columns(n, a_initial,
                                                                                phase, damp)
   phispin = isnothing(a_initial.q) ? nothing : Vector{eltype(phase)}(undef, n)
@@ -1325,9 +1298,7 @@ function _twiss_push_a(maps_or_tr, a_initial, canonise, phase, damp, coast, turn
   transfers = Vector{typeof(a_initial)}(undef, transfer ? n : 0)
   a_start_inv = nothing
   for j in 1:n
-    a = tracked ? _twiss_map(a_initial, view(maps_or_tr.data.v, 1, :, j, 2),
-                             _view_q(maps_or_tr.data.q, j)) :
-                  maps_or_tr[j] ∘ a_initial
+    a = maps[j] ∘ a_initial
     if transfer
       if j == 1
         shift = one(a)
