@@ -253,7 +253,8 @@ struct TwissInternal{T,F,M,P,D,S,R}
   damp1::D
   damp2::D
   damp3::D
-  phispin::S # the spin phase advance from the start, modulo 1 (nothing without spin)
+  nuspin::S # the angle of l0 and m0 with respect to the frame of a.q (_frame), modulo 1 (nothing without spin)
+  phispin::S # that with respect to l and m (_set_spin_phase!)
   r_and_tunes::R
   delta0::Float64 # δ of the orbit of a coasting beam
 end

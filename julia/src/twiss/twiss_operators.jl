@@ -1020,13 +1020,36 @@ function _n0k(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   return as_tps ? _linear_coefficient(n, 0, nvars(twi)) : n
 end
 
-# l0 and m0 on the closed orbit: l and m at the start of the table, transported by the spin (not
-# periodic). l and m at the row, rotated around n0 by the spin phase advance ν from the start:
+# l and m: the frame rotated around n, so that l0 and m0 are at the spin phase ψ = phispin from them (they are at
+# ν = nuspin from the frame). ν - ψ is a function of δ and the amplitudes, so that the spin tune with respect to l
+# and m is still one of these alone
+function _lm(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
+  l = _frame(j, twi, cache, Val{as_tps}(), 1, k)
+  m = _frame(j, twi, cache, Val{as_tps}(), 3, k)
+  _check_periodic_spin(twi)
+  if as_tps && !haskey(cache.tps, :cturn)
+    turn = 2*pi*(twi.nuspin[j] - twi.phispin[j])
+    if TI.is_tps(turn) isa TI.IsTPS # (in the phasors: as a function of the coordinates around the orbit)
+      b = inv(twi.a0[j]) ∘ twi.fac[j].a
+      turn = real(turn ∘ ci_map(b)) ∘ inv(b)
+    end
+    cache.tps[:cturn] = TI.like(cos(turn), l)
+    cache.tps[:sturn] = TI.like(sin(turn), l)
+  end
+  c, s = as_tps ? (cache.tps[:cturn], cache.tps[:sturn]) :
+                  reverse(sincospi(2*(scalar(twi.nuspin[j]) - scalar(twi.phispin[j]))))
+  return axis == 1 ? c*l + s*m : c*m - s*l
+end
+_check_periodic_spin(twi) = isnothing(twi.r_and_tunes) &&
+  error("The spin directions l and m and `phispin` need a periodic table (an open line has no spin tune): use l0 and m0")
+
+# l0 and m0 on the closed orbit: the frame at the start of the table, transported by the spin (not
+# periodic). The frame at the row, rotated around n0 by ν from the start:
 # l0 = cos(2πν) l + sin(2πν) m, m0 = -sin(2πν) l + cos(2πν) m
 function _lm0(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
   l = _frame(j, twi, cache, Val{as_tps}(), 1, k)
   m = _frame(j, twi, cache, Val{as_tps}(), 3, k)
-  phi = 2*pi*_phispin(j, twi, cache, Val{as_tps}())
+  phi = 2*pi*(as_tps ? twi.nuspin[j] : scalar(twi.nuspin[j]))
   if as_tps
     nv = nvars(twi)
     l, m = _linear_coefficient(l, 0, nv), _linear_coefficient(m, 0, nv)
@@ -1036,7 +1059,8 @@ function _lm0(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
 end
 
 @inline function _phispin(j, twi, cache, ::Val{as_tps}) where {as_tps}
-  isnothing(twi.phispin) && error("Unable to compute the spin phase advance: please set `spin=true`")
+  isnothing(twi.phispin) && error("Unable to compute the spin phase: please set `spin=true`")
+  _check_periodic_spin(twi)
   return as_tps ? twi.phispin[j] : scalar(twi.phispin[j])
 end
 
@@ -1044,19 +1068,19 @@ end
 @inline _n0y(j, twi, cache, ::Val{as_tps}) where {as_tps} = _n0k(j, twi, cache, Val{as_tps}(), 2)
 @inline _n0z(j, twi, cache, ::Val{as_tps}) where {as_tps} = _n0k(j, twi, cache, Val{as_tps}(), 3)
 
-@inline _lx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 1, 1)
+@inline _lx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 1, 1)
 @inline _nx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 2, 1)
-@inline _mx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 3, 1)
+@inline _mx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 3, 1)
 @inline _l0x(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 1, 1)
 @inline _m0x(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 3, 1)
-@inline _ly(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 1, 2)
+@inline _ly(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 1, 2)
 @inline _ny(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 2, 2)
-@inline _my(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 3, 2)
+@inline _my(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 3, 2)
 @inline _l0y(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 1, 2)
 @inline _m0y(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 3, 2)
-@inline _lz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 1, 3)
+@inline _lz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 1, 3)
 @inline _nz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 2, 3)
-@inline _mz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame(j, twi, cache, Val{as_tps}(), 3, 3)
+@inline _mz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 3, 3)
 @inline _l0z(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 1, 3)
 @inline _m0z(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm0(j, twi, cache, Val{as_tps}(), 3, 3)
 

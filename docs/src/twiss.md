@@ -224,7 +224,7 @@ this page):
 | `zadv` | The change of z from the start of the table, of the orbit and, with amplitudes, of the oscillations (without synchrotron motion), see [Phase advances and slip with amplitudes](#twiss.advances) |
 | `phi1[J1=1]`, `slip[J1=1]`, ... | Derivatives of the phase advances, `slip` and `zadv` with respect to the amplitudes, see [Phase advances and slip with amplitudes](#twiss.advances) |
 | `n0x`, `n0y`, `n0z`, `nx`, `ny`, `nz` | The spin direction on the closed orbit, and the invariant spin field (with `spin=true`, see [Spin](#twiss.spin)) |
-| `lx` … `lz`, `mx` … `mz`, `l0x` … `l0z`, `m0x` … `m0z`, `phispin` | The directions orthogonal to the spin field, and the spin phase advance (with `spin=true`, see [Spin](#twiss.spin)) |
+| `lx` … `lz`, `mx` … `mz`, `l0x` … `l0z`, `m0x` … `m0z`, `phispin` | The directions orthogonal to the spin field, and the spin phase (with `spin=true`, see [Spin](#twiss.spin)) |
 | `h<ijkl>`, `h<ijklmn>` | Resonance driving terms and detuning, see [below](#twiss.h) |
 | `N`, `Vi`, `H1` … `E3`, `a`, `a0`, `a1`, `a2`, `as` | Matrices and maps of the normal form (without synchrotron motion, the terms of the `z` component of `a`, `a0`, `a1`, `a2` at the highest order in δ depend on the truncation: to use these terms alone, compute with one order more in δ) |
 
@@ -463,18 +463,24 @@ derivatives with respect to δ: without synchrotron motion along the closed orbi
 derivatives of `n0x`, `n0y`, `n0z`); with synchrotron motion at fixed `x`, `px`, `y`, `py`, `z`.
 
 All other spins rotate around the spin field n (on the closed orbit, around `n0`). Two pairs of
-directions describe this rotation:
+directions, orthogonal to it and to each other, describe this rotation:
 
-- `lx`, `ly`, `lz` and `mx`, `my`, `mz` (also in the table) are two directions orthogonal to the spin
-  field and to each other, which also repeat themselves after each pass. As n, they are functions
-  of the phase space coordinates (with `as_taylor_series`); the table has their values on the closed
-  orbit.
-- `l0x`, `l0y`, `l0z` and `m0x`, `m0y`, `m0z` are equal to them at the start of the table, and from
-  there follow the motion of the spins. They do not repeat themselves.
+- `l0x`, `l0y`, `l0z` and `m0x`, `m0y`, `m0z` follow the motion of the spins on the closed orbit, from the start of
+  the table. They do not repeat themselves: after one pass they are turned around `n0` by the spin tune.
+- `lx`, `ly`, `lz` and `mx`, `my`, `mz` (also in the table) repeat themselves after each pass. As n,
+  they are functions of the phase space coordinates (with `as_taylor_series`); the table has their
+  values on the closed orbit. There they are the first pair turned back by the spin phase ψ (`phispin`, in units of 2π):
 
-The spin phase advance `phispin` is the angle by which the second pair is rotated with respect to
-the first, from l towards m, in units of 2π and up to a whole number (from 0 to 1). At the end
-of the table it is the spin tune:
+$$
+\mathbf{l} = \cos(2\pi\psi)\,\mathbf{l}_0 - \sin(2\pi\psi)\,\mathbf{m}_0, \qquad
+\mathbf{m} = \sin(2\pi\psi)\,\mathbf{l}_0 + \cos(2\pi\psi)\,\mathbf{m}_0
+$$
+
+Any function ψ(s) that grows by the spin tune in one pass (up to a whole number) gives an l and an m
+that repeat themselves: this is a choice, as is the direction of `l0` at the start. n, `l0`, `m0` and the spin tune do
+not depend on it. By default, ψ = `qspin`⋅s/C with the circumference C: spins then rotate at a constant rate with
+respect to l and m (G. H. Hoffstaetter, *High-Energy Polarized Proton Beams*, Springer, 2006, Eq. (2.50)). At the end
+of the table ψ is the spin tune:
 
 ```{code-cell} julia
 twf = twiss(fodo, spin=true, cols=["lx", "lz", "l0x", "l0z", "phispin"])
@@ -493,13 +499,21 @@ print(twf.l0x[-1], twf.l0z[-1])  # (0.9646, 0.2635)
 print(np.cos(φs), np.sin(φs))    # the same
 ```
 
-Only n is given by the ring: l and m can be turned around it by any angle, so they are a convention
-(on the closed orbit, x and z rotated by the shortest rotation from the vertical to `n0`). Where `n0`
-crosses 30° below the horizontal plane, e.g. in a ring with Siberian snakes, the convention changes,
-and l, m and `phispin` can jump from one row to the next. n, `l0`, `m0` and the spin tune do not.
+The keyword `spin_phase` sets another ψ: a function of `p`, with the position `p.s`, the circumference `p.C`, the
+spin tune `p.qspin`, and `p.n0`, `p.l0`, `p.m0` as vectors. E.g. l as x rotated by the shortest rotation that takes
+the vertical to `n0` (x itself in a flat ring; not defined where `n0` points down, as behind a Siberian snake):
+
+```{code-cell} julia
+function shortest(p)
+  l = [1, 0, 0] .- p.n0[1]/(1 + p.n0[2]) .* (p.n0 .+ [0, 1, 0])
+  return atan(-sum(l .* p.m0), sum(l .* p.l0))/2π
+end
+twl = twiss(fodo, spin=true, spin_phase=shortest)
+extrema(twl.lx[:])                           # (1, 1)
+```
 
 `phispin` has derivatives with respect to δ and the amplitudes, as the
-[other phase advances](#twiss.advances).
+[phase advances](#twiss.advances).
 
 (twiss.open)=
 ## Open lines

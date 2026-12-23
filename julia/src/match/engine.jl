@@ -592,9 +592,13 @@ end
 # orders of their own (x*px and x*y are not in the TPSA)
 function _chunks(k::_Knobs, orders, delta)
   np = length(k.knobs)
-  time(chunk, single) = cld(cld(np, chunk), k.threads)*_pass_time(orders, delta, single, chunk)
-  chunk = cld(np, k.threads)
-  together = (chunk, false, time(chunk, false))
+  # (trackings at the same time slow each other down, by garbage collection and the memory: about 10% for each
+  # more, on the ESR with 2 to 10)
+  function time(chunk, single)
+    runs = cld(np, chunk)
+    return cld(runs, k.threads)*_pass_time(orders, delta, single, chunk)*(1 + 0.1*(min(runs, k.threads) - 1))
+  end
+  together = argmin(last, [(chunk, false, time(chunk, false)) for chunk in unique(cld.(np, 1:k.threads))])
   delta || return together
   apart = (1, true, time(1, true))
   return last(apart) < last(together) ? apart : together
@@ -831,7 +835,7 @@ function _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
   if n > 0
     # (a tracking has an overhead that does not depend on the number of knobs: they are only divided if
     # there are fewer TwissExprs than threads)
-    knobs = _Knobs(seeds, x0, orders, mixed, n, max(1, Threads.nthreads() ÷ max(1, count(own, c.groups))))
+    knobs = _Knobs(seeds, x0, orders, mixed, n, max(1, _n_threads() ÷ max(1, count(own, c.groups))))
   end
   # First the sources that share the TPSA D and the getters, with the knobs set in it
   shared() = begin

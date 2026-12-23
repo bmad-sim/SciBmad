@@ -402,6 +402,10 @@ using Test
       for c in names(tw.df) # (the summary values, e.g. the spin tune, are one-turn quantities)
         x = tw.df[!, c]
         x isa AbstractVector{<:Real} || continue
+        if occursin(r"^[lm][xyz]$", c) # (periodic: an open line has none)
+          @test !hasproperty(to.df, c)
+          continue
+        end
         @test to.df[!, c] ≈ x atol=1e-11
       end
     end
@@ -1892,6 +1896,93 @@ using Test
       @test maximum(dots(identity)) < 1e-9
       @test maximum(dots(SciBmad.TI.scalar)[1:2, :]) > 0.1 # (control: the values on the closed orbit)
     end
+
+      # l and m are l0 and m0 turned back by the spin phase, by default qspin*s/C (Hoffstaetter's book, (2.50)): against
+      # spins tracked along the closed orbit. Another phase gives other l and m, and the same n0, l0, m0 and spin tune
+    function shortest(p) # (l: x̂ rotated by the shortest rotation of ŷ to n0)
+      l = [1, 0, 0] .- p.n0[1]/(1 + p.n0[2]) .* (p.n0 .+ [0, 1, 0])
+      return atan(-sum(l .* p.m0), sum(l .* p.l0))/2π
+    end
+    wave(p) = p.qspin*p.s/p.C + 0.1*sin(2π*p.s/p.C) + 0.2
+    for (line, rf_on) in ((cell(), false), ([cell(); snake(:x); cell(); cell(); snake(:z); cell()], false), ([cell(); rf], true))
+      ring = mk(line)
+      kw = (; rf_on, spin=true, cols=[frame; "phispin"; "x"; "px"; "y"; "py"; "pz"])
+      tw = twiss(ring; kw...)
+      df = tw.df
+      q = track(ring; v0=[df.x[1] df.px[1] df.y[1] df.py[1] 0.0 df.pz[1]], rf_on, spin=true, at=:).data.q[1, :, :, end]
+      function off(df, phase; sgn=1) # (l and m of the table against the tracked spins turned back)
+        l, m = vec3(tw.df, "l0")[1, :], vec3(tw.df, "m0")[1, :]
+        return maximum(axes(df, 1)) do i
+          s, c = sincospi(2*sgn*phase[i])
+          l0, m0 = rotate(q[:, i], l), rotate(q[:, i], m)
+          max(norm(c*l0 - s*m0 - vec3(df, "l")[i, :]), norm(s*l0 + c*m0 - vec3(df, "m")[i, :]))
+        end
+      end
+      uniform = tune(tw)*df.s/df.s[end]
+      @test off(df, uniform) < 1e-12 && df.phispin ≈ uniform
+      @test off(df, uniform; sgn=-1) > 0.1 # (control)
+      for f in (shortest, wave)
+        o = twiss(ring; kw..., spin_phase=f).df
+        @test all(c -> isequal(o[!, c], df[!, c]), ["$v$c" for v in ("n", "n0", "l0", "m0") for c in "xyz"])
+        @test off(o, o.phispin) < 1e-12 && all(v -> vec3(o, v)[1, :] ≈ vec3(o, v)[end, :], ("l", "m")) && !(o.lx ≈ df.lx)
+      end
+      @test twiss(ring; kw..., spin_phase=wave).df.phispin ≈ uniform .+ 0.1*sin.(2π*df.s/df.s[end]) .+ 0.2
+    end
+      # Smooth where n0 turns from up to down (snakes in steps of 3°), where the shortest rotation is not defined
+    turn(axis) = Marker(transport_map=(v, q, p=nothing) -> (v, isnothing(q) ? q : begin
+      s, c = sincospi(1/120)
+      axis === :x ? (c*q[1] - s*q[2], c*q[2] + s*q[1], c*q[3] - s*q[4], c*q[4] + s*q[3]) :
+                    (c*q[1] - s*q[4], c*q[2] - s*q[3], c*q[3] + s*q[2], c*q[4] + s*q[1])
+    end))
+    fine() = [Quadrupole(Kn1=0.36, L=0.5), Drift(L=0.6), SBend(L=1.2, angle=pi/24, n_steps=60), Quadrupole(Kn1=-0.33, L=0.5),
+              Kicker(Ks0L=1e-4, L=0.1), Drift(L=0.6)]
+    ring = mk([fine(); [turn(:x) for _ in 1:60]; fine(); fine(); [turn(:z) for _ in 1:60]; fine()])
+    step(df) = (l = vec3(df, "l"); maximum(i -> norm(l[i+1, :] - l[i, :]), 1:size(l, 1)-1))
+    df = twiss(ring; rf_on=false, spin=true).df
+    @test minimum(df.n0y) < -0.99 && step(df) < 0.15
+    @test step(twiss(ring; rf_on=false, spin=true, spin_phase=shortest).df) > 1 # (control)
+      # Off the orbit: from a point in the ring once around, a spin turns around n with respect to l and m by the same
+      # angle for all phases of the oscillations (a spin tune of the actions alone)
+    sextupoles() = [cell(); Sextupole(Kn2=2.0, L=0.2); cell(); Sextupole(Kn2=-3.0, L=0.2); cell()]
+    ring = mk(sextupoles())
+    for spin_phase in (nothing, shortest)
+      j = 9
+      f = twiss(ring; rf_on=false, spin=true, spin_phase, order=4, cols=[lnm; "a"; "x"; "px"; "y"; "py"], as_taylor_series=true, at=[j]).df
+      at_(t, z) = (r = 0.0; SciBmad.TI.foreach_term((mo, c) -> (all(==(0), mo[5:end]) && (r += c*prod(z .^ mo[1:4]))), t); r)
+      F(z) = [at_(f[1, "$v$c"], z) for c in "xyz", v in "lnm"]
+      function nu(phase, J)
+        w = sqrt(2J) .* [cos(phase[1]), sin(phase[1]), cos(phase[2]), sin(phase[2])]
+        a = f.a[1]
+        z = [at_(a.v[k], w) - scalar(a.v[k]) for k in 1:4]
+        c0 = [scalar(f[1, c]) for c in ("x", "px", "y", "py")]
+        turned = mk(circshift(sextupoles(), 1 - j))
+        r = track(turned; v0=[(z .+ c0)' 0 0], rf_on=false, spin=true).data
+        F1 = F(r.v[1, 1:4, end, end] .- c0)
+        l = rotate(r.q[1, :, end, end], F(z)[:, 1])
+        return mod(atan(sum(l .* F1[:, 3]), sum(l .* F1[:, 1]))/2π, 1)
+      end
+      x = [nu(p, 1e-7) for p in ((0.3, 1.0), (1.7, 4.0), (3.9, 2.2), (5.5, 5.9))]
+      @test maximum(x) - minimum(x) < 1e-8
+      @test abs(x[1] - nu((0.3, 1.0), 1e-9)) > 1e-7 # (it depends on the amplitudes)
+    end
+      # Derivatives in knobs (also a length: another TPSA), and errors
+    line = [cell(); cell()]
+    ring = mk(line)
+    for spin_phase in (nothing, shortest), k in (:Kn1, :L)
+      t = lz_twiss(ring; rf_on=false, spin=true, spin_phase)
+      e = [t.lx[5], t.mz[5], t.phispin[5]]
+      x = getproperty(line[1], k)
+      D = (value_and_jacobian(e, [Knob(line[1], k)], [x + 1e-5])[1] .- value_and_jacobian(e, [Knob(line[1], k)], [x - 1e-5])[1])./2e-5
+      @test value_and_jacobian(e, [Knob(line[1], k)])[2][:, 1] ≈ D rtol=1e-5
+    end
+    @test_throws "up to a whole number" twiss(ring; rf_on=false, spin=true, spin_phase=p -> 0.3*p.s/p.C)
+    @test_throws "up to a whole number" twiss(ring; rf_on=false, spin=true, chrom=1, spin_phase=p -> scalar(p.qspin)*p.s/p.C) # (not for all δ)
+    @test_throws "needs `spin=true`" twiss(ring; rf_on=false, spin_phase=shortest)
+    a = twiss(ring; rf_on=false, spin=true, cols=["a"], as_taylor_series=true, at=[1]).a[1]
+    @test_throws "no `a_initial`" twiss(ring; rf_on=false, a_initial=a, spin_phase=shortest)
+    for c in ("lx", "mz", "phispin")
+      @test_throws "periodic table" twiss(ring; rf_on=false, a_initial=a, cols=[c])
+    end
       # The dependence on δ, each column with its own orders, against a complete order 4 and against
       # differences of the columns at other δ
     bl = mk(cell())
@@ -1968,8 +2059,9 @@ using Test
     end
       # They add up along the line: from element 6 on, started with a there
     tw = twiss(bl; kw..., tpsa=Descriptor(6, 5), cols=["a"], as_taylor_series=true)
-    rest = twiss(bl; kw..., start=6, a_initial=tw.a[6], cols=["phi1", "phi2", "slip", "zadv", "phispin"])
+    rest = twiss(bl; kw..., start=6, a_initial=tw.a[6], cols=["phi1", "phi2", "slip", "zadv"])
     for (name, t) in terms
+      name == "phispin" && continue # (the spin phase is chosen, for a periodic table)
       c, r = getproperty(f5, Symbol(name)), getproperty(rest, Symbol(name))
       @test getindex(r, 11; t...) ≈ getindex(c, 11; t...) - getindex(c, 6; t...) rtol=1e-7 atol=1e-7
     end
@@ -2092,6 +2184,14 @@ using Test
       kn = SciBmad._Knobs(knobs(b), zeros(3), [1, 1, 1], 1, 1, 1)
       @test SciBmad._chunks(kn, SciBmad._col_orders("dbeta2"), true)[1:2] == (3, false)
       @test SciBmad._chunks(kn, SciBmad._col_orders("dbeta1_3"), true)[1:2] == (1, true)
+        # (trackings at the same time are slower than one: with ten threads, ten of them are not taken instead of the one
+        # without knobs. In a _serial, as evaluations with function knobs, there is one thread)
+      kn = SciBmad._Knobs(repeat(knobs(b), 4)[1:10], zeros(10), ones(Int, 10), 1, 1, 10)
+      for c in ("dbeta1", "dbeta2_2", "h3000")
+        orders, delta = SciBmad._col_orders(c), startswith(c, "d")
+        @test last(SciBmad._chunks(kn, orders, delta)) > SciBmad._variation_time(kn, orders, delta)
+      end
+      @test SciBmad._serial(SciBmad._n_threads) == 1 && SciBmad._n_threads() == Threads.nthreads()
       @test all(k -> getproperty(k.obj, k.prop) isa Float64, knobs(b)) # (set back)
     end
 
