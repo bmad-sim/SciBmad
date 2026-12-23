@@ -152,6 +152,7 @@ mutable struct _EvalState
   vals::IdDict{Any,Any}  # values of leaves and (memoized) nodes as Taylor series in the knobs
   maps::IdDict{Any,Any}  # map-valued leaves (e.g. a), in the Descriptor of dzero, with all knobs
   dzero::Any
+  needs::IdDict{Any,Any} # of each TwissExpr (_needs)
 end
 
 function _knob_value(k::Knob)
@@ -609,19 +610,16 @@ _own_tpsa(src, leaves, n) = false
 _is_open(tw) = any(k -> !isnothing(get(getfield(tw, :kwargs), k, nothing)), (:a_initial, :initial))
 _is_map(l) = l.index != 0 && l.col in _MAP_COLS
 
-# For each source the truncation orders that it needs, and whether derivatives in δ and a knob: also those of the open
-# lines that start from its maps. (groups: in dependency order)
+# For each source the truncation orders that it needs, whether derivatives in δ and a knob, and whether spin: also those of
+# the open lines that start from its maps. (groups: in dependency order)
 function _needs(groups)
   needs = IdDict{Any,Any}()
+  add!(src, orders, delta, spin) = (n = get(needs, src, ((1, 1, 1), false, false));
+                                    needs[src] = (max.(n[1], orders), n[2] || delta, n[3] || spin))
   for g in Iterators.reverse(groups)
     g.src isa TwissExpr || continue
-    orders, delta = get(needs, g.src, ((1, 1, 1), false))
-    needs[g.src] = (reduce((a, b) -> max.(a, b), _leaf_orders.(g.leaves); init=orders), delta || any(_leaf_delta, g.leaves))
-    for v in _source_inputs(g.src)
-      v isa _TwissLeaf || continue
-      orders, delta = get(needs, v.tw, ((1, 1, 1), false))
-      needs[v.tw] = (max.(orders, needs[g.src][1]), delta || needs[g.src][2])
-    end
+    foreach(l -> add!(g.src, _leaf_orders(l), _leaf_delta(l), _leaf_spin(l)), g.leaves)
+    foreach(v -> v isa _TwissLeaf && add!(v.tw, needs[g.src]...), _source_inputs(g.src))
   end
   return needs
 end
@@ -692,7 +690,7 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
   isnothing(needs) && return [_run_twiss!(st, tw, leaves, D, dzero, pzero, nothing, nothing)]
   parts = _split_leaves(leaves, knobs)
   return map(parts) do ls
-    orders, delta = length(parts) == 1 ? needs : (reduce((a, b) -> max.(a, b), _leaf_orders.(ls)), any(_leaf_delta, ls))
+    orders, delta = length(parts) == 1 ? needs[1:2] : (reduce((a, b) -> max.(a, b), _leaf_orders.(ls)), any(_leaf_delta, ls))
     _run_twiss!(st, tw, ls, nothing, dzero, pzero, isnothing(knobs) ? nothing : _copy_knobs(knobs, delta), orders)
   end
 end
@@ -754,6 +752,8 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
   # (invokelatest: the values of the keywords are known only at run time; see twiss below)
   function keywords()
     kw = Dict{Symbol,Any}(k => Base.invokelatest(_kwarg_value, v, st, dzero) for (k, v) in getfield(tw, :kwargs))
+    kw[:spin] = last(st.needs[tw])
+    kw[:spin] || delete!(kw, :spin_phase)
     initial = get(kw, :initial, nothing)
     if !isnothing(initial)
       # (its values, read and checked here, where the knobs are set: a Context gives those of the moment)
@@ -822,7 +822,7 @@ function _store_leaves!(st, t, leaves, pzero, index=isnothing(pzero) ? (1:0) : 1
     if l.index == 0
       haskey(t.summ.sdict, Symbol(l.col)) || error(LazyString(
         lazy"twiss did not compute `$(l.col)` here ",
-        "(e.g. `q3` needs RF, `qspin` needs `spin=true`)"))
+        "(e.g. `q3` needs RF)"))
       store!(l, t.summ.sdict[Symbol(l.col)], l.mono)
       continue
     end
@@ -891,7 +891,7 @@ end
 function _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
   x0 = Float64[_knob_value(k) for k in seeds]
   foreach(_check_controller, seeds)
-  st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}(), nothing)
+  st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}(), nothing, _needs(c.groups))
   isnothing(known) || merge!(st.vals, known)
   knobs = nothing
   # The TPSA of the parameters alone, and that of the sources that share one
@@ -919,7 +919,6 @@ function _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
   end
   isnothing(knobs) ? shared() : _with_knobs(shared, knobs, D)
   # Then the others, each with its own TPSAs: those that start from the maps of others after these
-  needs = _needs(c.groups)
   depth = IdDict{Any,Int}()
   for g in c.groups
     depth[g.src] = 1 + maximum(v -> v isa _TwissLeaf ? depth[v.tw] : 0, _source_inputs(g.src); init=0)
@@ -928,7 +927,7 @@ function _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
     sources = Any[]
     for g in c.groups
       depth[g.src] == d && own(g) && (isnothing(known) || !haskey(known, first(g.leaves))) || continue
-      calls = filter(!isnothing, _run_group!(st, _at_level(g.src, fidelity), g.leaves, D, dzero, pzero, knobs, needs[g.src]))
+      calls = filter(!isnothing, _run_group!(st, _at_level(g.src, fidelity), g.leaves, D, dzero, pzero, knobs, st.needs[g.src]))
       isempty(calls) || push!(sources, calls)
     end
     isempty(sources) || _run_tasks!(st, sources, pzero)

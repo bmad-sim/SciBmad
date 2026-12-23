@@ -1712,6 +1712,16 @@ using Test
                  tes.qspin[delta=1, J1=1]]) ≈
           [t6s.qspin[delta=1], t6s.qspin[delta=2], t6s.qspin[J1=1],
            t6s.qspin[delta=1, J1=1]] rtol=1e-8
+      # Spin is tracked if a quantity needs it, also one of a line behind (spin=true does nothing), and a table has the
+      # columns asked for
+    line = Beamline([Quadrupole(Kn1=0.3, L=0.5), Drift(L=0.5)]; species_ref=fodo.species_ref, p_over_q_ref=fodo.p_over_q_ref)
+    tl = lz_twiss(line; a_initial=te.a[end])
+    tw = twiss(fodo; spin=true)
+    @test value([te.qspin, te.n0y[2], te.q1]) ≈ [getterm(tw.qspin), tw.n0y[2], getterm(tw.q1)] rtol=1e-10
+    @test value([tl.n0y[end], tl.beta1[end]]) ≈ (o = twiss(line; a_initial=twiss(fodo; spin=true, cols=["a"], as_taylor_series=true).a[end]); [o.n0y[end], o.beta1[end]]) rtol=1e-10
+    needs(e) = (c = SciBmad._Collection(); foreach(x -> SciBmad._collect!(c, x), e); SciBmad._needs(c.groups))
+    @test last(needs([tl.n0y[end], te.q1])[te]) && !last(needs([tl.beta1[end], te.q1])[te])
+    @test names(twiss(fodo; spin=true, cols=["beta1"]).df) == [SciBmad.base_cols; "beta1"] && "n0x" in names(tw.df)
   end
 
   @testset "Every column at its own truncation orders; slip with δ and amplitudes" begin
@@ -1969,7 +1979,7 @@ using Test
     line = [cell(); cell()]
     ring = mk(line)
     for spin_phase in (nothing, shortest), k in (:Kn1, :L)
-      t = lz_twiss(ring; rf_on=false, spin=true, spin_phase)
+      t = lz_twiss(ring; rf_on=false, spin_phase)
       e = [t.lx[5], t.mz[5], t.phispin[5]]
       x = getproperty(line[1], k)
       D = (value_and_jacobian(e, [Knob(line[1], k)], [x + 1e-5])[1] .- value_and_jacobian(e, [Knob(line[1], k)], [x - 1e-5])[1])./2e-5
@@ -1993,7 +2003,7 @@ using Test
       startswith(c, "d") && @test twiss(bl; kw..., cols=[c]).df[!, c] ≈ t4[!, c] rtol=1e-9 atol=1e-11
     end
       # (the products of δ and a parameter, where the TPSA has just these)
-    t = lz_twiss(bl; rf_on=false, spin=true)
+    t = lz_twiss(bl; rf_on=false)
     k0 = bl.line[1].Kn1
     for D in (Descriptor(6, 2; np=1, to=2, no=ones(Int, 7)), Descriptor(5, 1; np=2, po=2, ko=2, to=2)),
         c in ("lx", "mz", "l0x", "l0z", "m0z")
@@ -2900,7 +2910,7 @@ using Test
       # Spin: with it, behind a snake whose angle is a knob (n0 is horizontal), and with synchrotron motion (also
       # knobs of the cavity, which move the closed orbit in z)
     spin_cols(t, n) = [t.qspin, t.n0x[3], t.n0y[3], t.n0z[8], t.n0y[n], t.l0x[4], t.m0z[7], t.lx[5], t.mz[n], t.phispin[6]]
-    ts = lz_twiss(bl; rf_on=false, spin=true)
+    ts = lz_twiss(bl; rf_on=false)
     for e in (spin_cols(ts, 13), [ts.dn0x[4], ts.dn0x_2[4], ts.qspin[delta=1], ts.dq1], [ts.qspin[J1=1, delta=1], ts.nx[4]])
       @test both(e, knobs) == (true, true)
     end
@@ -2910,13 +2920,13 @@ using Test
       (a*q[1] - b*q[2], a*q[2] + b*q[1], a*q[3] - b*q[4], a*q[4] + b*q[3])
     end), transport_map_params=(DefExpr(c -> c.angle),))
     bl6 = mk([line(); snake; line()]; context=c)
-    t6 = lz_twiss(bl6; rf_on=false, spin=true)
+    t6 = lz_twiss(bl6; rf_on=false)
     @test abs(value(t6.n0y[1])) < 0.01
     k6 = [@knob(bl6.line[1].Kn1), @knob(bl6.line[10].Kn0L), @knob(bl6.line[10].Ks0L), Knob(c, :angle), @knob(bl6.line[13].Kn2)]
     @test both([spin_cols(t6, 14); t6.dn0y_2[4]], k6) == (true, true)
     cavity() = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
     bl7 = mk([line(); line(); cavity()])
-    t7, t8 = lz_twiss(bl7), lz_twiss(bl7; spin=true)
+    t7, t8 = lz_twiss(bl7), lz_twiss(bl7)
     k7 = [[Knob(bl7.line[i], p) for (i, p) in ((1, :Kn1), (2, :Kn2), (10, :Kn0L), (12, :Kn2), (3, :Kn1), (19, :Kn3L))];
           @knob(bl7.line[21].voltage); @knob(bl7.line[21].phi0)]
     e7 = [t7.q1, t7.q3, t7.beta1[6], t7.x[8], t7.z[9], t7.pz[4], t7.c12[5], t7.phi3[13], t7.zx[4], t7.r52[8]]
@@ -2932,7 +2942,7 @@ using Test
     ti = lz_twiss(lineA; rf_on=false, initial=start)
     ta = lz_twiss(lineA; rf_on=false, a_initial=t.a[end])
     tb = lz_twiss(lineB; rf_on=false, a_initial=ta.a[end])
-    tsa = lz_twiss(lineA; rf_on=false, spin=true, a_initial=ts.a[end])
+    tsa = lz_twiss(lineA; rf_on=false, a_initial=ts.a[end])
     trf = lz_twiss(lineA; a_initial=t7.a[end])
     kA = [@knob(lineA.line[1].Kn1), @knob(lineA.line[2].Kn2), @knob(lineA.line[5].Kn0L)]
     kr = [@knob(bl.line[1].Kn1), @knob(bl.line[2].Kn2), @knob(bl.line[10].Kn0L)]
@@ -2965,7 +2975,7 @@ using Test
       # With radiation, whose maps are not symplectic
     bl9 = mk([line(); line(); cavity()])
     foreach(e -> e.rad_damping = true, bl9.line)
-    t9 = lz_twiss(bl9; spin=true)
+    t9 = lz_twiss(bl9)
     e9 = [t9.q1, t9.q3, t9.beta1[6], t9.z[9], t9.damp1, t9.qspin, t9.n0x[3], t9.l0x[4], t9.phispin[6]]
     k9 = [Knob(bl9.line[i], p) for (i, p) in ((1, :Kn1), (2, :Kn2), (10, :Kn0L), (12, :Kn2), (3, :Kn1), (19, :Kn3L), (21, :voltage), (21, :phi0))]
     @test both(e9, k9) == (true, true)

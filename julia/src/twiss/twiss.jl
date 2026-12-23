@@ -148,7 +148,8 @@ keyword arguments:
 - `v0`: Initial guess for the closed orbit finder if `a_initial` is not provided, else setting this 
     will override the orbit expansion origin coordinates in `a_initial.v0`. Not with `initial`,
     which gives the orbit.
-- `spin::Bool`: If `true`, spin is included in the Twiss calculation. Default is `false`, or `true` if 
+- `spin::Bool`: If `true`, spin is included in the Twiss calculation: the spin tune, and `n0x` ... `n0z`, `dnx` ... `dnz`,
+    `lx` ... `mz` in the default table. Default is `false`, or `true` if 
     `a_initial` includes spin.
 - `spin_phase`: The spin phasing function `phispin`, which chooses the periodic spin directions l and m: a function
     of `p`, with the fields `p.s` (from the start of the table), `p.C` (the length of the table, for a ring the
@@ -371,10 +372,11 @@ function twiss(
 
   default_cols = nothing
   if isnothing(cols)
-    if coast
-      cols = TENG_EDWARDS_COAST
-    else
-      cols = TENG_EDWARDS
+    cols = coast ? TENG_EDWARDS_COAST : TENG_EDWARDS
+    if spin
+      # (l and m are periodic: not for an open line)
+      cols = [cols; "n0x"; "n0y"; "n0z"; "dnx"; "dny"; "dnz";
+              isnothing(a_initial) ? ["lx", "ly", "lz", "mx", "my", "mz"] : String[]]
     end
     default_cols = cols
   end
@@ -383,17 +385,6 @@ function twiss(
 
   isnothing(spin_phase) || spin && isnothing(a_initial) ||
     error("`spin_phase` is for the spin directions l and m of a periodic table: it needs `spin=true`, and no `a_initial`")
-  if spin
-    spinregex = r"^(?:d?(?:[lnm]0?[xyz]|phispin)(?:_[1-9])?|phispin\[.*|as)$"
-    if !any(x->occursin(spinregex, x), cols)
-      # Then add default cols:
-      spin_cols = ["n0x", "n0y", "n0z", "dnx", "dny", "dnz"]
-      # (l and m are periodic: not for an open line)
-      isnothing(a_initial) && append!(spin_cols, ["lx", "ly", "lz", "mx", "my", "mz"])
-      default_cols = [something(default_cols, String[]); spin_cols]
-      cols = [cols; spin_cols]
-    end
-  end
 
   # Only the orbit asked for (for a coasting beam also its derivatives in δ, as the dispersion):
   # the rows only need the translation to the fixed point (see _twiss_push_a)
@@ -838,7 +829,7 @@ function _twiss_fixed(::Val{coast}, ::Val{spin}, setup, knobs, every_step, n,
                           delta_orbit, p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa1, 6, index_all))
   m1 = _twiss_map(eye1, view(tr_steps.bunch.v, 1, :), nothing)
   M = [TI.geti(m1.v[i], k) for i in 1:nq, k in 1:6+n_knobs]
-  Ri = inv(I - M[:,1:nq])
+  Ri = NNF.matinv(I - M[:,1:nq])
   eta = Ri*M[:,6:end] # (δ, then the knobs)
   coast || (eta[:,1] .= 0)
   terms = [Pair{Vector{Int},Float64}[[Int(i == p) for i in 1:1+n_knobs] => eta[k,p] for p in 1:1+n_knobs]
@@ -1019,7 +1010,7 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
   # [w; σ] for the change y of f
   function pull(f, y)
     DF = jacobian(f)
-    A = inv([TI.scalar(DF[l,k]) for l in 1:6, k in 1:6])
+    A = NNF.matinv([TI.scalar(DF[l,k]) for l in 1:6, k in 1:6])
     w = _times(A, y)
     for _ in 1:TI.totalord(tpsa_w) # (each gives one more order)
       w = w .+ _times(A, y .- _times(DF, w))
@@ -1073,7 +1064,7 @@ function _twiss_closure(fixed, D_end, ws, nq, d, tpsa)
   of_delta(t, m) = TI.geti(t, 0) * 0 + TI.getm(t, [0, 0, 0, 0, 0, m])
   n = TI.totalord(tpsa) - _order_of_vars(tpsa, nq) # (1 with synchrotron motion: δ is no parameter)
   R = [[of_delta(D_end[l,k], m) for l in 1:nq, k in 1:nq] for m in 0:min(n-1, d)]
-  Ri = inv(I - R[1])
+  Ri = NNF.matinv(I - R[1])
   terms = deepcopy(fixed.terms)
   for t in terms, (m, _) in t
     append!(m, zeros(Int, length(ws)))

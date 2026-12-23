@@ -53,10 +53,11 @@ an error (`_term_orders`, `_has_orders`).
    then `a` itself was tracked), `_twiss_a0` (`_twiss_fixed`), `_twiss_refined_a0` (a TPSA of the user), or none (uniform orders:
    the identity). Open lines agree with tracking `a` to 1e-13 of each column. Tables with few rows cost the same, full default
    tables of the ESR about 10% more (a composition per row: 99 -> 108 ms).
-   **Timings of `twiss` and OpenBLAS:** `inv` of a small matrix (LinearAlgebra, in the inverse of a map in NonlinearNormalForm) wakes
-   the threads of OpenBLAS, which then wait actively: a periodic table of the ESR takes 2.2e9 cycles instead of 0.47e9 with
-   `OPENBLAS_NUM_THREADS=1`, and 4-10% more time. Compare versions with that variable set, by instructions and cycles
-   (`/usr/bin/time -l` on macOS, two numbers of calls); not fixed (Dec 2026).
+   **OpenBLAS:** `inv` of a triangular matrix (LinearAlgebra; the linear part of `a0`, or of `a1` without coupling) wakes the
+   threads of OpenBLAS, also for 6x6, which then wait actively: a periodic table of the ESR took 2.3e9 cycles, 5 cores and
+   4-10% more time. `NNF.matinv` (by LU: the same bits as `inv` for other matrices) does not: 0.47e9. Use it for every
+   matrix here, and no `A \ B`. To compare versions within a few percent count instructions and cycles (`/usr/bin/time -l` on
+   macOS, two numbers of calls).
    **Variables below the maximum order** (`chrom` of at least 1, or a Descriptor with GTPSA
    parameters and the variables at order 1): the one-turn map around the closed orbit then lacks
    the terms (x², ...) that the dependence of the fixed point on δ or on a parameter turns into

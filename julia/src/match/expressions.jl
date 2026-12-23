@@ -170,9 +170,10 @@ end
 The quantities of `twiss(bl; kwargs...)` as expressions ([`SciBmad.LatticeExpr`](@ref)), computed
 only when they are needed (by [`value`](@ref), [`SciBmad.value_and_jacobian`](@ref) or
 [`optimize!`](@ref)), and then only at the locations used. Returns a `SciBmad.TwissExpr`.
-`kwargs` are those of `twiss` (`rf_on`, `a_initial`, `spin`, `delta0`, ...) except `at`, `cols`,
+`kwargs` are those of `twiss` (`rf_on`, `a_initial`, `delta0`, ...) except `at`, `cols`,
 `base_cols`, `as_taylor_series` and `tpsa`, which are set from the expressions. The
-truncation orders are chosen from the quantities used (`order` and `chrom` are ignored).
+truncation orders and whether spin is tracked follow from the quantities used (`order`, `chrom` and
+`spin` are ignored).
 
 `a_initial` may be the `a` of another lazy twiss, e.g. `lz_twiss(line; a_initial=tw.a[end])`,
 to continue the lattice functions of another beamline. `initial` may be a `Context`, whose variables
@@ -207,7 +208,7 @@ The same as for the columns of the result of `twiss` (see [`TwissColumn`](@ref))
 Vectors are elementwise: `tw.beta1["q*"]^2`, `tw.beta1["q*"] <= 30` (one target per element),
 with `sum`, `mean`, `maximum`, `minimum` and `norm`.
 """
-function lz_twiss(bl::Beamline; order=nothing, chrom=nothing, kwargs...)
+function lz_twiss(bl::Beamline; order=nothing, chrom=nothing, spin=nothing, kwargs...)
   isnothing(order) && isnothing(chrom) ||
     @info "`lz_twiss` chooses the truncation orders from the quantities used: `order` and `chrom` are ignored" maxlog=1
   for k in (:at, :cols, :base_cols, :as_taylor_series, :tpsa, :GTPSA_descriptor)
@@ -380,6 +381,8 @@ end
 _leaf_orders(l::_TwissLeaf) = l.index != 0 ? _col_orders(l.col) :
   l.mono == (0, 0, 0, 0) ? (1, 1, 1) :
   max.(_term_orders(_summary_quantity(l), l.mono[1], sum(l.mono[2:4])), 1)
+# Whether a quantity needs spin
+_leaf_spin(l::_TwissLeaf) = l.index == 0 ? l.col == "qspin" : occursin(r"^(?:d?(?:[lnm]0?[xyz]|phispin)(?:_[1-9])?|phispin\[.*|as)$", l.col)
 _summary_quantity(l) = l.col == "qspin" ? :spin : l.col in ("etac", "alphac") ? :slip : :phase
 function _leaf_delta(l::_TwissLeaf)
   return l.index == 0 ? l.mono[1] > 0 || l.col in ("etac", "alphac") : _col_delta(l.col)

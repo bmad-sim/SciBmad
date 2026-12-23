@@ -213,7 +213,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   - Open lines (Dec 2026): `_start_map` gives a at the start in a TPSA with some of the knobs: `initial` evaluated with these
     set, or the map of the source before, which `_store_leaves!` keeps in the shared Descriptor with all knobs
     (`_redescribe` moves the parameters). Sources are computed in the order of their dependence, with the orders (v, d, s)
-    that all lines behind them need (`_needs`; without this ∂²β/∂δ² behind a ring was wrong by its own size). `twiss` tracks
+    and the spin that all lines behind them need (`_needs`: `spin` of `lz_twiss` follows from the quantities, as the orders; without this ∂²β/∂δ² behind a ring was wrong by its own size). `twiss` tracks
     the orbit a0 of that map and composes it with the rest, as for a ring, so `_twiss_variation` only differs by
     `_twiss_closure` (the change of the fixed point). `initial` must be read while the knobs are set: a `Context` gives the
     values of the moment (a knob on its `pz` was a silent 0 in a first version).

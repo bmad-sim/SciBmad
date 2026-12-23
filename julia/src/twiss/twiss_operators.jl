@@ -50,7 +50,7 @@ function _Hk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if mo == 1 || (nn == 6 && !coast)
     if !haskey(cache.matrix, :a1_mat)
       a1_mat = NNF.jacobian(twi.fac[j].a1, NNF.HVARS)
-      a1i_mat = inv(a1_mat)
+      a1i_mat = NNF.matinv(a1_mat)
       cache.matrix[:a1_mat] = a1_mat
       cache.matrix[:a1i_mat] = a1i_mat
     else
@@ -123,7 +123,7 @@ function _Bk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if mo == 1 || (nn == 6 && !coast)
     if !haskey(cache.matrix, :a1_mat)
       a1_mat = NNF.jacobian(twi.fac[j].a1, NNF.HVARS)
-      a1i_mat = inv(a1_mat)
+      a1i_mat = NNF.matinv(a1_mat)
       cache.matrix[:a1_mat] = a1_mat
       cache.matrix[:a1i_mat] = a1i_mat
     else
@@ -375,7 +375,7 @@ function _mik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
   m = twi.transfer[j]
   if !iscoasting(twi) && ndiffs(twi) == 6
     R = NNF.jacobian(m, NNF.VARS)
-    M = R*NNF.jacobian(twi.transfer[end], NNF.VARS)*inv(R)
+    M = R*NNF.jacobian(twi.transfer[end], NNF.VARS)*NNF.matinv(R)
     cache.matrix[:mmat] = M
     return M[i, k]
   end
@@ -1285,7 +1285,7 @@ function _make_h!(j, twi, cache)
   half = a1 ∘ a2 ∘ r ∘ a2i ∘ a1i ∘ a1_lin
   NNF.clear!(a1_lin)
   NNF.setray!(a1_lin.v, v_matrix=I) 
-  NNF.setray!(a1_lin.v, v_matrix=inv(NNF.jacobian(a1, NNF.HVARS)))
+  NNF.setray!(a1_lin.v, v_matrix=NNF.matinv(NNF.jacobian(a1, NNF.HVARS)))
 
   exphc = ci ∘ ri_lin ∘ a1_lin ∘ half ∘ c  
   cache.vf[:h] = log(exphc)
