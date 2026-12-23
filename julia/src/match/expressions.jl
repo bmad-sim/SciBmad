@@ -171,9 +171,9 @@ The quantities of `twiss(bl; kwargs...)` as expressions ([`SciBmad.LatticeExpr`]
 only when they are needed (by [`value`](@ref), [`SciBmad.value_and_jacobian`](@ref) or
 [`optimize!`](@ref)), and then only at the locations used. Returns a `SciBmad.TwissExpr`.
 `kwargs` are those of `twiss` (`rf_on`, `a_initial`, `delta0`, ...) except `at`, `cols`,
-`base_cols`, `as_taylor_series` and `tpsa`, which are set from the expressions. The
-truncation orders and whether spin is tracked follow from the quantities used (`order`, `chrom` and
-`spin` are ignored).
+`base_cols`, `spin`, `as_taylor_series` and `tpsa`, which are set from the expressions: e.g. spin is
+tracked if a quantity needs it. The truncation orders are also chosen from the quantities used (`order`
+and `chrom` are ignored).
 
 `a_initial` may be the `a` of another lazy twiss, e.g. `lz_twiss(line; a_initial=tw.a[end])`,
 to continue the lattice functions of another beamline. `initial` may be a `Context`, whose variables
@@ -208,10 +208,10 @@ The same as for the columns of the result of `twiss` (see [`TwissColumn`](@ref))
 Vectors are elementwise: `tw.beta1["q*"]^2`, `tw.beta1["q*"] <= 30` (one target per element),
 with `sum`, `mean`, `maximum`, `minimum` and `norm`.
 """
-function lz_twiss(bl::Beamline; order=nothing, chrom=nothing, spin=nothing, kwargs...)
+function lz_twiss(bl::Beamline; order=nothing, chrom=nothing, kwargs...)
   isnothing(order) && isnothing(chrom) ||
     @info "`lz_twiss` chooses the truncation orders from the quantities used: `order` and `chrom` are ignored" maxlog=1
-  for k in (:at, :cols, :base_cols, :as_taylor_series, :tpsa, :GTPSA_descriptor)
+  for k in (:at, :cols, :base_cols, :spin, :as_taylor_series, :tpsa, :GTPSA_descriptor)
     haskey(kwargs, k) && error(lazy"lz_twiss sets `$k` itself from the expressions used")
   end
   return TwissExpr(bl, Dict{Symbol,Any}(kwargs))

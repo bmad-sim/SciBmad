@@ -705,7 +705,7 @@ function _run_tasks!(st::_EvalState, sources, pzero)
     fixed(index) = first(tasks).fixed(any(t -> _every_step(t.setup), tasks), order, index)
     k = first(tasks).knobs
     variations = nothing
-    if k.n == 1 && all(t -> !t.setup.in_body_coordinates, tasks) &&
+    if k.n == 1 &&
        sum(t -> _twiss_time(k, t.orders, t.knobs.delta, coast), tasks) <
        sum(t -> last(_chunks(k, t.orders, t.knobs.delta, coast)), tasks)
       # (with one tracking without the knobs)

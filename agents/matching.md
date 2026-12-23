@@ -213,7 +213,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   - Open lines (Dec 2026): `_start_map` gives a at the start in a TPSA with some of the knobs: `initial` evaluated with these
     set, or the map of the source before, which `_store_leaves!` keeps in the shared Descriptor with all knobs
     (`_redescribe` moves the parameters). Sources are computed in the order of their dependence, with the orders (v, d, s)
-    and the spin that all lines behind them need (`_needs`: `spin` of `lz_twiss` follows from the quantities, as the orders; without this ∂²β/∂δ² behind a ring was wrong by its own size). `twiss` tracks
+    and the spin that all lines behind them need (`_needs`: spin follows from the quantities, as the orders; without this ∂²β/∂δ² behind a ring was wrong by its own size). `twiss` tracks
     the orbit a0 of that map and composes it with the rest, as for a ring, so `_twiss_variation` only differs by
     `_twiss_closure` (the change of the fixed point). `initial` must be read while the knobs are set: a `Context` gives the
     values of the moment (a knob on its `pz` was a silent 0 in a first version).
@@ -226,12 +226,12 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     coefficients). High orders in δ: one by one; h terms: together. Several threads: chunks too.
     Both are still needed next to `_twiss_variation` (measured Dec 23 2026, ESR): without the layout with one knob per
     tracking a single knob with derivatives in δ is 7-22% slower, and many knobs where `_twiss_variation` is not possible
-    (`in_body_coordinates`) 50 s instead of 31 s; without the splitting, driving terms of order 4 together with ∂³β/∂δ³ take 1.3
+    (a reference energy that changes) 50 s instead of 31 s; without the splitting, driving terms of order 4 together with ∂³β/∂δ³ take 1.3
     (2 knobs) to 1.75 times (10 knobs) as long. For low orders neither matters.
   - `_TwissTask`: `twiss` with `_knobs` does all that reads the lattice as numbers and returns the
     rest as a task. `_twiss_fixed` finds the fixed point as a function of δ and the knobs (linear maps, then
     Taylor series in the parameters alone), and the table comes from one tracking around it.
-  - `_twiss_variation` (first derivatives, all cases but `in_body_coordinates`; if `_variation_time` is less): ONE
+  - `_twiss_variation` (first derivatives; if `_variation_time` is less): ONE
     tracking without the knobs, one order higher in x, and each element that a knob changes tracked alone with it.
     ∂F_r/∂k = DF_r (w₀ + Σ w_i), w_i = DF_i⁻¹ V_i, with DF_i the derivatives of the map in x (6x6 always; a real inverse, so
     radiation and other maps that are not symplectic are no exception). Spin: ∂Q_r/∂k = DQ_r (w₀ + Σ w_i) + Q_r Σ σ_i,

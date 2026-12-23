@@ -1703,7 +1703,8 @@ using Test
            t5.q1[delta=1, J1=1]] rtol=1e-8
     @test_throws ErrorException te.dq1[J1=1] # (it was q1[J1=1], without the δ)
       # TwissExpr takes the order a term needs, for the spin tune one less than for the tunes
-    tes = lz_twiss(fodo; spin=true)
+    tes = lz_twiss(fodo)
+    @test_throws "lz_twiss sets `spin` itself" lz_twiss(fodo; spin=true)
     t6s = twiss(fodo; tpsa=Descriptor(6, 6), at=[], spin=true)
     @test last(SciBmad._leaf_orders(tes.qspin[delta=1, J1=1])) == 3 &&
           last(SciBmad._leaf_orders(tes.q1[delta=1, J1=1])) == 4 &&
@@ -1712,7 +1713,7 @@ using Test
                  tes.qspin[delta=1, J1=1]]) ≈
           [t6s.qspin[delta=1], t6s.qspin[delta=2], t6s.qspin[J1=1],
            t6s.qspin[delta=1, J1=1]] rtol=1e-8
-      # Spin is tracked if a quantity needs it, also one of a line behind (spin=true does nothing), and a table has the
+      # Spin is tracked if a quantity needs it, also one of a line behind, and a table has the
       # columns asked for
     line = Beamline([Quadrupole(Kn1=0.3, L=0.5), Drift(L=0.5)]; species_ref=fodo.species_ref, p_over_q_ref=fodo.p_over_q_ref)
     tl = lz_twiss(line; a_initial=te.a[end])
@@ -2904,9 +2905,16 @@ using Test
     @test first(both([t5.dq1_2, t5.dbeta1_3[14]], [new_context, @knob(bl5.line[2].Kn2), @knob(bl5.line[15].Kn1)]))
     twice = Knob(() -> bl.line[1].Kn1, v -> (bl.line[1].Kn1 = v))
     @test_throws "same parameter" value_and_jacobian([t.q1], [@knob(bl.line[1].Kn1), twice])
-      # Not worth it with a single knob, and not possible in the coordinates of the body
+      # Not worth it with a single knob
     @test both([t.q1], knobs[1:1], 1.0) == (true, false)
-    @test both([lz_twiss(bl; rf_on=false, in_body_coordinates=true).beta1[6]], knobs) == (true, false)
+      # In the coordinates of the body, also with knobs that move it: rows within misaligned elements
+    moved = [line(); line()]
+    moved[3].y_offset, moved[5].x_offset, moved[5].y_rot, moved[13].x_rot, moved[13].n_steps = 5e-4, 1e-3, 1e-3, 1e-3, 2
+    blb = mk(moved)
+    tb = lz_twiss(blb; rf_on=false, in_body_coordinates=true)
+    @test abs(value(tb.y[3, 1] - lz_twiss(blb; rf_on=false).y[3, 1])) > 1e-4
+    @test both([tb.beta1[3, 2], tb.y[3, 1], tb.px[13, 1], tb.dbeta1[3, 2], tb.n0x[3, 2], tb.x[4]],
+               [@knob(blb.line[1].Kn1), @knob(blb.line[3].y_offset), @knob(blb.line[5].x_offset), @knob(blb.line[13].x_rot)]) == (true, true)
       # Spin: with it, behind a snake whose angle is a knob (n0 is horizontal), and with synchrotron motion (also
       # knobs of the cavity, which move the closed orbit in z)
     spin_cols(t, n) = [t.qspin, t.n0x[3], t.n0y[3], t.n0z[8], t.n0y[n], t.l0x[4], t.m0z[7], t.lx[5], t.mz[n], t.phispin[6]]
