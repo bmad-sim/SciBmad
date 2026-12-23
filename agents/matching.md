@@ -229,7 +229,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     coefficients). High orders in δ: one by one; h terms: together. Several threads: chunks too.
     Both are still needed next to `_twiss_variation` (measured Dec 23 2026, ESR): without the layout with one knob per
     tracking a single knob with derivatives in δ is 7-22% slower, and many knobs where `_twiss_variation` is not possible
-    (a reference energy that changes) 50 s instead of 31 s; without the splitting, driving terms of order 4 together with ∂³β/∂δ³ take 1.3
+    (then `in_body_coordinates`, no exception any more) 50 s instead of 31 s; without the splitting, driving terms of order 4 together with ∂³β/∂δ³ take 1.3
     (2 knobs) to 1.75 times (10 knobs) as long. For low orders neither matters.
   - `_TwissTask`: `twiss` with `_knobs` does all that reads the lattice as numbers and returns the
     rest as a task. `_twiss_fixed` finds the fixed point as a function of δ and the knobs (linear maps, then
@@ -241,8 +241,11 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     σ_i = Q_i⁻¹ (V_q,i - DQ_i w_i), the quaternion of a later element on the left (as everywhere in `twiss`: with a transport
     map that multiplies q from the right, n0 of `twiss` itself is not periodic). Changed elements are found by comparing the
     prepared chains of all their slices (`!==`). Rows within a changed element: its own tracking is saved there too. The
-    trackings with knobs are done instead if the reference energy changes, or if a "coasting" map depends on z or a knob
-    changes pz. `JULIA_DEBUG=SciBmad` (the `@debug` messages of `_run_tasks!`, on which the tests rely) says which way was
+    trackings with knobs are done instead if a "coasting" map depends on z or a knob changes pz. A changed element starts with
+    the reference momentum that `track` saved at its entrance (`reference`), so that it can change along the line: now only
+    as a function of the time (a ramp); for branches of Beamlines with different ones `prepare` needs that of the Beamline of the
+    element. The changed elements are found at a constant reference (chains with a time dependent one are only complete at
+    the call). Not computed: a length as a knob in a ramp (the reference would depend on the knob; an error). `JULIA_DEBUG=SciBmad` (the `@debug` messages of `_run_tasks!`, on which the tests rely) says which way was
     taken; `_VARIATION` forces one or the other in tests. Cost hardly depends on the number of knobs: 252 chromatic and
     driving terms in 34 knobs on an ESR with 5507 elements, 1.13, one thread: 5.5 s (52 s with the knobs in the
     TPSA; 0.9.4: 143 s); agrees with 0.9.4 to 2e-9.

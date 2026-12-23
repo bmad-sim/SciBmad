@@ -771,6 +771,8 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
       end
       keywords(), eltype(_line_steps(bl)[1]) <: TI.AbstractTPS
     end
+    knobs.lengths && bl.p_over_q_ref isa TimeDependentParam &&
+      error("Derivatives in lengths are not computed with a time dependent reference energy")
     for (k, v) in kw
       _has_tps(v) && error(lazy"The keyword `$k` of the lazy twiss depends on a knob: its derivatives are not computed")
     end

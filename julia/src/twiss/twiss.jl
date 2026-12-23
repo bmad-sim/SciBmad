@@ -961,7 +961,7 @@ end
 # (As everywhere in twiss, an element multiplies the quaternion from the left.) Coordinates and quaternion are one
 # vector here (1:6 and 7:10), and w and σ too. A length also changes the reference time behind the element, which only
 # elements that depend on the time read.
-# fixed: the fixed point without the knobs (_twiss_fixed; not used for an open line). Returns nothing if the reference energy changes, if the
+# fixed: the fixed point without the knobs (_twiss_fixed; not used for an open line). Returns nothing if the
 # beam does not coast although it should (see below), or if so many elements change that it is not faster
 function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders) where {coast, spin}
   (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, step_save, v0_and_coast, delta_orbit, tpsa, start) = setup
@@ -979,35 +979,33 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
   end
   zero_w, zero_k = zero(TI.mono(tpsa_w, 1)), zero(TI.mono(tpsa_k, 1))
   n_knobs = length(knobs.knobs)
-  # The chains of kernels of each element (one per slice), where the element i ends at the step ends[i]
-  function prepare(bl, ends, tpsa)
+  # The chains of kernels of the elements index (one per slice), with this reference momentum
+  begins = _line_steps(bl)[4]
+  function prepare(index, reference, tpsa)
+    isempty(index) && return Vector{BTBL.PreKernelChain}[]
     x = TI.mono(tpsa, 1)
     bunch = Bunch(v=reshape([TI.mono(tpsa, i) + 0.0 for i in 1:6], 1, 6), q=spin ? [one(x) zero(x) zero(x) zero(x)] : nothing,
                   t_ref=_t_ref0(s, knobs, tpsa), species=bl.species_ref, p_over_q_ref=p_over_q_ref)
-    slices = BTBL.prepare(bunch, bl; scalar_params=false, rf_on, batch_start=batch_index)
-    exits = [c.step_exit for c in slices]
+    part = Beamline(bl.line[index]; species_ref=bl.species_ref, p_over_q_ref=reference, context=bl.context)
+    slices = BTBL.prepare(bunch, part; scalar_params=false, rf_on, batch_start=batch_index)
+    exits, ends = [c.step_exit for c in slices], cumsum(begins[index .+ 1] - begins[index])
     return [slices[searchsortedlast(exits, a)+1:searchsortedlast(exits, b)] for (a, b) in zip([0; ends], ends)]
   end
   # (all that the kernels use: not the position in the beamline)
   used(kc) = kc isa BeamTracking.KernelChain ? (kc.chain, kc.transforms_in, kc.transforms_out, kc.ref.L, kc.ref.g, kc.ref.ds_step) : kc
   differ(a, b) = any(((x, y),) -> used(x.kc) !== used(y.kc), zip(a, b))
-  begins = _line_steps(bl)[4]
-  # The elements that a knob changes, and those that can read a knob while they are tracked
-  chains0 = prepare(bl, begins[2:end], tpsa_k)
-  all(c -> c.p_over_q_ref_exit === p_over_q_ref, Iterators.flatten(chains0)) || return nothing
+  # The elements that a knob changes, and those that can read a knob while they are tracked. (Found at a constant reference
+  # momentum, on which that does not depend: chains with one that is a function of the time are only complete at a time)
+  line = eachindex(bl.line)
+  chains0 = prepare(line, p_over_q_ref, tpsa_k)
   linear = _linear_tpsa(knobs)
-  chains = _with_knobs(() -> prepare(bl, begins[2:end], linear), knobs, linear)
+  chains = _with_knobs(() -> prepare(line, p_over_q_ref, linear), knobs, linear)
   reads = [any(c -> _has_functions(ele, c.kc), cs) for (ele, cs) in zip(bl.line, chains0)]
-  at = findall(i -> differ(chains[i], chains0[i]) || reads[i], eachindex(chains))
-  # Their chains with each knob alone, and which of them it changes. (Prepared with the knobs set: a function knob can
-  # replace the context)
-  ends_at = cumsum(begins[at .+ 1] - begins[at])
-  # (none: the knobs only change the start of an open line)
-  prepare_at() = isempty(at) ? empty(chains0) :
-    prepare(Beamline(bl.line[at]; species_ref=bl.species_ref, p_over_q_ref=bl.p_over_q_ref, context=bl.context), ends_at, tpsa_k)
-  chains = [_with_knobs(prepare_at, knobs, tpsa_k, 6, [j]) for j in 1:n_knobs]
-  none = _with_knobs(prepare_at, knobs, tpsa_k, 6, Int[])
-  changed = [findall(i -> differ(c[i], none[i]) || reads[at[i]], eachindex(at)) for c in chains]
+  at = findall(i -> differ(chains[i], chains0[i]) || reads[i], line)
+  # Which of them each knob changes. (Prepared with the knobs set: a function knob can replace the context)
+  with(index) = _with_knobs(() -> prepare(at, p_over_q_ref, tpsa_k), knobs, tpsa_k, 6, index)
+  none = with(Int[])
+  changed = [(c = with([j]); [i for (k, i) in enumerate(at) if differ(c[k], none[k]) || reads[i]]) for j in 1:n_knobs]
   _variation_time(knobs, orders, knobs.delta, coast, sum(length, changed)/length(bl.line)) <
     last(_chunks(knobs, orders, knobs.delta, coast)) || return nothing
 
@@ -1019,6 +1017,9 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
   f0 = orbit(tpsa_f, fixed, Int[])
   tr = _twiss_track(f0, bl, rf_on, batch_index, zero(s[1]), no_locations, steps, in_body_coordinates, delta_orbit,
                     p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa_f, 6, Int[]))
+  # (that of the element before, which the coordinates at an entrance are relative to)
+  reference(j) = bl.p_over_q_ref isa TimeDependentParam ? 
+    Beamlines.pc_to_R(bl.species_ref, tr.data.beta_gamma_ref[j,2]*massof(bl.species_ref)) : p_over_q_ref
   saved(tr, j) = spin ? [tr.data.v[1,:,j,2]; tr.data.q[1,:,j,2]] : tr.data.v[1,:,j,2]
   F = [saved(tr, j) for j in eachindex(steps)]
   jacobian(f) = [_redescribe(TI.deriv(t, k), zero_w) for t in f, k in 1:6]
@@ -1046,12 +1047,13 @@ function _twiss_variation(::Val{coast}, ::Val{spin}, setup, fixed, knobs, orders
     sums = [(; step=0, w=[zero(zero_w) for _ in first(F)], t_ref=0.0)]
     for i in changed[j]
       before = last(sums)
-      step_in, step_out = begins[at[i]], begins[at[i]+1]
+      step_in, step_out = begins[i], begins[i+1]
       inside = filter(step -> step_in < step <= step_out, steps)
       x = [_redescribe(t, zero_k) for t in F[row[step_in]]]
       out = _twiss_track(reshape(x[1:6], 1, 6), spin ? reshape(x[7:10], 1, 4) : nothing, bl, rf_on, batch_index,
-                         tr.data.t_ref[row[step_in],2] + (knobs.lengths ? before.t_ref*TI.mono(tpsa_k, 7) : 0), no_locations, inside .- step_out .+ ends_at[i], in_body_coordinates,
-                         p_over_q_ref; with_knobs=_tracking_with(knobs, tpsa_k, 6, [j]), prepare_with=_ -> chains[j][i])
+                         tr.data.t_ref[row[step_in],2] + (knobs.lengths ? before.t_ref*TI.mono(tpsa_k, 7) : 0), no_locations, inside .- step_in, in_body_coordinates,
+                         reference(row[step_in]); with_knobs=_tracking_with(knobs, tpsa_k, 6, [j]),
+                         prepare_with=_ -> only(prepare([i], bl.p_over_q_ref, tpsa_k)))
       for (l, step) in enumerate(inside)
         V = dk.(saved(out, l))
         !coast || TI.norm_tps(V[6]) < 1e-14 || return nothing

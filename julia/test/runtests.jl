@@ -3001,6 +3001,16 @@ using Test
         @test all(i -> abs(d[i] - K[i,j]) < 1e-5*maximum(abs, K[i,:]) + 1e-9, eachindex(d))
       end
     end
+      # A reference energy that is a function of time (a ramp much faster than real ones): an element starts with the
+      # reference momentum of the one before
+    blr = Beamline([line(); line(); cavity()]; species_ref=Species("electron"), E_ref=TimeDependentParam(t -> 5e9 + 3e12*t, false))
+    tr = lz_twiss(blr; damping=false)
+    kr = [@knob(blr.line[1].Kn1), @knob(blr.line[2].Kn2), @knob(blr.line[10].Kn0L), @knob(blr.line[15].Kn1), @knob(blr.line[21].voltage)]
+    er = [tr.q1, tr.q3, tr.beta1[6], tr.x[8], tr.z[9], tr.beta1[3, 2], tr.qspin, tr.n0x[3]]
+    @test both(er, kr) == (true, true)
+    constant = lz_twiss(bl7; damping=false)
+    @test abs(value(tr.beta1[6]) - value(constant.beta1[6])) > 1e-6 # (the ramp shows)
+    @test_throws "time dependent reference energy" value_and_jacobian([tr.q1], [@knob(blr.line[4].L)])
       # With radiation, whose maps are not symplectic
     bl9 = mk([line(); line(); cavity()])
     foreach(e -> e.rad_damping = true, bl9.line)
