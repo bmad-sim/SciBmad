@@ -206,10 +206,19 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   were stale on `main` already (4.5e-15, 4e-12 there too; updated).
 - Engine (`_evaluate`, 0.10): collect the leaves per `TwissExpr` (dependencies such as
   `a_initial=tw.a[end]` first); the knobs that carry derivatives are those varied (order 1) plus
-  those of `deriv` (their own orders). Sources that take maps of others (`a_initial`, `initial`) or
-  are no `TwissExpr` share one Descriptor with **all six variables at order v+n** (v: the largest order a
-  quantity needs; n: the total order in the knobs), with the knobs set in the lattice; so do periodic ones
-  if a length depends on a knob (`_full_tpsa`). All others:
+  those of `deriv` (their own orders). A `TwissExpr` has TPSAs of its own. Exceptions: sources that are none, and with
+  derivatives of order 2 and higher in the knobs open lines and the rings they start from, share one Descriptor with
+  **all six variables at order v+n** (v: the largest order a quantity needs; n: the total order in the knobs), with the
+  knobs set in the lattice; so has a `TwissExpr` with a length that depends on a knob (`_full_tpsa`). All others:
+  - Open lines (Dec 2026): `_start_map` gives a at the start in a TPSA with some of the knobs: `initial` evaluated with these
+    set, or the map of the source before, which `_store_leaves!` keeps in the shared Descriptor with all knobs
+    (`_redescribe` moves the parameters). Sources are computed in the order of their dependence, with the orders (v, d, s)
+    that all lines behind them need (`_needs`; without this ∂²β/∂δ² behind a ring was wrong by its own size). `twiss` tracks
+    the orbit a0 of that map and composes it with the rest, as for a ring, so `_twiss_variation` only differs by
+    `_twiss_closure` (the change of the fixed point). `initial` must be read while the knobs are set: a `Context` gives the
+    values of the moment (a knob on its `pz` was a silent 0 in a first version).
+    Half of the ESR as an open line, ∂²β/∂δ² in 30 knobs, one thread: 1.93 s in one TPSA, 0.16 s now; behind the ring that
+    gives its start 6.4 s and 0.54 s.
   - `_split_leaves`: quantities with derivatives in δ and those without (h terms, tunes) in one or two
     `twiss` calls; `_chunks`: the knobs together with δ a variable (`Descriptor(6, …)`), or one by one
     with δ a parameter (`Descriptor(5, …)`: δ·k needs `ko` = d+1, which with several knobs would keep all

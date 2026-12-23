@@ -17,8 +17,11 @@
 # and those with lengths that depend on knobs, are computed with the knobs set, first and alone.) Knobs whose state
 # is not in the lattice (_is_shared) cannot be private: see _exclusive.
 #
-# If a TwissExpr starts from the map of another one or from given parameters (a_initial, initial), all
-# share one TPSA: for a quantity that needs phase space order v and derivatives of total order n in
+# An open line starts from a map that depends on the knobs, made in each of its TPSAs (_start_map): from given parameters
+# (initial), or from the map of another TwissExpr (a_initial), which is computed before it, with the orders that the
+# line needs (_needs).
+# With derivatives of order 2 and higher in the knobs, the TwissExprs that take maps of others and those whose maps are
+# taken share one TPSA: for a quantity that needs phase space order v and derivatives of total order n in
 # the knobs, all six variables get order v+n. The maps then have every term that the parameter
 # dependent orbit turns into a term of lower order in x (e.g. x^2).
 
@@ -147,7 +150,8 @@ mutable struct _EvalState
   x0::Vector{Float64}
   pvars::Any # the knobs' variables in the parameter-only Descriptor (nothing: no derivatives)
   vals::IdDict{Any,Any}  # values of leaves and (memoized) nodes as Taylor series in the knobs
-  maps::IdDict{Any,Any}  # map-valued leaves (e.g. a), in the twiss Descriptor
+  maps::IdDict{Any,Any}  # map-valued leaves (e.g. a), in the Descriptor of dzero, with all knobs
+  dzero::Any
 end
 
 function _knob_value(k::Knob)
@@ -513,14 +517,45 @@ function _to_p(a::AmplitudeDependentValue, mono4, pzero, index=1:TI.ndiffs(a.tay
          _to_p(a.taylor_series, varmono, pzero, index)
 end
 
-# Copy of the Taylor series t in the Descriptor of zer (terms it does not have are dropped)
-function _redescribe(m::DAMap, zer)
-  _tpsa(first(m.v)) == _tpsa(zer) && return m
+# The map m in the TPSA of zer, with its parameter j (after the six variables) as the parameter to[j] there, without the terms in
+# those that are 0 and those that the TPSA does not have. If into is given, the terms with a parameter are added to it
+function _redescribe(m::DAMap, zer, to, into=nothing)
+  ords = zeros(Int, TI.ndiffs(zer))
+  function move(t, out)
+    TI.foreach_term(t) do mono, c
+      params = findall(!=(0), view(mono, 7:length(mono)))
+      (any(j -> to[j] == 0, params) || !isnothing(into) && isempty(params)) && return
+      ords .= 0
+      ords[1:6] .= view(mono, 1:6)
+      for j in params
+        ords[6+to[j]] = mono[6+j]
+      end
+      TI.trysetm!(out, c, ords)
+    end
+    return out
+  end
+  out(k) = isnothing(into) ? zero(zer) : into.v[k]
+  v = [move(m.v[k], out(k)) for k in 1:6] # (the rows of the parameters are the identity)
+  q = isnothing(m.q) ? nothing : [move(m.q[k], isnothing(into) ? zero(zer) : into.q[k]) for k in 1:4]
+  isnothing(into) || return into
   nv = NNF.nvars(m)
-  v = [_redescribe(t, zer) for t in m.v]
-  q = isnothing(m.q) ? nothing : [_redescribe(m.q.q0, zer), _redescribe(m.q.q1, zer),
-                                  _redescribe(m.q.q2, zer), _redescribe(m.q.q3, zer)]
   return DAMap(v0=m.v0, v=v, q=q, s=m.s, nv=nv, np=TI.ndiffs(zer) - nv)
+end
+# (the parameters of a map given by the user are none of the knobs)
+_redescribe(m::DAMap, zer) = _tpsa(first(m.v)) == _tpsa(zer) ? m : _redescribe(m, zer, zeros(Int, TI.ndiffs(first(m.v)) - 6))
+
+# a_initial of an open line as a function of the TPSA and of the knobs index in it
+_start_map(st, tw, knobs) = (tpsa, index) -> begin
+  zer = zero(TI.mono(tpsa, 1))
+  a = get(getfield(tw, :kwargs), :a_initial, nothing)
+  if a isa _TwissLeaf
+    to = zeros(Int, length(knobs.knobs))
+    to[index] .= eachindex(index)
+    return _redescribe(st.maps[a], zer, to)
+  end
+  return _with_knobs(knobs, tpsa, 6, index) do
+    isnothing(a) ? _twiss_initial_map(_kwarg_value(getfield(tw, :kwargs)[:initial], st, zer), tpsa) : _kwarg_value(a, st, zer)
+  end
 end
 
 function _kwarg_value(v, st, dzero)
@@ -569,14 +604,31 @@ function _check_open_line(bl, v0::Matrix, kw)
 end
 
 # Whether the quantities of a TwissExpr have a TPSA of their own (see the top)
-_own_tpsa(tw::TwissExpr, leaves) =
-  all(k -> isnothing(get(getfield(tw, :kwargs), k, nothing)), (:a_initial, :initial)) &&
-  !any(l -> l.index != 0 && l.col in _MAP_COLS, leaves)
-_own_tpsa(src, leaves) = false
+_own_tpsa(tw::TwissExpr, leaves, n) = n <= 1 || !_is_open(tw) && !any(_is_map, leaves)
+_own_tpsa(src, leaves, n) = false
+_is_open(tw) = any(k -> !isnothing(get(getfield(tw, :kwargs), k, nothing)), (:a_initial, :initial))
+_is_map(l) = l.index != 0 && l.col in _MAP_COLS
+
+# For each source the truncation orders that it needs, and whether derivatives in δ and a knob: also those of the open
+# lines that start from its maps. (groups: in dependency order)
+function _needs(groups)
+  needs = IdDict{Any,Any}()
+  for g in Iterators.reverse(groups)
+    g.src isa TwissExpr || continue
+    orders, delta = get(needs, g.src, ((1, 1, 1), false))
+    needs[g.src] = (reduce((a, b) -> max.(a, b), _leaf_orders.(g.leaves); init=orders), delta || any(_leaf_delta, g.leaves))
+    for v in _source_inputs(g.src)
+      v isa _TwissLeaf || continue
+      orders, delta = get(needs, v.tw, ((1, 1, 1), false))
+      needs[v.tw] = (max.(orders, needs[g.src][1]), delta || needs[g.src][2])
+    end
+  end
+  return needs
+end
 
 # The leaves of a TwissExpr as computed together: one or two twiss calls, whichever is estimated faster
 function _split_leaves(leaves, knobs)
-  (isnothing(knobs) || knobs.n > 1) && return [leaves]
+  (isnothing(knobs) || knobs.n > 1 || any(_is_map, leaves)) && return [leaves]
   with = filter(_leaf_delta, leaves)
   (isempty(with) || length(with) == length(leaves)) && return [leaves]
   without = filter(!_leaf_delta, leaves)
@@ -635,13 +687,13 @@ function _pass_time((v, d, s), delta, single, chunk, coast)
 end
 
 # The twiss calls for all quantities used of a TwissExpr
-function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, knobs=nothing)
-  if _own_tpsa(tw, leaves)
-    return [_run_twiss!(st, tw, ls, nothing, dzero, pzero,
-                        isnothing(knobs) ? nothing : _copy_knobs(knobs, any(_leaf_delta, ls)))
-            for ls in _split_leaves(leaves, knobs)]
-  else
-    return [_run_twiss!(st, tw, leaves, D, dzero, pzero, nothing)]
+# (needs: of a source with TPSAs of its own, see _needs)
+function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, knobs=nothing, needs=nothing)
+  isnothing(needs) && return [_run_twiss!(st, tw, leaves, D, dzero, pzero, nothing, nothing)]
+  parts = _split_leaves(leaves, knobs)
+  return map(parts) do ls
+    orders, delta = length(parts) == 1 ? needs : (reduce((a, b) -> max.(a, b), _leaf_orders.(ls)), any(_leaf_delta, ls))
+    _run_twiss!(st, tw, ls, nothing, dzero, pzero, isnothing(knobs) ? nothing : _copy_knobs(knobs, delta), orders)
   end
 end
 
@@ -686,10 +738,10 @@ function _run_tasks!(st::_EvalState, sources, pzero)
   end
   return
 end
-function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, knobs)
+function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, knobs, orders)
   bl = getfield(tw, :bl)
   cols = unique!(String[l.col for l in leaves if l.index != 0 && l.col != "s"])
-  needmaps = any(l -> l.index != 0 && l.col in _MAP_COLS, leaves)
+  needmaps = any(_is_map, leaves)
   for l in leaves
     if l.step > 0
       l.step < _nsteps(bl, l.index) || error(LazyString(
@@ -700,9 +752,16 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
   # (the rows: exactly the locations of the expressions)
   at = _Locations([(l.index, l.step) for l in leaves if l.index != 0])
   # (invokelatest: the values of the keywords are known only at run time; see twiss below)
-  keywords() = Dict{Symbol,Any}(k => Base.invokelatest(_kwarg_value, v, st, dzero)
-                                for (k, v) in getfield(tw, :kwargs))
-  orders = isnothing(D) ? reduce((a, b) -> max.(a, b), _leaf_orders.(leaves)) : nothing
+  function keywords()
+    kw = Dict{Symbol,Any}(k => Base.invokelatest(_kwarg_value, v, st, dzero) for (k, v) in getfield(tw, :kwargs))
+    initial = get(kw, :initial, nothing)
+    if !isnothing(initial)
+      # (its values, read and checked here, where the knobs are set: a Context gives those of the moment)
+      _initial_v0(initial, get(kw, :delta0, nothing))
+      kw[:initial] = Dict(k => scalar(_initial_get(initial, k, 0.0)) for k in _INITIAL_KEYS if !isnothing(_initial_get(initial, k, nothing)))
+    end
+    return kw
+  end
   full = false
   no_energy() = bl.p_over_q_ref isa TI.AbstractTPS &&
     error("Derivatives in the reference energy are not computed: a knob cannot change it")
@@ -727,21 +786,22 @@ function _run_twiss!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero, kno
   # (invokelatest: the values of kw are known only at run time; see twiss below)
   get(kw, :a_initial, nothing) isa DAMap &&
     Base.invokelatest(_check_open_line, bl, kw[:a_initial], kw)
-  if !isnothing(get(kw, :initial, nothing)) # (the orbit of initial, its values as numbers)
-    Base.invokelatest(_check_open_line, bl,
-                      first(_initial_v0(kw[:initial], get(kw, :delta0, nothing))), kw)
-  end
+  isnothing(get(kw, :initial, nothing)) ||
+    Base.invokelatest(_check_open_line, bl, first(_initial_v0(kw[:initial], get(kw, :delta0, nothing))), kw)
   # (invokelatest: the keywords are known only at run time, and inference does not follow it;
   # else twiss inferred for any keywords, invalidated when packages add methods, would be compiled)
-  run(tpsa, orders, knobs) =
+  run(tpsa, orders, knobs; start...) =
     Base.invokelatest(twiss, bl; at=at, cols=cols, base_cols=["index", "s"], tpsa,
                       as_taylor_series=(!isnothing(pzero) || needmaps), _orders=orders,
-                      _knobs=knobs, kw...)::Union{Twiss,_TwissTask}
-  if full
+                      _knobs=knobs, kw..., start...)::Union{Twiss,_TwissTask}
+  if isnothing(knobs)
+    t = run(D, orders, nothing)
+  elseif full
     tpsa = _full_tpsa(knobs, orders)
-    t = _with_knobs(() -> run(tpsa, nothing, nothing), knobs, tpsa)
+    start = _is_open(tw) ? (; a_initial=_start_map(st, tw, knobs)(tpsa, eachindex(knobs.knobs)), initial=nothing) : (;)
+    t = _with_knobs(() -> run(tpsa, nothing, nothing; start...), knobs, tpsa)
   else
-    t = run(D, orders, knobs)
+    t = run(nothing, orders, knobs; _start=_is_open(tw) ? _start_map(st, tw, knobs) : nothing)
   end
   t isa _TwissTask && return leaves => t # (for _run_tasks!)
   _store_leaves!(st, t, leaves, pzero)
@@ -767,8 +827,10 @@ function _store_leaves!(st, t, leaves, pzero, index=isnothing(pzero) ? (1:0) : 1
       continue
     end
     x = df[_twiss_row(t, (l.index, l.step)), l.col]
-    if l.col in _MAP_COLS
-      st.maps[l] = x
+    if _is_map(l)
+      # (without knobs in its own TPSA; else in that with all of them: the terms with the knobs index of each table)
+      st.maps[l] = isnothing(pzero) || _tpsa(x.v[1]) == _tpsa(st.dzero) ? x :
+                   first ? _redescribe(x, st.dzero, index) : _redescribe(x, st.dzero, index, st.maps[l])
     else
       store!(l, x, (0, 0, 0, 0, 0, 0))
     end
@@ -829,7 +891,7 @@ end
 function _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
   x0 = Float64[_knob_value(k) for k in seeds]
   foreach(_check_controller, seeds)
-  st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}())
+  st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}(), nothing)
   isnothing(known) || merge!(st.vals, known)
   knobs = nothing
   # The TPSA of the parameters alone, and that of the sources that share one
@@ -838,8 +900,8 @@ function _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
   po = max(n, maximum(orders; init=0))
   D = n > 0 ? Descriptor(6, V; np=length(orders), po, ko=po, to=V, no=[fill(V, 6); orders]) : Descriptor(6, V)
   pzero = n > 0 ? zero(st.pvars[1]) : nothing
-  dzero = zero(first(vars(D)))
-  own(g) = g.src isa TwissExpr && _own_tpsa(g.src, g.leaves)
+  dzero = st.dzero = zero(first(vars(D)))
+  own(g) = _own_tpsa(g.src, g.leaves, n)
   if n > 0
     # (a tracking has an overhead that does not depend on the number of knobs: they are only divided if
     # there are fewer TwissExprs than threads)
@@ -856,14 +918,21 @@ function _evaluate_sources(c, seeds, orders, mixed, n, known, fidelity)
     end
   end
   isnothing(knobs) ? shared() : _with_knobs(shared, knobs, D)
-  # Then the others, each with its own TPSAs
-  sources = Any[]
+  # Then the others, each with its own TPSAs: those that start from the maps of others after these
+  needs = _needs(c.groups)
+  depth = IdDict{Any,Int}()
   for g in c.groups
-    own(g) && (isnothing(known) || !haskey(known, first(g.leaves))) || continue
-    calls = filter(!isnothing, _run_group!(st, _at_level(g.src, fidelity), g.leaves, D, dzero, pzero, knobs))
-    isempty(calls) || push!(sources, calls)
+    depth[g.src] = 1 + maximum(v -> v isa _TwissLeaf ? depth[v.tw] : 0, _source_inputs(g.src); init=0)
   end
-  isempty(sources) || _run_tasks!(st, sources, pzero)
+  for d in 1:maximum(values(depth); init=0)
+    sources = Any[]
+    for g in c.groups
+      depth[g.src] == d && own(g) && (isnothing(known) || !haskey(known, first(g.leaves))) || continue
+      calls = filter(!isnothing, _run_group!(st, _at_level(g.src, fidelity), g.leaves, D, dzero, pzero, knobs, needs[g.src]))
+      isempty(calls) || push!(sources, calls)
+    end
+    isempty(sources) || _run_tasks!(st, sources, pzero)
+  end
   return st
 end
 

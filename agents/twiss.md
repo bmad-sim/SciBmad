@@ -39,7 +39,7 @@ an error (`_term_orders`, `_has_orders`).
    terms of the tracked map only give x² terms, which are truncated anyway (Nov 2026; before, `a`
    was tracked once more). With an `a_initial` it is tracked itself.
    `beta_gamma_ref` and `t_ref` of the rows come from the result.
-4. `factorise` (NNF) of `a`, then `_twiss_push_a`: per row `a = map ∘ a` (or the tracked `a`) and
+4. `factorise` (NNF) of `a`, then `_twiss_push_a`: per row `a = map ∘ a` and
    `factorise` (canonise level from `canonise_phase_damp`; 0 at order 1) with fresh phases: the
    phases from the start mod 1, unwrapped against the previous row; when the rows are not all
    integration steps, their whole turns come from the order-1 maps at every step (`_twiss_turns`,
@@ -48,6 +48,10 @@ an error (`_term_orders`, `_has_orders`).
    The slip of a coasting beam and the damping are totals. Old and new agree to round-off (23
    cases), except the self-detuning with variable orders below the total order (an artifact of the
    truncation either way; with complete orders they agree to all digits).
+   **One way to the maps at the rows** (`_twiss_core`, Dec 2026): the translation `a0` to the orbit is tracked, `a` at a
+   row is the map to it composed with inv(`a0`) ∘ `a`. Only where `a0` comes from differs: `a_initial` (an open line; until
+   then `a` itself was tracked), `_twiss_a0` (`_twiss_fixed`), `_twiss_refined_a0` (a TPSA of the user), or none (uniform orders:
+   the identity). Open lines agree with tracking `a` to 1e-13 of each column.
    **Variables below the maximum order** (`chrom` of at least 1, or a Descriptor with GTPSA
    parameters and the variables at order 1): the one-turn map around the closed orbit then lacks
    the terms (x², ...) that the dependence of the fixed point on δ or on a parameter turns into

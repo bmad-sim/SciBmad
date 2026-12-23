@@ -2918,6 +2918,44 @@ using Test
     for e in (e7, [real(t7.h300000[1]), imag(t7.h210000[13])], [real(t7.h220000[1]), t7.q3[J1=1]], e8, [t8.qspin[J3=1], t8.nx[4]])
       @test both(e, k7) == (true, true)
     end
+      # Open lines: from given parameters, some of them knobs, and from the map of a ring or of another line, whose knobs
+      # change the start (the orders that the last line needs are those of all before it)
+    part() = [Quadrupole(Kn1=0.3, L=0.4), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.0, angle=0.04), Quadrupole(Kn1=-0.35, Ks1=0.02, L=0.4), Kicker(Kn0L=1e-5, Ks0L=2e-5), Drift(L=0.5)]
+    start = Context(beta1=8.0, alpha1=-0.5, beta2=6.0, alpha2=0.3, c12=0.02, dx=0.3, dpx=0.01, x=1e-3, y=-5e-4, z=1e-3)
+    lineA, lineB = mk(part()), mk(part())
+    ti = lz_twiss(lineA; rf_on=false, initial=start)
+    ta = lz_twiss(lineA; rf_on=false, a_initial=t.a[end])
+    tb = lz_twiss(lineB; rf_on=false, a_initial=ta.a[end])
+    tsa = lz_twiss(lineA; rf_on=false, spin=true, a_initial=ts.a[end])
+    trf = lz_twiss(lineA; a_initial=t7.a[end])
+    kA = [@knob(lineA.line[1].Kn1), @knob(lineA.line[2].Kn2), @knob(lineA.line[5].Kn0L)]
+    kr = [@knob(bl.line[1].Kn1), @knob(bl.line[2].Kn2), @knob(bl.line[10].Kn0L)]
+    cols(t) = [t.beta1[7], t.alpha2[4], t.x[7], t.z[7], t.phi1[5], t.c12[7], t.r12[7]]
+    chromatic(t) = [t.dx[7], t.slip[7], t.dbeta1_2[7], t.w1a[5]]
+    k_start = [Knob(start, k) for k in (:beta1, :alpha2, :c12, :dx, :x, :z)]
+    line_cases = [([cols(ti); chromatic(ti)], [kA; k_start], [1e-4, 1e-2, 1e-6, 1e-3, 1e-4, 1e-4, 1e-4, 1e-5, 1e-4]), (cols(ti), k_start[1:2], [1e-3, 1e-4]),
+                  ([cols(ta); chromatic(ta); t.q1; ta.dphi1[5]], [kA; kr], [1e-4, 1e-2, 1e-6, 1e-4, 1e-2, 1e-6]),
+                  ([cols(tb); tb.dbeta1[7]; ta.beta2[4]], [@knob(lineB.line[1].Kn1); kA; kr], [1e-4, 1e-4, 1e-2, 1e-6, 1e-4, 1e-2, 1e-6]),
+                  ([tsa.n0x[7], tsa.n0y[7], tsa.l0x[7], tsa.m0z[4], tsa.dn0x[7], tsa.beta1[7]], [kA; kr], [1e-4, 1e-2, 1e-6, 1e-4, 1e-2, 1e-6]),
+                  ([trf.beta1[7], trf.x[7], trf.pz[7], trf.z[7], trf.zx[4]], [kA; k7[[1, 2, 3, 7]]], [1e-4, 1e-2, 1e-6, 1e-4, 1e-2, 1e-6, 1e4])]
+    for (e, ks, hs) in line_cases
+      @test both(e, ks) == (true, true)
+      K = value_and_jacobian(e, ks)[2]
+      for (j, h) in enumerate(hs)
+        x0 = SciBmad._knob_value(ks[j])
+        at(x) = (SciBmad.setknobs!(ks[j:j], [x]); value(e))
+        d = (8*(at(x0 + h) - at(x0 - h)) - at(x0 + 2h) + at(x0 - 2h))/12h
+        SciBmad.setknobs!(ks[j:j], [x0])
+        @test all(i -> abs(d[i] - K[i,j]) < 1e-5*maximum(abs, K[i,:]) + 1e-9, eachindex(d))
+      end
+    end
+      # (a map of the user with GTPSA parameters of its own: they are none of the knobs)
+    D = Descriptor(6, 2; np=1, to=3)
+    own = mk(line()); own.line[1].Kn1 += GTPSA.prms(D)[1]
+    given = twiss(own; rf_on=false, tpsa=D, cols=["a"], at=[1]).a[1]
+    tg = lz_twiss(lineA; rf_on=false, a_initial=given)
+    K = value_and_jacobian([tg.beta1[7], tg.dx[7]], kA)[2]
+    @test K ≈ value_and_jacobian([tg.beta1[7], tg.dx[7]], [kA; k_start[1:1]])[2][:, 1:3] && all(iszero, value_and_jacobian([tg.beta1[7]], k_start[1:1])[2])
       # With radiation, whose maps are not symplectic
     bl9 = mk([line(); line(); cavity()])
     foreach(e -> e.rad_damping = true, bl9.line)
