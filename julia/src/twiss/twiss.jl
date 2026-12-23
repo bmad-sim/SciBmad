@@ -1124,7 +1124,7 @@ function _initial_v0(initial, delta0)
   !isnothing(pz) && !isnothing(delta0) && error("Give δ either as `pz` of `initial` or `delta0`")
   any(d -> d isa TI.AbstractTPS && d != scalar(d), (pz, delta0)) && error(LazyString(
     "δ (`pz` of `initial`, or `delta0`) depends on a knob or a GTPSA parameter: derivatives in it are not computed. ",
-    "Those in δ are e.g. `tw.dbeta1` or `tw.beta1[loc, delta=1]`"))
+    "Those in δ are columns, e.g. `cols=[\"dbeta1\"]`"))
   orbit = (_initial_get(initial, :x, 0.0), _initial_get(initial, :px, 0.0),
            _initial_get(initial, :y, 0.0), _initial_get(initial, :py, 0.0),
            _initial_get(initial, :z, 0.0), something(pz, delta0, 0.0))

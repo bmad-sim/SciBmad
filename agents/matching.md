@@ -244,7 +244,10 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   - Knobs whose state is not in the lattice (`_is_shared`: function knobs, objects of the user) cannot be private: an
     evaluation with one runs alone (`_exclusive`; all others wait, as they may read what it sets: `DefExpr(() ->
     mine.k)`), in one thread (`_serial`). Two evaluations at the same time that both start one with a shared knob in a
-    getter would wait for each other: the last one is an error (`_in_circle`).
+    getter would wait for each other: with n of them, all but one are errors (`_in_circle`). Not seen: a getter whose
+    evaluation is done by a task started before it (e.g. a worker that reads a Channel); it can wait for ever.
+  - A transport map or time dependent parameter that reads a knob is an error (a MethodError) where the knobs are set
+    for the whole twiss: with `initial`, `a_initial`, or a length among the knobs. A `DefExpr` works there.
   - A Python function can only be called in Python's thread: elsewhere `PyFunction` throws `_OneThread`, and
     `_map_threads` then computes everything in the thread of the caller (else a segmentation fault).
   - A function knob or a Controller can set parameters to other values than they have: `_evaluate` sets them first

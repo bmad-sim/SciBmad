@@ -2481,6 +2481,9 @@ using Test
                     callback=r -> (push!(seen, qf.Kn1); qd.x_offset = 1e-3; value(t.q1)))
     @test seen == [k0, k0] && qd.x_offset == 1e-3 && qf.Kn1 == res.x[1]
     qd.x_offset = 0.0
+    quiet = Base.CoreLogging.NullLogger()
+    @test optimize!(vary=Knob(qf, :Kn1; lower=0.35, upper=0.37), minimize=(t.q1 - 0.05)^2, solver=CMAES(), maxiter=1,
+                    callback=r -> Base.CoreLogging.with_logger(() -> value(t.q1), quiet)) isa SciBmad.OptimizeResult
 
       # No call waits for ever for others: optimizations in getters of simultaneous evaluations; one that ends, and one
       # evaluation with a function knob, while others run all the time; a task in the setter of a function knob
@@ -2510,7 +2513,7 @@ using Test
     r3, r4 = ring(), ring()
     both = Controller((r3.line[1], :Kn1) => (ele; k) -> k, (r4.line[1], :Kn1) => (ele; k) -> k; vars=(; k=0.36))
     started, go = Base.Event(), Base.Event()
-    task = Threads.@spawn optimize!(vary=Knob(r4.line[3], :Kn1; lower=-0.4, upper=-0.3), minimize=abs2(tune(r4) - 0.05),
+    task = Threads.@spawn optimize!(vary=Knob(r4.line[3], :Kn1; lower=-0.36, upper=-0.34), minimize=abs2(tune(r4) - 0.05),
                                     solver=CMAES(), maxiter=1, callback=_ -> (notify(started); wait(go)))
     wait(started)
     @test_throws "set_knobs=false" optimize!(vary=@knob(both.k), targets=[tune(r3) == goal[1]])
@@ -2547,7 +2550,7 @@ using Test
     w = Any[0.0]
     function during(f, r; kwargs...) # f() while an optimization of r runs
       started, go = Base.Event(), Base.Event()
-      task = Threads.@spawn optimize!(vary=Knob(r.line[3], :Kn1; lower=-0.4, upper=-0.3), minimize=abs2(tune(r) - 0.05),
+      task = Threads.@spawn optimize!(vary=Knob(r.line[3], :Kn1; lower=-0.36, upper=-0.34), minimize=abs2(tune(r) - 0.05),
                                       solver=CMAES(), maxiter=1, callback=_ -> (notify(started); wait(go)); kwargs...)
       wait(started)
       try
@@ -2585,7 +2588,7 @@ using Test
     notify(go)
     @test fetch(task) != r5.line[1].Kn1 == 0.36 && clean()
 
-      # Two evaluations that each start one with a function knob: one is an error, instead of both waiting for ever. A task
+      # Two evaluations that each start one with a function knob: all but one are errors, instead of both waiting for ever. A task
       # with another function knob in the setter of one
     both_run, n_run = Base.Event(), Threads.Atomic{Int}(0)
     inner_shared(o) = lazy(() -> (Threads.atomic_add!(n_run, 1) == 1 && notify(both_run); wait(both_run);
@@ -2610,7 +2613,7 @@ using Test
     other = Threads.@spawn value(lazy(() -> (wait(go); 0.0)))
     timedwait(() -> !isempty(SciBmad._WAITING), 20.0)
     notify(started)
-    timedwait(() -> length(SciBmad._EVALUATIONS) == 1 && !isempty(SciBmad._WAITING), 20.0)
+    timedwait(() -> any(e -> !e.alone, SciBmad._EVALUATIONS) && any(e -> e.alone, SciBmad._WAITING), 20.0)
     @test !istaskdone(task) && !istaskdone(other)
     schedule(task, InterruptException(); error=true)
     @test finished([task]) && istaskfailed(task)

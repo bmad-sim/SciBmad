@@ -214,7 +214,7 @@ _exclusive(f, shared) = withvalues() do
 end
 # f() as an evaluation with the private values me, alone or not. (With waits=false: nothing if it would have to wait)
 function _running(f, me, alone; waits=true)
-  new = _Evaluation(me, alone, _OUTSIDE[])
+  new = _Evaluation(me, alone, _outside_of())
   try
     lock(_EVALUATIONS_CHANGED) do
       push!(_WAITING, new)
@@ -282,11 +282,16 @@ end
 # called by it to see and change the lattice itself (_outside, also in the tasks that this code starts)
 function _is_around(p)
   q = Beamlines._private()
-  return !isnothing(q) && _is_within(q, p) || any(x -> x === p, _OUTSIDE[])
+  return !isnothing(q) && _is_within(q, p) || any(x -> x === p, _outside_of())
 end
 _is_within(q, p) = q === p || (!isnothing(q.parent) && _is_within(q.parent, p))
 const _OUTSIDE = Beamlines.ScopedValue{Tuple}(())
-_outside(f, calls...) = Beamlines.with(f, _OUTSIDE => (_OUTSIDE[]..., calls...))
+# (in the task too: with_logger drops scoped values on Julia 1.10, as for the private values of Beamlines)
+_outside_of() = get(task_local_storage(), :scibmad_outside, _OUTSIDE[])::Tuple
+function _outside(f, calls...)
+  all_calls = (_outside_of()..., calls...)
+  return Beamlines.with(() -> task_local_storage(f, :scibmad_outside, all_calls), _OUTSIDE => all_calls)
+end
 
 # The values of the knobs, not while another evaluation has set shared ones. (In a withvalues of its own: reading a
 # vector there makes a private copy of its object, which must not stay for the call around this)
@@ -447,9 +452,9 @@ function _check_groups(exprs, knobs)
       dict = getfield(ele, :pdict).dict
       for T in types
         get(set, get(dict, T, nothing), dict) === dict || throw(_KnobError(LazyString(
-          lazy"A knob sets a parameter of the `$(nameof(T))` of an element that another one (`$(ele.name)`) has too (the same ",
-          lazy"object): give each its own, e.g. `b.$(nameof(T)) = deepcopy(a.$(nameof(T)))`. To set both with one knob, use a ",
-          "variable of the Beamline's context or a Controller")))
+          lazy"A knob sets a parameter of the `$(nameof(T))` of an element that another one ($(repr(ele.name))) has too (the ",
+          lazy"same object): give each its own, e.g. `b.$(nameof(T)) = deepcopy(a.$(nameof(T)))`. One knob can then set both ",
+          "with a variable of the Beamline's context or a Controller")))
       end
       haskey(dict, InheritParams) || break
       ele = dict[InheritParams].parent

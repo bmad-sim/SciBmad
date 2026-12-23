@@ -423,7 +423,8 @@ no radiation damping. Radiation damping is turned on per element with `rad_dampi
 [Integration Steps and Slices](#track.steps)), and then also gives the summary values `damp1`,
 `damp2`, `damp3`.
 
-The tunes and the phase advances are then functions of the three actions, and not of δ:
+The tunes and the phase advances are then functions of the three actions, and not of δ (with radiation
+damping, of the actions at the start of the table):
 {jl}`twiss(fodorf, order=3).q1[J3=1]`{py}`sb.twiss(fodorf, order=3).q1(J3=1)` is the derivative with
 respect to the action of mode 3. This also holds for the damping decrements.
 

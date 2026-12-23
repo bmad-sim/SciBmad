@@ -299,7 +299,7 @@ setknobs!(prob, results[1].x) # the one chosen
 
 The lattice must not be changed meanwhile. A knob that is a pair of functions, or a property of an object of your
 own, cannot be private: everything sees what it sets. An evaluation with one runs alone and in one thread, while
-others wait. Direct calls of `twiss`, `track` and `dynamic_aperture` in other tasks do not wait: do not mix them with such knobs.
+others wait. Several simultaneous evaluations whose getters each start one with such a knob are an error. Direct calls of `twiss`, `track` and `dynamic_aperture` in other tasks do not wait: do not mix them with such knobs.
 :::
 
 Setting a knob sets the parameter, as `qf.Kn1 = 0.38` does. If the parameter was set to a deferred
