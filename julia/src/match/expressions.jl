@@ -108,7 +108,7 @@ function _setknob!(k::Knob, v)
     if T === eltype(a) && !(k.obj isa Controller)
       a[k.index] = v
     else
-      b = copyto!(similar(a, T), a)
+      b = map!(x -> TI.like(x, v), similar(a, T), a)
       b[k.index] = v
       setproperty!(k.obj, k.prop, b)
     end

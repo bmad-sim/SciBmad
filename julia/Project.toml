@@ -63,7 +63,7 @@ SIMD = "3.7.1"
 SparseArrays = "1.10"
 StaticArrays = "1.9.14"
 Statistics = "1"
-TPSAInterface = "0.4"
+TPSAInterface = "0.4.1"
 julia = "1.10"
 
 [extras]

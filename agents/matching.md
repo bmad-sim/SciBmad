@@ -252,6 +252,9 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
     `_map_threads` then computes everything in the thread of the caller (else a segmentation fault).
   - A function knob or a Controller can set parameters to other values than they have: `_evaluate` sets them first
     (private), else the trackings with and without the knobs are of different lattices.
+  - A number next to a TPS takes its Descriptor with `TI.like(x, refs...)` (parameter groups in Beamlines, strengths in
+    BeamTracking, `_line_s`, `_setknob!`): never convert it by the type (`convert`, `T(x)`, `T[...]`), which uses the
+    current Descriptor. Only numbers that functions of the user convert (`[c.k, 0.0]`) need the current one.
   - The current Descriptor is that of `GTPSA.withdesc` in `_with_knobs` and `_twiss_track` (a transport map
     can convert numbers). `_map_threads` waits for all tasks before an error goes on, and `cancel` stops the others.
   - `_check_controller`: a `Controller` whose functions use the present value of what they set (`ele.Kn1 + d`) is an

@@ -83,9 +83,10 @@ function _line_s(L)
   ends = accumulate(+, L; init=0f0) # (s at the end of every element, as Beamlines sums them)
   T = isconcretetype(eltype(ends)) ? eltype(ends) : isempty(ends) ? Float32 : typeof(last(ends))
   s = Vector{T}(undef, length(L) + 1)
-  s[1] = 0f0
-  s[2:end] .= ends
-  return s, convert(Vector{T}, L)
+  ref = isempty(ends) ? 0f0 : last(ends) # (a TPS if any length is: numbers become TPSs of its TPSA)
+  s[1] = TI.like(0f0, ref)
+  s[2:end] .= TI.like.(ends, Ref(ref))
+  return s, convert(Vector{T}, TI.like.(L, Ref(ref)))
 end
 
 _step_s(s, L, n, i, k) = k == 0 ? s[i] : s[i] + k*L[i]/n[i]

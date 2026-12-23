@@ -2647,6 +2647,19 @@ using Test
     end
   end
 
+  @testset "Lengths that are TPSs, of any Descriptor" begin
+    # s and the lengths of a line are TPSs of the Descriptor of the length, not of the current one
+    d1 = Descriptor(3, 2)
+    x = 0.5 + vars(d1)[1]
+    r = Beamline([Drift(L=1.0), Quadrupole(Kn1=0.3, L=x), Drift(L=2.0)]; species_ref=Species("electron"), E_ref=5e9)
+    d2 = Descriptor(2, 1)
+    s, L = SciBmad._line_steps(r)
+    @test GTPSA.desc_current == d2 && all(t -> GTPSA.getdesc(t) == d1, [s; L])
+    @test GTPSA.scalar.(s) == [0, 1, 1.5, 3.5] && GTPSA.scalar.(L) == [1, 0.5, 2] && s[4][1] == L[2][1] == 1 && s[2][1] == 0
+    r.line[2].L = 0.5 # (numbers as before)
+    @test isequal(SciBmad._line_steps(r)[1:2], ([0.0, 1.0, 1.5, 3.5], [1.0, 0.5, 2.0]))
+  end
+
   @testset "Knobs read while an element is tracked" begin
       # (by a transport map, a time dependent parameter; also with the one tracking without the knobs)
     c = Context(k=1e-3)
