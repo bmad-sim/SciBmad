@@ -43,10 +43,11 @@ end
 function _make_trombone_map()
   return (v, q::Nothing, p) -> begin
     # (π in the number type of the phase: 2*pi*p is Float64 for a Float32 p, which Metal can't
-    # compute)
-    nu1 = 2*(convert(float(eltype(p[1])), pi)*p[1])
-    nu2 = 2*(convert(float(eltype(p[2])), pi)*p[2])
-    nu3 = 2*(convert(float(eltype(p[3])), pi)*p[3])
+    # compute; that of a Taylor series' coefficients: it is not converted to one, with GTPSA's current
+    # Descriptor)
+    nu1 = 2*(convert(float(TI.numtype(eltype(p[1]))), pi)*p[1])
+    nu2 = 2*(convert(float(TI.numtype(eltype(p[2]))), pi)*p[2])
+    nu3 = 2*(convert(float(TI.numtype(eltype(p[3]))), pi)*p[3])
     a   = p[4]
     ai  = p[5]
     x   = p[6]
@@ -55,7 +56,7 @@ function _make_trombone_map()
     py  = p[9]
     z   = p[10]
     pz  = p[11]
-    @FastGTPSA begin
+    @FastTPSA begin
       v1n = ai[1,1]*(v[1] - x) + ai[1,2]*(v[2] - px) + ai[1,3]*(v[3] - y) + ai[1,4]*(v[4] - py) + ai[1,5]*(v[5] - z) + ai[1,6]*(v[6] - pz)
       v2n = ai[2,1]*(v[1] - x) + ai[2,2]*(v[2] - px) + ai[2,3]*(v[3] - y) + ai[2,4]*(v[4] - py) + ai[2,5]*(v[5] - z) + ai[2,6]*(v[6] - pz)
       v3n = ai[3,1]*(v[1] - x) + ai[3,2]*(v[2] - px) + ai[3,3]*(v[3] - y) + ai[3,4]*(v[4] - py) + ai[3,5]*(v[5] - z) + ai[3,6]*(v[6] - pz)

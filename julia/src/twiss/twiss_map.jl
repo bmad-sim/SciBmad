@@ -11,6 +11,7 @@ const _TWISS_FCN_MAP = Dict{String,Function}(
   "phi2"   => _phi2   ,
   "phi3"   => _phi3   ,
   "slip"   => _slip   ,
+  "zadv"   => _zadv   ,
   "x"      => _x      ,
   "px"     => _px     ,
   "y"      => _y      ,
@@ -35,6 +36,19 @@ const _TWISS_FCN_MAP = Dict{String,Function}(
   "n0x"     => _n0x   ,
   "n0y"     => _n0y   ,
   "n0z"     => _n0z   ,
+  "lx"     => _lx     ,
+  "ly"     => _ly     ,
+  "lz"     => _lz     ,
+  "mx"     => _mx     ,
+  "my"     => _my     ,
+  "mz"     => _mz     ,
+  "l0x"    => _l0x    ,
+  "l0y"    => _l0y    ,
+  "l0z"    => _l0z    ,
+  "m0x"    => _m0x    ,
+  "m0y"    => _m0y    ,
+  "m0z"    => _m0z    ,
+  "phispin" => _phispin,
   "N"      => _N      ,
   "Vi"     => _Vi     ,
   "c11"    => _c11    ,
@@ -79,7 +93,6 @@ for i in 1:6, k in 1:6
   _TWISS_FCN_MAP["m$i$k"] = @eval $g
 end
 
-const _INVERTED_TWISS_FCN_MAP = Dict(value => key for (key, value) in _TWISS_FCN_MAP)
 
 const _TWISS_COLUNIT_MAP = Dict{String,String}(
   "index"  => ""      ,
@@ -94,6 +107,7 @@ const _TWISS_COLUNIT_MAP = Dict{String,String}(
   "phi2"   => "[2π]"  ,
   "phi3"   => "[2π]"  ,
   "slip"   => "[m]"   ,
+  "zadv"   => "[m]"   ,
   "x"      => "[m]"   ,
   "px"     => "[1]"   ,
   "y"      => "[m]"   ,
@@ -118,6 +132,19 @@ const _TWISS_COLUNIT_MAP = Dict{String,String}(
   "n0x"     =>  ""    ,
   "n0y"     =>  ""    ,
   "n0z"     =>  ""    ,
+  "lx"      =>  ""    ,
+  "ly"      =>  ""    ,
+  "lz"      =>  ""    ,
+  "l0x"     =>  ""    ,
+  "l0y"     =>  ""    ,
+  "l0z"     =>  ""    ,
+  "mx"      =>  ""    ,
+  "my"      =>  ""    ,
+  "mz"      =>  ""    ,
+  "m0x"     =>  ""    ,
+  "m0y"     =>  ""    ,
+  "m0z"     =>  ""    ,
+  "phispin" => "[2π]" ,
   "N"      =>  ""  ,
   "Vi"     =>  ""  ,
   "c11"    =>  ""  ,
@@ -156,6 +183,7 @@ end
 
 @inline function _chrom_derivative(cfcn, order, j, twi, cache, ::Val{as_tps}) where {as_tps}
   x = cfcn(j, twi, cache, Val{true}()) # as_tps=true !!!!!
+  TI.is_tps(x) isa TI.IsTPS || error("This quantity has no derivative in δ here")
   
   if as_tps
     for _ in 1:order
@@ -182,104 +210,97 @@ function _twiss_map(cols, twi)
   return fcn, unit
 end 
 
+# The column function of a derivative in δ and the amplitudes of an advance (a Taylor series, cfcn)
+_advance_column(cfcn, quantity, coast, delta, J1, J2, J3) =
+  function (j, twi, cache, ::Val{as_tps}) where {as_tps}
+    a = AmplitudeDependentValue(cfcn(j, twi, cache, Val{true}()), coast, quantity)
+    # (nparams: δ is one of a coasting beam)
+    return getindex(a; delta, J1, J2, J3, as_taylor_series=as_tps && nparams(twi) > coast)
+  end
+
 function _twiss_map_fcn(col, twi)
+  term = _parse_term(col)
+  if !isnothing(term)
+    _check_orders(col, twi)
+    name, delta, J1, J2, J3 = term
+    cfcn, quantity = _TWISS_FCN_MAP[name], _ADVANCES[name]
+    coast = iscoasting(twi)
+    reduced = coast ? _term_reduced(term...) : nothing
+    if !isnothing(reduced)
+      quantity, k, (delta, J1, J2, J3) = reduced
+      cfcn = (j, twi, cache, ::Val{true}) -> _dadvance(name, j, twi, cache, k)
+    end
+    return _advance_column(cfcn, quantity, coast, delta, J1, J2, J3)
+  end
   if haskey(_TWISS_FCN_MAP, col)
-    cfcn = _TWISS_FCN_MAP[col]
-    if cfcn in (_w1, _w1a, _w1b, _w2, _w2a, _w2b) && noi(twi, 6) < 2
-      error(lazy"Chromatic order must be at least 2 to compute $(_INVERTED_TWISS_FCN_MAP[cfcn])")
-    end
-    return cfcn
+    col in _W_COLS && !iscoasting(twi) && error("$col is a derivative in δ: the beam must be coasting (no ",
+                                                "longitudinal oscillations), e.g. with `rf_on=false`")
+    _check_orders(col, twi)
+    return _TWISS_FCN_MAP[col]
   end
-  m = match(r"^h([0-9]{4,6})$", col)
-  if !isnothing(m)
-    mono = [parse(Int, c) for c in m.captures[1]]
-    mo = maxord(twi)
-    if iscoasting(twi) && length(mono) != 4
-      error(lazy"Invalid RDT/detune coefficient `h$(join(mono))`: length of monomial must be 4 (beam is coasting)")
-    elseif !iscoasting(twi) && length(mono) != 6
-      error(lazy"Invalid RDT/detune coefficient `h$(join(mono))`: length of monomial must be 6 (beam has longitudinal oscillations)")
-    elseif sum(mono) > mo+1
-      error(lazy"Unable to compute h$(join(mono)): TPSA max order not high enough (must be at least $(sum(mono)-1))")
-    end
-
-    for k in 1:length(mono)
-      if mo-1 > noi(twi, k) 
-        error(lazy"Unable to compute h$(join(mono)): TPSA order not high enough (must be at least $(mo-1) for all pseudo-harmonic oscillating variables)")
-      end
-    end
-    let mono=mono
-      return (j, twi, cache, vas_tps) -> _h(j, twi, cache, vas_tps, mono)
-    end
-  end
-
-  pattern = Regex("^d(" * join([escape_string.(keys(_TWISS_FCN_MAP)); "h([0-9]{4,6})"], "|") * ")(?:_([1-9]))?\$")
-  m = match(pattern, col)
-  if !isnothing(m)
-    ccol = m.captures[1]
-    if !isnothing(match(r"^h([0-9]{4,6})$", ccol) )
-      order = isnothing(m.captures[3]) ? 1 : parse(Int, m.captures[3])
-      mono = [parse(Int, c) for c in m.captures[2]]
-      mo = maxord(twi)
-
-      if length(mono) != 4
-        error(lazy"
-          Unable to compute dh$(join(mono))_$(order): length of monomial must be 4
-        ")
-      elseif !iscoasting(twi)
-        error(lazy"
-          To compute the chromatic derivative dh$(join(mono))_$(order), beam must be coasting (no longitudinal oscillations).
-        ")
-      elseif sum(mono)+order > mo+1
-        error(lazy"Unable to compute h$(join(mono)): TPSA max order not high enough (must be at least $(sum(mono)-1+order))")
-      end
-
-      for k in 1:length(mono)
-        if k == 6 && (mono[k]-1+order > noi(twi, 6))
-          error(lazy"Unable to compute dh$(join(mono))_$(order): TPSA order not high enough (must be at least $(mono[k]-1+order) for variable $(k))")
-        elseif mono[k]-1 > noi(twi, k) 
-          error(lazy"Unable to compute h$(join(mono)): TPSA order not high enough (must be at least $(mono[k]) for variable $(k))")
-        end
-      end
-      let mono=mono, order=order
-        cfcn = (j, twi, cache, vas_tps) -> _h(j, twi, cache, vas_tps, mono)
-        return (j, twi, cache, vas_tps) -> _chrom_derivative(cfcn, order, j, twi, cache, vas_tps)
-      end
-    end
-
-    order = isnothing(m.captures[3]) ? 1 : parse(Int, m.captures[3])
-    cfcn = _TWISS_FCN_MAP[ccol]
-    dord = noi(twi, 6)
-    if !(cfcn in (_nx, _ny, _nz)) && !iscoasting(twi)
+  m = match(r"^(d?)h([0-9]{4,6})(?:_([1-9]))?$", col)
+  if !isnothing(m) && (m.captures[1] == "d" || isnothing(m.captures[3]))
+    mono = [parse(Int, c) for c in m.captures[2]]
+    if m.captures[1] == "d" && !iscoasting(twi)
       error(lazy"
-        To compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order), beam must be coasting (no longitudinal oscillations).
+        To compute the chromatic derivative $col, beam must be coasting (no longitudinal oscillations).
+      ")
+    elseif iscoasting(twi) && length(mono) != 4
+      error(lazy"Invalid RDT/detune coefficient `$col`: length of monomial must be 4 (beam is coasting)")
+    elseif !iscoasting(twi) && length(mono) != 6
+      error(lazy"Invalid RDT/detune coefficient `$col`: length of monomial must be 6 (beam has longitudinal oscillations)")
+    end
+    _check_orders(col, twi)
+    cfcn = (j, twi, cache, vas_tps) -> _h(j, twi, cache, vas_tps, mono)
+    m.captures[1] == "d" || return cfcn
+    order = isnothing(m.captures[3]) ? 1 : parse(Int, m.captures[3])
+    return (j, twi, cache, vas_tps) -> _chrom_derivative(cfcn, order, j, twi, cache, vas_tps)
+  end
+
+  m = match(r"^d(.+?)(?:_([1-9]))?$", col)
+  if !isnothing(m) && haskey(_TWISS_FCN_MAP, m.captures[1])
+    order = isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])
+    cfcn = _TWISS_FCN_MAP[m.captures[1]]
+    # note unlike others we can always compute dnx_1, dnx_2, dnx_5, etc. when coasting
+    if !(cfcn in (_nx, _ny, _nz, _lx, _ly, _lz, _mx, _my, _mz)) && !iscoasting(twi)
+      error(lazy"
+        To compute $col, beam must be coasting (no longitudinal oscillations).
         Try setting the twiss keyword argument `rf_on=false`
       ")
     end
-    if cfcn in (_x, _px, _y, _py, _n0x, _n0y, _n0z, _nx, _ny, _nz)
-      if order > dord # these guys require order <= no6
-        error(lazy"Chromatic order must be at least $order to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
-      end
-    elseif cfcn in (_w1, _w2, _w1a, _w1b, _w2a, _w2b) # requires order < no6-1
-      if order + 1 >= dord
-        error(lazy"Chromatic order must be at least $(order+2) to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
-      end
-    elseif order >= dord # else require order < no6
-      error(lazy"Chromatic order must be at least $(order+1) to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
-    end
-    
     if cfcn in (_Vi, _N, _B1, _B2, _B3, _H1, _H2, _H3)
       error(lazy"
         Chromatic derivative-getting is currently only compatible with scalar-valued outputs, and 
-        $(_INVERTED_TWISS_FCN_MAP[cfcn]) is a matrix/map.
+        $(m.captures[1]) is a matrix/map.
 
-        Try setting the `twiss` keyword argument `as_taylor_series=true` and include \"$(_INVERTED_TWISS_FCN_MAP[cfcn])\" 
+        Try setting the `twiss` keyword argument `as_taylor_series=true` and include \"$(m.captures[1])\" 
         in the `cols`. The desired chromatic derivative can then be extracted
       ")
     end
-    # note unlike others we can always compute dnx_1, dnx_2, dnx_5, etc. when coasting
-    let cfcn=cfcn, order=order
-      return (j, twi, cache, vas_tps) -> _chrom_derivative(cfcn, order, j, twi, cache, vas_tps)
-    end
+    _check_orders(col, twi)
+    return (j, twi, cache, vas_tps) -> _chrom_derivative(cfcn, order, j, twi, cache, vas_tps)
   end
-  error(lazy"Unrecognized input col: $col")
+  Symbol(replace(col, r"^d|_[1-9]$|\[.*" => "")) in _TWISS_SUMMARY || Symbol(col) in _TWISS_SUMMARY ?
+    error(lazy"`$col` is not a column but from a summary value: read it from the result, `tw.$col`") :
+    error(lazy"Unrecognized input col: $col")
+end
+
+# An error if the TPSA does not resolve the column (_col_orders)
+function _check_orders(col, twi)
+  col in ("index", "name", "kind") && return
+  v, d, s = _col_orders(col)
+  coast = iscoasting(twi)
+  term = _parse_term(col)
+  if !isnothing(term) && (coast ? term[5] != 0 : term[2] != 0)
+    error(coast ? lazy"$col: `J3` is not an amplitude of a beam without synchrotron motion, use `delta`" :
+                  lazy"$col: `delta` is not a parameter of a beam with synchrotron motion, use `J3`")
+  end
+  t = first(twi.a0[1].v)
+  _has_orders(t, coast, v, d, s) ||
+    error(lazy"The truncation orders are too low to compute $col: ", _orders_needed(coast, v, d, s))
+  # The dependence of a derivative in δ on a parameter needs their products
+  if coast && _col_delta(col) && !_has_delta_params(t)
+    error("The dependence of $col on the parameters needs products of δ and a parameter, which the TPSA ",
+          "does not have: with δ as a parameter it needs cross terms of parameters (`ko` of at least 2)")
+  end
 end

@@ -2,6 +2,7 @@ using SciBmad
 using SciBmad: value_and_jacobian # (not exported: DifferentiationInterface exports one too)
 using GTPSA
 using DelimitedFiles
+using LinearAlgebra: norm
 using Random
 using Test
 
@@ -97,8 +98,8 @@ using Test
     qf = Multipole(Kn1L=0.8); qd = Multipole(Kn1L=-0.7); d = Drift(L=1.0)
     bl = Beamline([qf, d, qd, d]; species_ref=Species("electron"), pc_ref=1e9)
     cols = ["dbeta1_2", "dbeta1_3"]
-    ts = twiss(bl; rf_on=false, chrom=4, cols=cols)
-    tt = twiss(bl; rf_on=false, chrom=4, cols=cols, as_taylor_series=true)
+    ts = twiss(bl; rf_on=false, chrom=3, cols=cols)
+    tt = twiss(bl; rf_on=false, chrom=3, cols=cols, as_taylor_series=true)
     @test ts.dbeta1_2 ≈ scalar.(tt.dbeta1_2)
     @test ts.dbeta1_3 ≈ scalar.(tt.dbeta1_3)
   end
@@ -401,6 +402,10 @@ using Test
       for c in names(tw.df) # (the summary values, e.g. the spin tune, are one-turn quantities)
         x = tw.df[!, c]
         x isa AbstractVector{<:Real} || continue
+        if occursin(r"^[lm][xyz]$", c) # (periodic: an open line has none)
+          @test !hasproperty(to.df, c)
+          continue
+        end
         @test to.df[!, c] ≈ x atol=1e-11
       end
     end
@@ -411,7 +416,7 @@ using Test
     a = twiss(bl; cols=["a"], as_taylor_series=true, at=[1]).a[1]
     K, r = 0.3, 1.5
     M = [1 0 0 0 0; -K 1 0 0 0; 0 0 r 0 0; 0 0 0 1/r 0; 0 0 0 0 1.0]
-    m = DAMap(v_matrix=M, init=SciBmad.NonlinearNormalForm.getinit(a), nv=5, np=1)
+    m = DAMap(v_matrix=M, tpsa=SciBmad.NonlinearNormalForm.getinit(a), nv=5, np=1)
     to = twiss(bl; a_initial=m ∘ a)
     quad = (k -> [1 0; -k 1.0], k -> [1 0; k 1.0]) # Thin quadrupole in x and y
     for (p, β0, α0, β, α, ϕ, βp) in (
@@ -489,9 +494,9 @@ using Test
       end
     end
 
-    # chrom=2: δ derivatives against central differences in δ (the start orbit moving with the
+    # chrom=1: δ derivatives against central differences in δ (the start orbit moving with the
     # dispersion, the start optics fixed)
-    tc = twiss(ring; initial=ini, chrom=2, cols=["beta1", "dbeta1", "dc12", "dx_2"])
+    tc = twiss(ring; initial=ini, chrom=1, cols=["beta1", "dbeta1", "dc12", "dx_2"])
     @test tc.df.beta1 ≈ tw.df.beta1 atol=1e-13
     h = 1e-6
     mv(s) = merge(ini, (x=ini.x + s*h*ini.dx, px=ini.px + s*h*ini.dpx, y=ini.y + s*h*ini.dy,
@@ -503,10 +508,10 @@ using Test
     end
 
     # Values that are Taylor series in GTPSA parameters, against central differences
-    D = Descriptor([1, 1, 1, 1, 1, 1], 2, [1, 1], 1)
-    p = @params(D)
+    D = Descriptor(6, 2; np=2, to=2, no=[1, 1, 1, 1, 1, 1, 1, 1])
+    p = prms(Val(D))
     inip = merge(ini, (c12=ini.c12 + p[1], x=ini.x + p[2]))
-    tt = twiss(ring; initial=inip, cols=["beta1", "c12", "y"], GTPSA_descriptor=D)
+    tt = twiss(ring; initial=inip, cols=["beta1", "c12", "y"], tpsa=D)
     @test [t[0] for t in tt.df.beta1] ≈ tw.df.beta1 atol=1e-13
     fdmax = Dict{Tuple{Symbol,String},Float64}()
     for (k, name) in enumerate((:c12, :x))
@@ -609,35 +614,35 @@ using Test
 
     lin() = (tt = twiss(fodo); (tt.q1, tt.q2, tt.beta1[1]))
     fd_lin = [fd(lin, :kqf, 1e-6), fd(lin, :kqd, 1e-6)]
-    chrom() = (tt = twiss(fodo; chrom=2); (tt.q1[delta=1], tt.q2[delta=1]))
+    chrom() = (tt = twiss(fodo; chrom=1); (tt.q1[delta=1], tt.q2[delta=1]))
     fd_chrom = [fd(chrom, :ksf, 1e-5), fd(chrom, :ksd, 1e-5)]
     fd_dh2000 = fd(() -> twiss(fodo; order=2, cols=["dh2000"]).dh2000[1], :ksf, 1e-5)
 
-    dnf = Descriptor([1, 1, 1, 1, 1, 1], 2, [1, 1], 1)
-    dk = params(dnf)
+    dnf = Descriptor(6, 2; np=2, to=2, no=[1, 1, 1, 1, 1, 1, 1, 1])
+    dk = prms(dnf)
     fodo.context.kqf += dk[1]
     fodo.context.kqd += dk[2]
-    tw = twiss(fodo; GTPSA_descriptor=dnf)
+    tw = twiss(fodo; tpsa=dnf)
     for (i, v) in enumerate((tw.q1, tw.q2, tw.beta1[1]))
       @test grad(v) ≈ [fd_lin[1][i], fd_lin[2][i]] rtol=1e-6
     end
 
     scalarize!(fodo)
-    dnf2 = Descriptor([1, 1, 1, 1, 1, 2], 3, [1, 1], 1)
-    dk = params(dnf2)
+    dnf2 = Descriptor(6, 3; np=2, to=3, no=[1, 1, 1, 1, 1, 2, 1, 1])
+    dk = prms(dnf2)
     fodo.context.ksf += dk[1]
     fodo.context.ksd += dk[2]
-    tw = twiss(fodo; GTPSA_descriptor=dnf2)
+    tw = twiss(fodo; tpsa=dnf2)
     for (i, q) in enumerate((tw.q1, tw.q2))
       chrom_q = getterm(q, delta=1, as_taylor_series=true)
       @test grad(chrom_q) ≈ [fd_chrom[1][i], fd_chrom[2][i]] rtol=1e-6
     end
 
     scalarize!(fodo)
-    dnf3 = Descriptor([2, 2, 2, 2, 2, 2], 3, [1], 1)
-    dk = params(dnf3)
+    dnf3 = Descriptor(6, 3; np=1, to=3, no=[2, 2, 2, 2, 2, 2, 1])
+    dk = prms(dnf3)
     fodo.context.ksf += dk[1]
-    tw = twiss(fodo; GTPSA_descriptor=dnf3, cols=["dh2000"])
+    tw = twiss(fodo; tpsa=dnf3, cols=["dh2000"])
     @test only(grad(tw.dh2000[1])) ≈ fd_dh2000 rtol=1e-6
   end
 
@@ -705,9 +710,9 @@ using Test
       # variables at order 1 agrees (it did not before the fixed point was refined, see "Chromatic
       # and parametric functions with a parameter dependent closed orbit")
     tw = lz_twiss(ring)
-    D1 = Descriptor([1, 1, 1, 1, 1, 1], 2, [1], 1)
-    qf.Kn1 = 0.36 + params(D1)[1]
-    t1 = twiss(ring; GTPSA_descriptor=D1, at=[])
+    D1 = Descriptor(6, 2; np=1, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    qf.Kn1 = 0.36 + prms(D1)[1]
+    t1 = twiss(ring; tpsa=D1, at=[])
     qf.Kn1 = 0.36
     scalarize!(qf)
     v, g = value_and_jacobian(tw.q1, [@knob(qf.Kn1)])
@@ -724,7 +729,7 @@ using Test
     @test v ≈ [t3.q1[delta=1], t3.q2[delta=1], t3.q1[delta=2], t3.df.dbeta1[2], t3.df.dx_2[1],
                t3.q1[J1=1]] rtol=1e-9
     @test close_to(J, fdjac(e, ks; h=1e-5))
-    @test v[1] ≈ twiss(ring; rf_on=false, chrom=2, at=[]).q1[delta=1] rtol=1e-9
+    @test v[1] ≈ twiss(ring; rf_on=false, chrom=1, at=[]).q1[delta=1] rtol=1e-9
       # h terms are complex
     th = twiss(ring; rf_on=false, order=2, cols=["h3000", "h2100"], at=[1, 5])
     @test value([abs(tc.h3000[1]), real(tc.h2100[5]), imag(tc.h2100[5]), abs2(tc.h3000[1])]) ≈
@@ -1190,25 +1195,25 @@ using Test
     ringrf = Beamline([qf, sf, d, b, d, qd, sd, d, b, d, rf]; species_ref=Species("electron"),
                       pc_ref=3e9)
     orb = ["x", "px", "y", "py", "pz"]
-    @test same(ring; cols=vcat(orb, ["dx", "dpy", "dx_2"]), chrom=2)
+    @test same(ring; cols=vcat(orb, ["dx", "dpy", "dx_2"]), chrom=1)
     @test same(ring; cols=orb, order=3, at=[3, 7])
-    @test same(ring; cols=vcat(orb, ["dx"]), delta0=1e-4, chrom=2)
+    @test same(ring; cols=vcat(orb, ["dx"]), delta0=1e-4, chrom=1)
     @test same(ringrf; cols=vcat(orb, ["z", "a0"]), order=2)
     a = twiss(ring; cols=["a"], as_taylor_series=true, at=[1]).a[1]
     line = Beamline([qf, d, qd, d, sf, d, qd]; species_ref=Species("electron"), pc_ref=3e9)
     @test same(line; cols=orb, a_initial=a)
-    D = Descriptor([1, 1, 1, 1, 1, 2], 2, [2, 2], 2)
-    k = params(D)
+    D = Descriptor(6, 2; np=2, po=2, ko=2, to=2, no=[1, 1, 1, 1, 1, 2, 2, 2])
+    k = prms(D)
     qf.Kn1 = 0.36 + k[1]
     qd.x_offset = 1e-4 + k[2]
-    @test same(ring; cols=vcat(orb, ["dx"]), GTPSA_descriptor=D)
+    @test same(ring; cols=vcat(orb, ["dx"]), tpsa=D)
     scalarize!(qf)
     scalarize!(qd)
-    D = Descriptor(fill(1, 6), 1, [1, 1], 1)
-    k = params(D)
+    D = Descriptor(6, 1; np=2, to=1, no=[1, 1, 1, 1, 1, 1, 1, 1])
+    k = prms(D)
     qf.Kn1 = 0.36 + k[1]
     qd.x_offset = 1e-4 + k[2]
-    @test same(ringrf; cols=vcat(orb, ["z"]), GTPSA_descriptor=D)
+    @test same(ringrf; cols=vcat(orb, ["z"]), tpsa=D)
     scalarize!(qf)
     scalarize!(qd)
       # For a coasting beam z and a0 take the full path (the canonisation of factorise changes
@@ -1220,10 +1225,9 @@ using Test
 
   @testset "Orbit-only twiss with radiation damping and parameters" begin
       # The orbit only needs a0, which the canonization does not change: with radiation damping
-      # and parameters (nonlinear canonization with damping is not in NNF) twiss computes it
-      # without the summary values. Against the closed orbit with radiation (order 1) and the
-      # central differences of it in the strength of a corrector; also through TwissExpr. Before,
-      # both stopped with "Nonlinear canonization including damping not implemented yet"
+      # and parameters twiss computes it, and the summary values. Against the closed orbit and the
+      # tunes and damping with radiation (order 1) and the central differences of them in the
+      # strength of a corrector (of the tunes: in a quadrupole); also through TwissExpr
     @elements begin
       qf = Quadrupole(Kn1=0.36, L=0.5)
       qd = Quadrupole(Kn1=-0.33, L=0.5)
@@ -1239,20 +1243,28 @@ using Test
     end
     tw0 = twiss(ring; cols=["x", "pz"])
     @test maximum(abs, tw0.pz) > 1e-5 # (the energy changes along the ring)
-    D = Descriptor(fill(2, 6), 2, [1], 2) # (as TwissExpr: one knob)
-    k = params(D)
+    D = Descriptor(6, 2; np=1, po=2, ko=2, to=2, no=[2, 2, 2, 2, 2, 2, 1]) # (as TwissExpr: one knob)
+    k = prms(D)
     kick.Kn0L = 1e-5 + k[1]
-    tw = twiss(ring; cols=["x", "pz"], GTPSA_descriptor=D)
+    tw = twiss(ring; cols=["x", "pz"], tpsa=D)
     scalarize!(kick)
-    @test isempty(tw.summ.sdict)
+    dq = Dict(q => getterm(getproperty(tw, q), as_taylor_series=true)[[0, 0, 0, 0, 0, 0, 1]]
+              for q in (:q1, :q2, :q3, :damp1))
+    for q in (:q1, :q2, :q3, :damp1, :damp2, :damp3)
+      @test scalar(getproperty(tw, q).taylor_series) ≈ getproperty(tw0, q) rtol=1e-9 atol=1e-14
+    end
     @test scalar.(tw.x) ≈ tw0.x atol=1e-15
     @test scalar.(tw.pz) ≈ tw0.pz atol=1e-15
     h = 1e-7
     kick.Kn0L = 1e-5 + h
-    xp = twiss(ring; cols=["x"]).x
+    twp = twiss(ring; cols=["x"])
     kick.Kn0L = 1e-5 - h
-    xm = twiss(ring; cols=["x"]).x
+    twm = twiss(ring; cols=["x"])
+    xp, xm = twp.x, twm.x
     kick.Kn0L = 1e-5
+    for q in (:q1, :q2, :q3)
+      @test dq[q] ≈ (getproperty(twp, q) - getproperty(twm, q))/(2h) atol=1e-7
+    end
     dx = [t[[0, 0, 0, 0, 0, 0, 1]] for t in tw.x]
     @test dx ≈ (xp .- xm) ./ (2h) rtol=1e-6
     te = lz_twiss(ring)
@@ -1296,7 +1308,7 @@ using Test
       v = [getproperty(tw, Symbol(c))[1] for c in orb]
       @test all(near(rmat(tw, l), fdmat(bl, v, l; kw...)) for l in (4, 6, 8))
     end
-    tw = twiss(ring; chrom=2, cols=vcat(rc, orb)) # (mixed orders)
+    tw = twiss(ring; chrom=1, cols=vcat(rc, orb)) # (mixed orders)
     v = [getproperty(tw, Symbol(c))[1] for c in orb]
     @test near(rmat(tw, 8), fdmat(ring, v, 8; rf_on=false))
     a = twiss(ring; cols=["a"], as_taylor_series=true, at=[1]).a[1]
@@ -1312,10 +1324,10 @@ using Test
     R = rmat(twiss(ringrf; cols=rc), 10)
     @test maximum(abs, R'*J*R - J) < 1e-13
       # The derivative in a strength (the orbit moves with it: qd is offset, sf feeds down)
-    D = Descriptor(fill(1, 6), 2, [1], 2)
-    k = params(D)
+    D = Descriptor(6, 2; np=1, po=2, ko=2, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    k = prms(D)
     qf.Kn1 = 0.36 + k[1]
-    dr12 = twiss(ring; GTPSA_descriptor=D, cols=["r12"], at=[6]).r12[6][[0, 0, 0, 0, 0, 0, 1]]
+    dr12 = twiss(ring; tpsa=D, cols=["r12"], at=[6]).r12[6][[0, 0, 0, 0, 0, 0, 1]]
     scalarize!(qf)
     h = 1e-6
     r12(kq) = (qf.Kn1 = kq; twiss(ring; cols=["r12"], at=[6]).r12[6])
@@ -1325,7 +1337,7 @@ using Test
     te = lz_twiss(ring)
     @test value_and_jacobian([te.r12[6]], [@knob(qf.Kn1)])[2][1] ≈ fd rtol=1e-7
       # The dependence on δ of a coasting beam (also with the variables at lower order)
-    for kw in ((chrom=2,), (order=2,)), c in ("r11", "r12", "r16", "r56")
+    for kw in ((chrom=1,), (order=2, chrom=1)), c in ("r11", "r12", "r16", "r56")
       s = getproperty(twiss(ring; kw..., cols=[c], at=[6], as_taylor_series=true),
                       Symbol(c))[6][[0, 0, 0, 0, 0, 1]]
       rd(d0) = getproperty(twiss(ring; cols=[c], at=[6], delta0=d0), Symbol(c))[6]
@@ -1347,7 +1359,7 @@ using Test
       return M
     end
     for (bl, tkw, kw) in ((ring, (;), (rf_on=false,)), (ringrf, (;), (;)),
-                          (ring, (chrom=2,), (rf_on=false,)))
+                          (ring, (chrom=1,), (rf_on=false,)))
       tw = twiss(bl; tkw..., cols=vcat(mc, orb))
       v = [getproperty(tw, Symbol(c))[6] for c in orb]
       @test near(rmat(tw, "m", 6), fdturn(bl, v, 6; kw...))
@@ -1360,7 +1372,7 @@ using Test
     tp = twiss(ring2; stop=10, cols=vcat(mc, rc)) # (the first cell, periodic by itself)
     @test maximum(abs, rmat(tp, "m", 1) .- rend(tp)) < 1e-13 && rmat(tp, "m", 1) ≈ rend(tw)
     qf.Kn1 = 0.36 + k[1]
-    dm12 = twiss(ring; GTPSA_descriptor=D, cols=["m12"], at=[6]).m12[6][[0, 0, 0, 0, 0, 0, 1]]
+    dm12 = twiss(ring; tpsa=D, cols=["m12"], at=[6]).m12[6][[0, 0, 0, 0, 0, 0, 1]]
     scalarize!(qf)
     m12(kq) = (qf.Kn1 = kq; twiss(ring; cols=["m12"], at=[6]).m12[6])
     fd = (m12(0.36 + h) - m12(0.36 - h))/2h
@@ -1368,7 +1380,7 @@ using Test
     @test dm12 ≈ fd rtol=1e-7
     @test value_and_jacobian([te.m12[6]], [@knob(qf.Kn1)])[2][1] ≈ fd rtol=1e-7
     for c in ("m11", "m16", "m52", "m56")
-      s = getproperty(twiss(ring; chrom=2, cols=[c], at=[6], as_taylor_series=true),
+      s = getproperty(twiss(ring; chrom=1, cols=[c], at=[6], as_taylor_series=true),
                       Symbol(c))[6][[0, 0, 0, 0, 0, 1]]
       md(d0) = getproperty(twiss(ring; cols=[c], at=[6], delta0=d0), Symbol(c))[6]
       @test s ≈ (md(h) - md(-h))/2h rtol=1e-6 atol=1e-9
@@ -1458,15 +1470,15 @@ using Test
                    SBend(L=1.2, angle=pi/132), Drift(L=0.1), hk];
                   species_ref=Species("electron"), pc_ref=18e9)
     cols = ["dbeta1", "dbeta2", "dalpha1", "dc12", "dx_2", "w1", "dx"]
-    tc = twiss(bl; chrom=2, cols=cols)
-    to = twiss(bl; order=2, cols=cols)
+    tc = twiss(bl; chrom=1, cols=cols)
+    to = twiss(bl; tpsa=Descriptor(6, 2), cols=cols)
     @test abs(tc.dx[1]) > 1 # dispersion at the start
     for c in cols
       @test tc.df[!, c] ≈ to.df[!, c] rtol=1e-9
     end
     @test [tc.q1[delta=1], tc.q2[delta=1]] ≈ [to.q1[delta=1], to.q2[delta=1]] rtol=1e-10
-    t3 = twiss(bl; chrom=3, cols=["dbeta1_2", "dx_3"], at=[1, 5])
-    o3 = twiss(bl; order=3, cols=["dbeta1_2", "dx_3"], at=[1, 5])
+    t3 = twiss(bl; chrom=2, cols=["dbeta1_2", "dx_3"], at=[1, 5])
+    o3 = twiss(bl; tpsa=Descriptor(6, 3), cols=["dbeta1_2", "dx_3"], at=[1, 5])
     @test t3.df.dbeta1_2 ≈ o3.df.dbeta1_2 rtol=1e-9
     @test t3.df.dx_3 ≈ o3.df.dx_3 rtol=1e-9
     @test [t3.q1[delta=2], t3.q2[delta=2]] ≈ [o3.q1[delta=2], o3.q2[delta=2]] rtol=1e-9
@@ -1492,14 +1504,14 @@ using Test
       # delta0: the functions around the closed orbit at δ (the map is tracked at δ, also with
       # higher orders), against tracking and against the expansion in δ from δ = 0
     co = find_closed_orbit(bl; v0=[0. 0. 0. 0. 0. 1e-4]).v0
-    o4 = twiss(bl; order=4, cols=["dx_2", "dx_3"], at=[1])
-    for kw in ((;), (order=2,), (chrom=2,))
+    o4 = twiss(bl; tpsa=Descriptor(6, 4), cols=["dx_2", "dx_3"], at=[1])
+    for kw in ((;), (order=2,), (chrom=1,))
       td = twiss(bl; delta0=1e-4, cols=["x", "px", "pz", "dx"], at=[1], kw...)
       @test sort([td.q1[], td.q2[]]) ≈ mode_tunes(1e-4) rtol=1e-8
       @test [td.x[1], td.px[1], td.pz[1]] ≈ [co[1], co[2], 1e-4] rtol=1e-11
       @test td.dx[1] ≈ tc.dx[1] + 1e-4*o4.dx_2[1] + 0.5e-8*o4.dx_3[1] rtol=1e-9
     end
-    td = twiss(bl; delta0=1e-4, chrom=2, at=[])
+    td = twiss(bl; delta0=1e-4, chrom=1, at=[])
     @test td.q1[delta=1] ≈ o4.q1[delta=1] + 1e-4*o4.q1[delta=2] + 0.5e-8*o4.q1[delta=3] rtol=1e-8
     @test abs(mode_tunes(1e-4)[2] - mode_tunes(0.0)[2]) > 1e-6
       # A parameter that moves the closed orbit, with the variables at order 1
@@ -1508,9 +1520,9 @@ using Test
     fp = f()
     qf.Kn1 = 0.36 - 1e-6
     fm = f()
-    D = Descriptor([1, 1, 1, 1, 1, 1], 2, [1], 1)
-    qf.Kn1 = 0.36 + params(D)[1]
-    tp = twiss(bl; GTPSA_descriptor=D, at=[])
+    D = Descriptor(6, 2; np=1, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    qf.Kn1 = 0.36 + prms(D)[1]
+    tp = twiss(bl; tpsa=D, at=[])
     @test [grad(tp.q1)[1], grad(tp.q2)[1]] ≈ (fp .- fm) ./ 2e-6 rtol=1e-7
   end
 
@@ -1634,7 +1646,7 @@ using Test
     @test twiss(cell; at=v).df.index == [2, 3, 5, 6]
     @test tsub.beta1[[qd, b]] == [tsub.beta1[qd]; tsub.beta1[[b]]] == tw.beta1[[qd, b]]
     @test twiss(sub; at=[qd, b]).df.index == [3, 5, 6]
-    tc = twiss(cell; chrom=2, at=[])
+    tc = twiss(cell; chrom=1, at=[])
     @test tc.dq1 == tc.q1[delta=1] && tc.dq2 == tc.q2[delta=1]
     @test tc.dq1 ≈ value(te.dq1) rtol=1e-12
   end
@@ -1653,26 +1665,26 @@ using Test
       oc = Multipole(Kn3L=50.0)
     end
     fodo = Beamline([qf, sf, b, d, qd, sd, b, d, oc]; species_ref=Species("electron"), pc_ref=18e9)
-    for (cols, kw) in ((["h3000"], (order=2,)), (["dx_2", "dbeta1"], (chrom=2,)),
-                       (["h2200", "beta1"], (order=3,)), (["w1", "dbeta1_2"], (chrom=3,)))
+    for (cols, kw) in ((["h3000"], (order=2,)), (["dx_2", "dbeta1"], (chrom=1,)),
+                       (["h2200", "beta1"], (order=3,)), (["w1", "dbeta1_2"], (chrom=2,)))
       @test twiss(fodo; cols).df == twiss(fodo; cols, kw...).df
     end
-    t6 = twiss(fodo; order=6, at=[])
-    for (term, ok, bad) in (((delta=1,), (chrom=2,), (order=1,)),
-                            ((delta=2,), (chrom=3,), (chrom=2,)),
+    t6 = twiss(fodo; tpsa=Descriptor(6, 6), at=[])
+    for (term, ok, bad) in (((delta=1,), (chrom=1,), (order=1,)),
+                            ((delta=2,), (chrom=2,), (chrom=1,)),
                             ((J1=1,), (order=3,), (order=2,)),
                             ((delta=1, J1=1), (order=4,), (order=3,)),
-                            ((J1=1, J2=1), (order=5,), (order=4, chrom=5)))
+                            ((J1=1, J2=1), (order=5,), (order=4, chrom=4)))
       @test getterm(twiss(fodo; at=[], ok...).q1; term...) ≈ getterm(t6.q1; term...) rtol=1e-8
       @test_throws ErrorException getterm(twiss(fodo; at=[], bad...).q1; term...)
     end
     @test_throws ErrorException twiss(fodo; order=2, at=[]).q1[J1=1]
       # The spin tune comes from the constant part of the spin map: its terms need one order less
-    t6 = twiss(fodo; order=6, at=[], spin=true)
-    for (term, ok, bad) in (((delta=1,), (order=1,), ()), ((delta=2,), (chrom=2,), (order=1,)),
-                            ((J1=1,), (order=2,), (order=1, chrom=2)),
-                            ((delta=1, J1=1), (order=3,), (order=1, chrom=3)),
-                            ((J1=2,), (order=4,), (order=3, chrom=4)))
+    t6 = twiss(fodo; tpsa=Descriptor(6, 6), at=[], spin=true)
+    for (term, ok, bad) in (((delta=1,), (order=1,), ()), ((delta=2,), (chrom=1,), (order=1,)),
+                            ((J1=1,), (order=2,), (order=1, chrom=1)),
+                            ((delta=1, J1=1), (order=3,), (order=1, chrom=2)),
+                            ((J1=2,), (order=4,), (order=3, chrom=3)))
       @test getterm(twiss(fodo; at=[], spin=true, ok...).qspin; term...) ≈
             getterm(t6.qspin; term...) rtol=1e-8
       bad == () || @test_throws ErrorException getterm(twiss(fodo; at=[], spin=true, bad...).qspin;
@@ -1680,7 +1692,7 @@ using Test
     end
       # Indexing gives a derivative (the coefficient of getterm times the factorials), in tables
       # and in TwissExpr alike; dq1_n is q1[delta=n]
-    t5 = twiss(fodo; order=5, at=[])
+    t5 = twiss(fodo; tpsa=Descriptor(6, 5), at=[])
     te = lz_twiss(fodo)
     @test t5.q1[delta=2] == 2*getterm(t5.q1; delta=2) && t5.q2[delta=3] == 6*getterm(t5.q2; delta=3)
     @test t5.q1[J1=2] == 2*getterm(t5.q1; J1=2) && t5.q1[J1=1, J2=1] == getterm(t5.q1; J1=1, J2=1)
@@ -1691,15 +1703,1332 @@ using Test
            t5.q1[delta=1, J1=1]] rtol=1e-8
     @test_throws ErrorException te.dq1[J1=1] # (it was q1[J1=1], without the δ)
       # TwissExpr takes the order a term needs, for the spin tune one less than for the tunes
-    tes = lz_twiss(fodo; spin=true)
-    t6s = twiss(fodo; order=6, at=[], spin=true)
-    @test SciBmad._leaf_order(tes.qspin[delta=1, J1=1]) == 3 &&
-          SciBmad._leaf_order(tes.q1[delta=1, J1=1]) == 4 &&
-          SciBmad._leaf_order(tes.qspin[delta=1]) == 1
+    tes = lz_twiss(fodo)
+    @test_throws "lz_twiss sets `spin` itself" lz_twiss(fodo; spin=true)
+    t6s = twiss(fodo; tpsa=Descriptor(6, 6), at=[], spin=true)
+    @test last(SciBmad._leaf_orders(tes.qspin[delta=1, J1=1])) == 3 &&
+          last(SciBmad._leaf_orders(tes.q1[delta=1, J1=1])) == 4 &&
+          last(SciBmad._leaf_orders(tes.qspin[delta=1])) == 1
     @test value([tes.qspin[delta=1], tes.qspin[delta=2], tes.qspin[J1=1],
                  tes.qspin[delta=1, J1=1]]) ≈
           [t6s.qspin[delta=1], t6s.qspin[delta=2], t6s.qspin[J1=1],
            t6s.qspin[delta=1, J1=1]] rtol=1e-8
+      # Spin is tracked if a quantity needs it, also one of a line behind, and a table has the
+      # columns asked for
+    line = Beamline([Quadrupole(Kn1=0.3, L=0.5), Drift(L=0.5)]; species_ref=fodo.species_ref, p_over_q_ref=fodo.p_over_q_ref)
+    tl = lz_twiss(line; a_initial=te.a[end])
+    tw = twiss(fodo; spin=true)
+    @test value([te.qspin, te.n0y[2], te.q1]) ≈ [getterm(tw.qspin), tw.n0y[2], getterm(tw.q1)] rtol=1e-10
+    @test value([tl.n0y[end], tl.beta1[end]]) ≈ (o = twiss(line; a_initial=twiss(fodo; spin=true, cols=["a"], as_taylor_series=true).a[end]); [o.n0y[end], o.beta1[end]]) rtol=1e-10
+    needs(e) = (c = SciBmad._Collection(); foreach(x -> SciBmad._collect!(c, x), e); SciBmad._needs(c.groups))
+    @test last(needs([tl.n0y[end], te.q1])[te]) && !last(needs([tl.beta1[end], te.q1])[te])
+    @test names(twiss(fodo; spin=true, cols=["beta1"]).df) == [SciBmad.base_cols; "beta1"] && "n0x" in names(tw.df)
+  end
+
+  @testset "Every column at its own truncation orders; slip with δ and amplitudes" begin
+      # Each column alone, with the orders twiss chooses for it (_col_orders), and the terms of the
+      # summary values at the lowest orders accepted, equal those of a complete order 5 (one lower
+      # is an error); a cell with coupling, dispersion in both planes, a kicked orbit and spin
+    @elements begin
+      qf = Quadrupole(Kn1=0.36, L=0.5)
+      sf = Sextupole(Kn2=1.2, L=0.2)
+      d = Drift(L=0.1)
+      b = SBend(L=1.2, angle=pi/24)
+      qd = Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02)
+      sd = Sextupole(Kn2=-1.2, L=0.2, tilt2=0.1)
+      k = Kicker(Kn0L=2e-5, L=0.1)
+    end
+    cell = Beamline([qf, sf, b, d, qd, sd, b, d, k]; species_ref=Species("electron"), E_ref=30e6)
+    kw = (; rf_on=false, spin=true, at=[1, 4, 7])
+    cols = ["beta1", "dbeta1", "dbeta2_2", "alpha1", "dphi1", "dphi2_2", "dc11", "x", "dx", "dpy", "dx_2",
+            "dx_3", "ddx", "slip", "dslip", "dslip_2", "r12", "dr11", "r16", "dr16", "dr56", "dm12", "m56",
+            "w1", "w2b", "dw1", "n0x", "dn0x", "dn0z_2", "h3000", "h2200", "dh2000", "dh2100"]
+    t5 = twiss(cell; kw..., tpsa=Descriptor(6, 5), cols)
+    for c in cols
+      @test twiss(cell; kw..., cols=[c]).df[!, c] ≈ t5.df[!, c] rtol=1e-9 atol=1e-12
+    end
+    for (q, term, ok, bad) in ((:q1, (delta=2,), (chrom=2,), (chrom=1,)),
+                               (:q2, (J1=1,), (order=3,), (order=2, chrom=2)),
+                               (:q1, (delta=1, J2=1), (order=3, chrom=1), (order=3,)),
+                               (:etac, (delta=1,), (chrom=1,), (order=1,)),
+                               (:etac, (J1=1,), (order=2, chrom=1), (order=2,)),
+                               (:alphac, (delta=1, J2=1), (order=2, chrom=2), (order=2, chrom=1)),
+                               (:qspin, (delta=2,), (chrom=1,), (order=1,)),
+                               (:qspin, (delta=1, J1=1), (order=2, chrom=1), (order=2,)))
+      @test getterm(getproperty(twiss(cell; kw..., ok...), q); term...) ≈
+            getterm(getproperty(t5, q); term...) rtol=1e-9
+      @test_throws ErrorException getterm(getproperty(twiss(cell; kw..., bad...), q); term...)
+    end
+      # h does not depend on the spin (with spin it divided by zero)
+    @test twiss(cell; rf_on=false, at=kw.at, cols=["h3000"]).df.h3000 ≈ t5.df.h3000 rtol=1e-9
+
+      # The slip as a Taylor series is the derivative in δ of the change of z, as the number (it was
+      # the whole change of z: dslip was the slip, and the slip of a TwissExpr 0)
+    ts = twiss(cell; rf_on=false, tpsa=Descriptor(6, 3), as_taylor_series=true, cols=["slip"], at=kw.at).df.slip
+    @test scalar.(ts) ≈ t5.df.slip rtol=1e-12
+    @test [t[[0, 0, 0, 0, 0, 1]] for t in ts] ≈ t5.df.dslip rtol=1e-9
+    @test value(lz_twiss(cell; rf_on=false).slip[4]) ≈ t5.df.slip[2] rtol=1e-12
+    slip(delta0) = twiss(cell; rf_on=false, delta0, cols=["slip"], at=kw.at).df.slip
+    @test (slip(1e-5) .- slip(-1e-5))./2e-5 ≈ t5.df.dslip rtol=1e-6
+
+      # Its amplitude dependence: the change of z in a turn Δz and the tunes q are derivatives of one
+      # function of J and δ (the map is symplectic), ∂Δz/∂J = 2π ∂q/∂δ, with the slip d(Δz/β)/dδ
+    mc2 = 0.51099895069e6
+    bg = sqrt((30e6/mc2)^2 - 1)
+    beta(x) = (1 + x)*bg/sqrt(1 + ((1 + x)*bg)^2)
+    dbi = bg^-2/(sqrt(1 + bg^-2)) # -d(1/β)/dδ
+    cT0 = sum(e -> e.L, cell.line)/beta(0)
+    for (q, J) in ((t5.q1, (J1=1,)), (t5.q2, (J2=1,)))
+      @test -getterm(t5.etac; J...)*cT0 ≈ 2pi*(q[delta=2]/beta(0) - q[delta=1]*dbi) rtol=1e-7
+    end
+      # and by tracking: the average change of z per turn on tori of given J and δ (a smooth window)
+    a = twiss(cell; rf_on=false, tpsa=Descriptor(6, 5), as_taylor_series=true, cols=["a"], at=[1]).df.a[1]
+    n = 1500
+    w = [exp(-1/(x*(1 - x))) for x in (1:n-1)./n]
+    function dtau(J1, delta) # the change of z/β
+      X = [sqrt(2*J1), 0, 0, 0, 0, delta]
+      v0 = zeros(1, 6)
+      for i in 1:4
+        SciBmad.TI.foreach_term((m, c) -> v0[1,i] += c*prod(X.^m), a.v[i])
+      end
+      v0[1,6] = delta
+      z = track(cell; v0, rf_on=false, n_turns=n, at=[1]).data.v[1, 5, 1, end-n+1:end]
+      return sum(w.*diff(z))/sum(w)/beta(delta)
+    end
+    J, h = 2e-8, 1e-3
+    d1(J1) = (8*(dtau(J1, h) - dtau(J1, -h)) - (dtau(J1, 2h) - dtau(J1, -2h)))/(12h)
+    @test -d1(0.0)/cT0 ≈ t5.etac[delta=0] rtol=1e-6
+    @test -(4*(d1(J) - d1(0.0)) - (d1(2J) - d1(0.0)))/(2J)/cT0 ≈ t5.etac[J1=1] rtol=1e-4
+  end
+
+  @testset "Sign of n0 and the spin frame l, n, m" begin
+    cell(sgn=1, dk=0) = [Quadrupole(Kn1=0.36 + dk, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=sgn*pi/12),
+                         Kicker(Ks0L=1e-4), Drift(L=0.4), Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02),
+                         SBend(L=1.2, angle=sgn*pi/12), Drift(L=0.4)]
+      # (a half turn of the spin around x or z, nothing else)
+    snake(axis) = Marker(transport_map=(v, q, p=nothing) -> (v, isnothing(q) ? q :
+      axis == :x ? (-q[2], q[1], -q[4], q[3]) : (-q[4], -q[3], q[2], q[1])))
+    mk(line; E_ref=5e9) = Beamline(line; species_ref=Species("electron"), E_ref)
+    tune(tw) = scalar(tw.qspin isa Number ? tw.qspin : getterm(tw.qspin))
+    n0cols = ["n0x", "n0y", "n0z"]
+      # (in the bends: not in most elements, here drifts between two snakes)
+    flat(n) = [Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=n*pi/12), Drift(L=0.4), Quadrupole(Kn1=-0.33, L=0.5),
+               SBend(L=1.2, angle=n*pi/12), Drift(L=0.4)]
+    long = twiss(mk([flat(1); flat(1); snake(:x); [Drift(L=0.1) for _ in 1:60]; snake(:x); flat(1); flat(1)]); rf_on=false, spin=true, cols=["n0y"])
+    @test long.n0y[2] ≈ 1 && long.n0y[40] ≈ -1
+
+      # n0 points up in the arcs, whatever the bending direction and the start: in the ESR n0 is
+      # longitudinal at the start, with |n0y| ~ 1e-10 of either sign. The spin tune has the sign of
+      # the precession, aγ > 0 per turn: aγ = 40.8 here, and dν/dδ ≈ aγ
+    ring = include(joinpath(@__DIR__, "lattices", "esr.jl"))
+    tw = twiss(ring; rf_on=false, spin=true, chrom=1, cols=n0cols)
+    angle = [isnothing(e.BendParams) ? 0.0 : abs(e.g_ref*e.L) for e in ring.line[tw.df.index[1:end-1]]]
+    @test abs(tw.df.n0y[1]) < 1e-6 && abs(tw.df.n0z[1]) > 0.999
+    @test sum(angle.*tw.df.n0y[1:end-1])/sum(angle) > 0.95
+    @test tw.qspin[delta=1] ≈ 40 rtol=1e-2
+    for kw in ((rf_on=false, at=[1]), (; at=[1]), (rf_on=false, order=2, at=[length(ring.line)]))
+      t = twiss(ring; spin=true, cols=n0cols, kw...)
+      @test tune(t) ≈ tune(tw) atol=1e-6
+      kw.at == [1] && @test t.df.n0z[1] ≈ tw.df.n0z[1]
+    end
+    for sgn in (1, -1)
+      t = twiss(mk(cell(sgn)); rf_on=false, spin=true, cols=n0cols)
+      @test minimum(t.df.n0y) > 0.9 && sign(t.qspin[delta=1]) == sgn
+    end
+      # Snakes: with one, n0 is horizontal, with two around x and z it points up in one arc and down in
+      # the other: spin tune 1/2, the sign from n0 at the start, the same after tiny changes
+    for dk in (0, 1e-9, -1e-9)
+      t1 = twiss(mk([cell(1, dk); snake(:z); cell()]); rf_on=false, spin=true, cols=n0cols, at=[1, 5])
+      t2 = twiss(mk([cell(1, dk); snake(:z); cell(); cell(); snake(:x); cell()]); rf_on=false, spin=true,
+                 cols=n0cols, at=[1, 12])
+      @test abs(tune(t1)) ≈ 0.5 atol=1e-3
+      @test abs(tune(t2)) ≈ 0.5 atol=1e-3
+      @test t1.df.n0z[1] > 0.99 && t2.df.n0y[1] > 0.99 && t2.df.n0y[2] < -0.99
+    end
+
+      # The spin tune is from 0 to 1, the fraction of aγ, as the spin phase at the end
+    aG = 1.15965218e-3/0.51099895e6
+    for ag in (1.3, 2.3, 2.7, 3.3) # (12 cells are a turn)
+      t = twiss(mk(cell(); E_ref=12*ag/aG); rf_on=false, spin=true, cols=["phispin"])
+      @test tune(t) ≈ mod(ag, 1) atol=1e-3
+      @test t.phispin[end] ≈ tune(t) atol=1e-12
+    end
+      # (0, not 1, for a tiny negative number)
+    @test SciBmad._mod1(-1e-18) == 0 && SciBmad._mod1(-0.25) == 0.75 && SciBmad._mod1(3.0) == 0
+      # Without a spin rotation on the closed orbit every axis is an n0: up
+    bend(sgn) = SBend(L=1.0, angle=sgn*0.05)
+    quads = [Quadrupole(Kn1=0.36, L=0.5), Drift(L=1.6), Quadrupole(Kn1=-0.36, L=0.5), Drift(L=1.6)]
+    for line in (quads, [quads; bend(1); bend(-1); bend(-1); bend(1)]), order in (1, 2)
+      @test Matrix(twiss(mk(line); rf_on=false, spin=true, order, cols=n0cols).df[:, n0cols])[1, :] ≈ [0, 1, 0]
+    end
+      # The weight of a dipole is the field that bends horizontally: as the deflection tracked
+    for kw in ((; Kn0L=1e-3), (; Ks0L=1e-3), (; Kn0L=1e-3, tilt0=pi/2), (; Ks0L=1e-3, tilt0=pi/2),
+               (; Kn0L=1e-3, Ks0L=2e-3, tilt0=0.5))
+      ele = Kicker(; kw...)
+      px = track(mk([Drift(L=0.1), ele]); v0=zeros(1, 6), rf_on=false).data.v[1, 2, end, end]
+      @test SciBmad._horizontal_angle(ele) ≈ abs(px) atol=1e-12
+    end
+
+      # l0, n0, m0 are transported by the spin along the closed orbit; l, n, m are orthonormal and
+      # periodic; the spin phase at the end is the spin tune. Also behind a snake, and with RF
+    vec3(df, v) = Matrix(df[:, ["$(v)x", "$(v)y", "$(v)z"]])
+    qmul(p, q) = (p[1]*q[1] - p[2]*q[2] - p[3]*q[3] - p[4]*q[4], p[1]*q[2] + p[2]*q[1] + p[3]*q[4] - p[4]*q[3],
+                  p[1]*q[3] - p[2]*q[4] + p[3]*q[1] + p[4]*q[2], p[1]*q[4] + p[2]*q[3] - p[3]*q[2] + p[4]*q[1])
+    rotate(q, s) = collect(qmul(qmul(q, (0.0, s...)), (q[1], -q[2], -q[3], -q[4])))[2:4]
+    frame = ["$v$c" for v in ("l", "m", "n", "l0", "m0", "n0") for c in ("x", "y", "z")]
+    rf = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    for (line, kw) in ((cell(), (; rf_on=false)), ([cell(); snake(:x); cell(); snake(:x); cell()], (; rf_on=false)),
+                       ([cell(); rf], (;))), order in (1, 2)
+      bl = mk(line)
+      tw = twiss(bl; kw..., spin=true, order, cols=[frame; "phispin"; "x"; "px"; "y"; "py"; "pz"])
+      df = tw.df
+      v0 = [df.x[1] df.px[1] df.y[1] df.py[1] 0.0 df.pz[1]]
+      q = track(bl; v0, kw..., spin=true, at=:).data.q[1, :, :, end]
+      @test maximum(norm(rotate(q[:, i], vec3(df, v)[1, :]) .- vec3(df, v)[i, :])
+                    for v in ("l0", "n0", "m0"), i in axes(df, 1)) < 1e-12
+      for i in axes(df, 1)
+        F = [vec3(df, "l")[i, :] vec3(df, "n")[i, :] vec3(df, "m")[i, :]]
+        @test F'*F ≈ [1 0 0; 0 1 0; 0 0 1] atol=1e-12
+        @test sum(F[:, 1].*[F[2,2]*F[3,3] - F[3,2]*F[2,3], F[3,2]*F[1,3] - F[1,2]*F[3,3],
+                            F[1,2]*F[2,3] - F[2,2]*F[1,3]]) ≈ 1 atol=1e-12 # (l ⋅ (n × m))
+      end
+      @test all(v -> vec3(df, v)[1, :] ≈ vec3(df, v)[end, :], ("l", "n", "m"))
+      @test abs(rem(df.phispin[end] - tune(tw), 1, RoundNearest)) < 1e-10
+    end
+    # The default columns with spin; l and m are orthogonal to n (not to n0) and to each other in all of phase space
+    lnm = [string(a, k) for a in ("l", "n", "m") for k in "xyz"]
+    for (ring, rf_on) in ((mk(cell()), false), (mk([cell(); rf]), true))
+      df = twiss(ring; rf_on, spin=true).df
+      @test names(df) == [names(twiss(ring; rf_on).df); "n0" .* ["x", "y", "z"]; "dn" .* ["x", "y", "z"]; lnm[[1:3; 7:9]]]
+      @test all(v -> vec3(df, v)[1, :] ≈ vec3(df, v)[end, :], ("l", "n0", "m"))
+      f = twiss(ring; rf_on, spin=true, order=2, cols=lnm, as_taylor_series=true).df
+      dots(g) = [maximum(abs, [sum(f[i, a*k]*g(f[i, b*k]) for k in ("x", "y", "z"))[j] for i in 1:size(f, 1)]) for
+                 (a, b) in (("l", "n"), ("m", "n"), ("l", "m")), j in 0:SciBmad.TI.nmonos(f.lx[1])-1]
+      @test maximum(dots(identity)) < 1e-9
+      @test maximum(dots(SciBmad.TI.scalar)[1:2, :]) > 0.1 # (control: the values on the closed orbit)
+    end
+
+      # l and m are l0 and m0 turned back by the spin phase, by default qspin*s/C (Hoffstaetter's book, (2.50)): against
+      # spins tracked along the closed orbit. Another phase gives other l and m, and the same n0, l0, m0 and spin tune
+    function shortest(p) # (l: x̂ rotated by the shortest rotation of ŷ to n0)
+      l = [1, 0, 0] .- p.n0[1]/(1 + p.n0[2]) .* (p.n0 .+ [0, 1, 0])
+      return atan(-sum(l .* p.m0), sum(l .* p.l0))/2π
+    end
+    wave(p) = p.qspin*p.s/p.C + 0.1*sin(2π*p.s/p.C) + 0.2
+    for (line, rf_on) in ((cell(), false), ([cell(); snake(:x); cell(); cell(); snake(:z); cell()], false), ([cell(); rf], true))
+      ring = mk(line)
+      kw = (; rf_on, spin=true, cols=[frame; "phispin"; "x"; "px"; "y"; "py"; "pz"])
+      tw = twiss(ring; kw...)
+      df = tw.df
+      q = track(ring; v0=[df.x[1] df.px[1] df.y[1] df.py[1] 0.0 df.pz[1]], rf_on, spin=true, at=:).data.q[1, :, :, end]
+      function off(df, phase; sgn=1) # (l and m of the table against the tracked spins turned back)
+        l, m = vec3(tw.df, "l0")[1, :], vec3(tw.df, "m0")[1, :]
+        return maximum(axes(df, 1)) do i
+          s, c = sincospi(2*sgn*phase[i])
+          l0, m0 = rotate(q[:, i], l), rotate(q[:, i], m)
+          max(norm(c*l0 - s*m0 - vec3(df, "l")[i, :]), norm(s*l0 + c*m0 - vec3(df, "m")[i, :]))
+        end
+      end
+      uniform = tune(tw)*df.s/df.s[end]
+      @test off(df, uniform) < 1e-12 && df.phispin ≈ uniform
+      @test off(df, uniform; sgn=-1) > 0.1 # (control)
+      for f in (shortest, wave)
+        o = twiss(ring; kw..., spin_phase=f).df
+        @test all(c -> isequal(o[!, c], df[!, c]), ["$v$c" for v in ("n", "n0", "l0", "m0") for c in "xyz"])
+        @test off(o, o.phispin) < 1e-12 && all(v -> vec3(o, v)[1, :] ≈ vec3(o, v)[end, :], ("l", "m")) && !(o.lx ≈ df.lx)
+      end
+      @test twiss(ring; kw..., spin_phase=wave).df.phispin ≈ uniform .+ 0.1*sin.(2π*df.s/df.s[end]) .+ 0.2
+    end
+      # Smooth where n0 turns from up to down (snakes in steps of 3°), where the shortest rotation is not defined
+    turn(axis) = Marker(transport_map=(v, q, p=nothing) -> (v, isnothing(q) ? q : begin
+      s, c = sincospi(1/120)
+      axis === :x ? (c*q[1] - s*q[2], c*q[2] + s*q[1], c*q[3] - s*q[4], c*q[4] + s*q[3]) :
+                    (c*q[1] - s*q[4], c*q[2] - s*q[3], c*q[3] + s*q[2], c*q[4] + s*q[1])
+    end))
+    fine() = [Quadrupole(Kn1=0.36, L=0.5), Drift(L=0.6), SBend(L=1.2, angle=pi/24, n_steps=60), Quadrupole(Kn1=-0.33, L=0.5),
+              Kicker(Ks0L=1e-4, L=0.1), Drift(L=0.6)]
+    ring = mk([fine(); [turn(:x) for _ in 1:60]; fine(); fine(); [turn(:z) for _ in 1:60]; fine()])
+    step(df) = (l = vec3(df, "l"); maximum(i -> norm(l[i+1, :] - l[i, :]), 1:size(l, 1)-1))
+    df = twiss(ring; rf_on=false, spin=true).df
+    @test minimum(df.n0y) < -0.99 && step(df) < 0.15
+    @test step(twiss(ring; rf_on=false, spin=true, spin_phase=shortest).df) > 1 # (control)
+      # Off the orbit: from a point in the ring once around, a spin turns around n with respect to l and m by the same
+      # angle for all phases of the oscillations (a spin tune of the actions alone)
+    sextupoles() = [cell(); Sextupole(Kn2=2.0, L=0.2); cell(); Sextupole(Kn2=-3.0, L=0.2); cell()]
+    ring = mk(sextupoles())
+    for spin_phase in (nothing, shortest)
+      j = 9
+      f = twiss(ring; rf_on=false, spin=true, spin_phase, order=4, cols=[lnm; "a"; "x"; "px"; "y"; "py"], as_taylor_series=true, at=[j]).df
+      at_(t, z) = (r = 0.0; SciBmad.TI.foreach_term((mo, c) -> (all(==(0), mo[5:end]) && (r += c*prod(z .^ mo[1:4]))), t); r)
+      F(z) = [at_(f[1, "$v$c"], z) for c in "xyz", v in "lnm"]
+      function nu(phase, J)
+        w = sqrt(2J) .* [cos(phase[1]), sin(phase[1]), cos(phase[2]), sin(phase[2])]
+        a = f.a[1]
+        z = [at_(a.v[k], w) - scalar(a.v[k]) for k in 1:4]
+        c0 = [scalar(f[1, c]) for c in ("x", "px", "y", "py")]
+        turned = mk(circshift(sextupoles(), 1 - j))
+        r = track(turned; v0=[(z .+ c0)' 0 0], rf_on=false, spin=true).data
+        F1 = F(r.v[1, 1:4, end, end] .- c0)
+        l = rotate(r.q[1, :, end, end], F(z)[:, 1])
+        return mod(atan(sum(l .* F1[:, 3]), sum(l .* F1[:, 1]))/2π, 1)
+      end
+      x = [nu(p, 1e-7) for p in ((0.3, 1.0), (1.7, 4.0), (3.9, 2.2), (5.5, 5.9))]
+      @test maximum(x) - minimum(x) < 1e-8
+      @test abs(x[1] - nu((0.3, 1.0), 1e-9)) > 1e-7 # (it depends on the amplitudes)
+    end
+      # Derivatives in knobs (also a length), and errors
+    line = [cell(); cell()]
+    ring = mk(line)
+    for spin_phase in (nothing, shortest), k in (:Kn1, :L)
+      t = lz_twiss(ring; rf_on=false, spin_phase)
+      e = [t.lx[5], t.mz[5], t.phispin[5]]
+      x = getproperty(line[1], k)
+      D = (value_and_jacobian(e, [Knob(line[1], k)], [x + 1e-5])[1] .- value_and_jacobian(e, [Knob(line[1], k)], [x - 1e-5])[1])./2e-5
+      @test value_and_jacobian(e, [Knob(line[1], k)])[2][:, 1] ≈ D rtol=1e-5
+    end
+    @test_throws "up to a whole number" twiss(ring; rf_on=false, spin=true, spin_phase=p -> 0.3*p.s/p.C)
+    @test_throws "up to a whole number" twiss(ring; rf_on=false, spin=true, chrom=1, spin_phase=p -> scalar(p.qspin)*p.s/p.C) # (not for all δ)
+    @test_throws "needs `spin=true`" twiss(ring; rf_on=false, spin_phase=shortest)
+    a = twiss(ring; rf_on=false, spin=true, cols=["a"], as_taylor_series=true, at=[1]).a[1]
+    @test_throws "no `a_initial`" twiss(ring; rf_on=false, a_initial=a, spin_phase=shortest)
+    for c in ("lx", "mz", "phispin")
+      @test_throws "periodic table" twiss(ring; rf_on=false, a_initial=a, cols=[c])
+    end
+      # The dependence on δ, each column with its own orders, against a complete order 4 and against
+      # differences of the columns at other δ
+    bl = mk(cell())
+    kw = (; rf_on=false, spin=true, at=[1, 4, 7])
+    cols = ["lx", "mz", "nx", "l0x", "m0z", "n0x", "phispin"]
+    t4 = twiss(bl; kw..., tpsa=Descriptor(6, 4), cols=["d$c$e" for c in cols for e in ("", "_2")]).df
+    for c in names(t4)
+      startswith(c, "d") && @test twiss(bl; kw..., cols=[c]).df[!, c] ≈ t4[!, c] rtol=1e-9 atol=1e-11
+    end
+      # (the products of δ and a parameter, where the TPSA has just these)
+    t = lz_twiss(bl; rf_on=false)
+    k0 = bl.line[1].Kn1
+    for D in (Descriptor(6, 2; np=1, to=2, no=ones(Int, 7)), Descriptor(5, 1; np=2, po=2, ko=2, to=2)),
+        c in ("lx", "mz", "l0x", "l0z", "m0z")
+      GTPSA.desc_current = D
+      bl.line[1].Kn1 = k0 + SciBmad.TI.mono(D, 7)
+      x = twiss(bl; kw..., tpsa=D, cols=[c]).df[!, c]
+      scalarize!(bl)
+      J = value_and_jacobian([getproperty(t, Symbol("d", c))[i] for i in (1, 4, 7)], [@knob(bl.line[1].Kn1)])[2]
+      @test [t[[0, 0, 0, 0, 0, 1, 1]] for t in x] ≈ J[:, 1] rtol=1e-9
+    end
+      # (as Taylor series: without the terms in δ that the orders do not give)
+    for c in ("lz", "l0x", "phispin"), chrom in (0, 1)
+      x = twiss(bl; kw..., chrom, cols=[c], as_taylor_series=true).df[2, c]
+      @test (x isa Float64 ? 0.0 : x[[0, 0, 0, 0, 0, 1]]) ≈ (chrom == 1 ? twiss(bl; kw..., cols=["d$c"]).df[2, "d$c"] : 0) atol=1e-11
+    end
+    shifted(delta0) = twiss(bl; kw..., delta0, cols).df
+    dp, dm = shifted(1e-5), shifted(-1e-5)
+    for c in cols
+      @test (dp[!, c] .- dm[!, c])./2e-5 ≈ t4[!, "d$c"] rtol=1e-5 atol=1e-6
+    end
+  end
+
+  @testset "Advances as functions of δ and the amplitudes" begin
+    line(kn=0.36, ks=1.2) = [Quadrupole(Kn1=kn, L=0.5), Sextupole(Kn2=ks, L=0.2), SBend(L=1.2, angle=pi/24),
+                             Drift(L=0.3), Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02), Sextupole(Kn2=-1.2, L=0.2),
+                             SBend(L=1.2, angle=pi/24), Drift(L=0.3), Multipole(Kn3L=20.0), Kicker(Ks0L=2e-5)]
+    mk(l) = Beamline(l; species_ref=Species("electron"), E_ref=5e9)
+    bl = mk(line())
+    kw = (; rf_on=false, spin=true)
+    terms = [("phi1", (; J1=1)), ("phi1", (; J2=1)), ("phi2", (; delta=1, J2=1)), ("slip", (; J1=1)),
+             ("slip", (; delta=1, J2=1)), ("slip", (; J1=1, J2=1)), ("zadv", (; J2=1)), ("zadv", (; delta=2)),
+             ("phispin", (; J1=1)), ("phispin", (; delta=1, J1=1))]
+    str(name, t) = string(name, "[", join(("$k=$v" for (k, v) in pairs(t)), ","), "]")
+    t5 = twiss(bl; kw..., tpsa=Descriptor(6, 5))
+      # (at locations of a table without the start)
+    few = twiss(bl; kw..., tpsa=Descriptor(6, 5), at=[3, 6])
+    @test all(i -> few.phi1[i, J1=1] == t5.phi1[i, J1=1] != 0 && few.slip[i, J1=1] == t5.slip[i, J1=1] != 0, (3, 6))
+    for (name, t) in terms
+        # The column alone, with its own orders, the same read from a table of numbers with high enough
+        # orders, and the lazy twiss
+      own = getproperty(twiss(bl; kw..., cols=[str(name, t)]), Symbol(name == "zadv" && keys(t) == (:delta,) ?
+                        "dzadv_2" : str(name, t)))
+      if name != "zadv" # (not in the default columns)
+        @test getproperty(t5, Symbol(name == "phispin" ? "phi1" : name))[1] isa Float64
+      end
+      full = twiss(bl; kw..., tpsa=Descriptor(6, 5), cols=[name])
+      @test collect(own) ≈ [getindex(getproperty(full, Symbol(name)), i; t...) for i in [1:10; 11]] rtol=1e-9 atol=1e-10
+      @test value(getindex(getproperty(lz_twiss(bl; rf_on=false), Symbol(name)), 6; t...)) ≈ own[6] rtol=1e-9
+    end
+      # At the end of a ring they are those of the ring
+    f5 = twiss(bl; kw..., tpsa=Descriptor(6, 5), cols=["phi1", "phi2", "slip", "zadv", "phispin"])
+    cT0 = twiss(bl; kw...).df.s[end]/sqrt(1 - (0.51099895069e6/5e9)^2)
+    for t in ((; J1=1), (; J2=1), (; delta=1), (; delta=1, J1=1), (; J1=1, J2=1))
+      @test getindex(f5.phi1, 11; t...) ≈ getindex(f5.q1; t...) rtol=1e-10
+      @test getindex(f5.phi2, 11; t...) ≈ getindex(f5.q2; t...) rtol=1e-10
+      @test getindex(f5.phispin, 11; t...) ≈ getindex(f5.qspin; t...) rtol=1e-9
+      @test getindex(f5.slip, 11; t...) ≈ -getindex(f5.etac; t...)*cT0 rtol=1e-7
+    end
+      # The change of z and the phases are derivatives of one function of J and δ, at every row
+    for i in (3, 6, 9)
+      @test f5.zadv[i, delta=1, J1=1] ≈ 2pi*f5.phi1[i, delta=2] rtol=1e-9
+      @test f5.zadv[i, J1=1, J2=1] ≈ 2pi*f5.phi2[i, delta=1, J1=1] rtol=1e-9
+    end
+      # They add up along the line: from element 6 on, started with a there
+    tw = twiss(bl; kw..., tpsa=Descriptor(6, 5), cols=["a"], as_taylor_series=true)
+    rest = twiss(bl; kw..., start=6, a_initial=tw.a[6], cols=["phi1", "phi2", "slip", "zadv"])
+    for (name, t) in terms
+      name == "phispin" && continue # (the spin phase is chosen, for a periodic table)
+      c, r = getproperty(f5, Symbol(name)), getproperty(rest, Symbol(name))
+      @test getindex(r, 11; t...) ≈ getindex(c, 11; t...) - getindex(c, 6; t...) rtol=1e-7 atol=1e-7
+    end
+
+      # Derivatives in knobs, and optimized
+    ele, sx = bl.line[1], bl.line[2]
+    exprs(b) = (t = lz_twiss(b; rf_on=false); [t.phi1[6, J1=1], t.slip[end, J1=1], t.phispin[9, J2=1], t.zadv[4, delta=1, J2=1]])
+    v, J = value_and_jacobian(exprs(bl), [@knob(ele.Kn1), @knob(sx.Kn2)])
+    h = 1e-5
+    d1 = (value(exprs(mk(line(0.36 + h)))) .- value(exprs(mk(line(0.36 - h)))))./2h
+    d2 = (value(exprs(mk(line(0.36, 1.2 + h)))) .- value(exprs(mk(line(0.36, 1.2 - h)))))./2h
+    @test v ≈ value(exprs(bl))
+    @test J ≈ [d1 d2] rtol=1e-6
+    t = lz_twiss(bl; rf_on=false)
+    goal = value(lz_twiss(mk(line(0.36, 1.3)); rf_on=false).slip[end, J1=1])
+    r = optimize!(vary=[@knob(sx.Kn2)], targets=[Target(t.slip[end, J1=1]; lower=goal, upper=goal)])
+    @test r.converged && sx.Kn2 ≈ 1.3
+    @test twiss(bl; rf_on=false, cols=["slip[J1=1]"]).df[end, "slip[J1=1]"] ≈ goal rtol=1e-6
+
+      # With synchrotron motion J3 is an amplitude, δ is not a parameter; damping
+    rf = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    b6 = mk([line(); rf])
+    t6 = twiss(b6; cols=["phi1[J3=1]", "phi3[J1=1]"])
+    @test t6.df[end, "phi1[J3=1]"] ≈ t6.df[end, "phi3[J1=1]"] rtol=1e-8 # (∂q1/∂J3 = ∂q3/∂J1)
+    @test_throws ErrorException twiss(b6; cols=["phi1[delta=1]"])
+    @test_throws ErrorException twiss(b6; order=3).slip[5, J1=1]
+
+      # Errors: not a function of the amplitudes, not in the table, orders too low, wrong text
+    t1 = twiss(bl; kw...)
+    @test_throws ErrorException t1.phi1[3, J1=1]
+    @test_throws ErrorException t1.beta1[3, J1=1]
+    @test_throws ErrorException t1.beta1[3, delta=1]
+    @test twiss(bl; kw..., cols=["beta1", "dbeta1"]).beta1[3, delta=1] ==
+          twiss(bl; kw..., cols=["dbeta1"]).dbeta1[3]
+    @test names(twiss(bl; rf_on=false, base_cols=String[], cols=["beta1[delta=2]", "phi1[ J1 = 1,delta=1 ]"]).df) ==
+          ["dbeta1_2", "phi1[delta=1, J1=1]"]
+    for c in ("phi1[J4=1]", "beta1[J1=1]", "phi1[J3=1]")
+      @test_throws ErrorException twiss(bl; kw..., cols=[c])
+    end
+    @test_throws ErrorException twiss(bl; kw..., tpsa=Descriptor(6, 2), cols=["phi1[J1=1]"])
+      # Terms the truncation does not resolve are not in the series (δ J₁ of the slip needs δ² of the phases)
+    te = twiss(bl; rf_on=false, order=3, chrom=1).etac
+    now = twiss(bl; rf_on=false, tpsa=Descriptor(6, 5), cols=["phi1"]) # (bl was optimized above)
+    @test_throws ErrorException te[delta=1, J1=1]
+    @test te.taylor_series[[1, 1, 0, 0, 0, 1]] == 0
+    @test te[J1=1] ≈ now.etac[J1=1] rtol=1e-9
+      # A column of which the table has only derivatives
+    tj = twiss(bl; rf_on=false, cols=["phi1[J1=1]", "dbeta1"])
+    @test tj.phi1[3, J1=1] ≈ now.phi1[3, J1=1] rtol=1e-9
+    @test tj.beta1[3, delta=1] == tj.dbeta1[3]
+    @test_throws ErrorException tj.phi1[3]
+    @test_throws ErrorException tj.beta2[3, delta=1]
+      # With δ a parameter of the TPSA the dependence of the dispersion on another one needs cross terms:
+      # without them an error (it was 0)
+    k0 = ele.Kn1
+    dx(D) = (ele.Kn1 = k0 + prms(D)[2]; x = try twiss(bl; rf_on=false, tpsa=D, cols=["dx"]).df.dx[6] finally scalarize!(bl) end; x)
+    v, J = value_and_jacobian([lz_twiss(bl; rf_on=false).dx[6]], [@knob(ele.Kn1)])
+    @test dx(Descriptor(5, 1; np=2, po=2, ko=2, to=2))[[0, 0, 0, 0, 0, 0, 1]] ≈ J[1] rtol=1e-8
+    @test_throws ErrorException dx(Descriptor(5, 1; np=2, to=2))
+      # (and of the chromaticity: x*δ*k; that of the tune is there)
+    function dq(D, delta=0)
+      GTPSA.desc_current = D
+      ele.Kn1 = k0 + SciBmad.TI.mono(D, 7)
+      q1 = twiss(bl; rf_on=false, tpsa=D, at=[]).q1
+      scalarize!(bl)
+      return q1[delta=delta, as_taylor_series=true]
+    end
+    v, J = value_and_jacobian([lz_twiss(bl; rf_on=false).q1, lz_twiss(bl; rf_on=false).dq1], [@knob(ele.Kn1)])
+    D2, D3 = Descriptor(6, 2; np=1, to=2, no=ones(Int, 7)), Descriptor(6, 3; np=1, to=3, no=ones(Int, 7))
+    @test dq(D2)[[0, 0, 0, 0, 0, 0, 1]] ≈ J[1] rtol=1e-9
+    @test dq(D3, 1)[[0, 0, 0, 0, 0, 0, 1]] ≈ J[2] rtol=1e-9
+    @test_throws "parameters" dq(D2, 1)
+      # (the default columns are those it has)
+    D1, D2 = Descriptor(5, 1; np=2, to=2), Descriptor(5, 1; np=2, po=2, ko=2, to=2)
+    @test !hasproperty(twiss(bl; rf_on=false, tpsa=D1).df, :dx) && hasproperty(twiss(bl; rf_on=false, tpsa=D2).df, :dx)
+    @test !hasproperty(twiss(bl; rf_on=false, tpsa=D1, spin=true).df, :dnx)
+  end
+
+  @testset "Truncation orders and layouts of the derivatives in knobs" begin
+      # Each quantity alone, all together and in chunks of the knobs: values and Jacobians equal those
+      # with one TPSA of a complete high order for everything (twiss with it, by hand)
+    line() = [Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.3),
+              Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02), Sextupole(Kn2=-1.2, L=0.2), SBend(L=1.2, angle=pi/24),
+              Drift(L=0.3), Multipole(Kn3L=20.0), Kicker(Kn0L=2e-5, Ks0L=1e-5)]
+    mk(l) = Beamline(l; species_ref=Species("electron"), E_ref=5e9)
+    rf = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    knobs(b) = [@knob(b.line[1].Kn1), @knob(b.line[2].Kn2), @knob(b.line[10].Kn0L)]
+    function complete(l, order, cols, sums; kw...) # value and Jacobian of cols at element 6, then of sums
+      b = mk(l())
+      D = Descriptor(6, order; np=3, to=order)
+      for (k, dk) in zip(knobs(b), prms(D))
+        setproperty!(k.obj, k.prop, getproperty(k.obj, k.prop) + dk)
+      end
+      t = twiss(b; tpsa=D, at=[6], cols, kw...)
+      series = [t.df[1, c] for c in cols]
+      append!(series, getterm(getproperty(t, q); term..., as_taylor_series=true)*
+                      prod(factorial, values(term); init=1) for (q, term) in sums)
+      return scalar.(series), reduce(vcat, transpose.(grad.(series)))
+    end
+    for (l, order, cols, sums, kw) in (
+        (line, 5, ["beta1", "alpha2", "c12", "phi1", "x", "dx", "dpy_2", "r16", "r52", "slip", "dbeta2", "w1a",
+                     "w2", "dphi1_2", "dbeta1_3", "h3000", "dh2000", "h1110", "n0x", "dn0z", "lx", "phispin"],
+         ((:q1, (;)), (:q2, (; delta=1)), (:q1, (; delta=2)), (:q1, (; J1=1)), (:etac, (;)), (:etac, (; delta=1)),
+          (:qspin, (;)), (:qspin, (; delta=1))), (; rf_on=false)),
+        (() -> [line(); rf], 4, ["beta1", "x", "z", "phi3", "zx", "dx", "r56", "h300000", "n0z"],
+         ((:q1, (;)), (:q3, (;)), (:etac, (;)), (:q2, (; J3=1))), (;)))
+      v0, J0 = complete(l, order, cols, sums; spin=true, kw...)
+      b = mk(l())
+      t = lz_twiss(b; kw...)
+      e = [[getproperty(t, Symbol(c))[6] for c in cols]; [isempty(term) ? getproperty(t, q) :
+            getindex(getproperty(t, q); term...) for (q, term) in sums]]
+      close(v, J, i) = isapprox(v, v0[i]; rtol=1e-8, atol=1e-9) && isapprox(J, J0[i, :]; rtol=1e-7, atol=1e-7)
+      v, J = value_and_jacobian(e, knobs(b)) # (split, with the orders of all)
+      @test all(i -> close(v[i], J[i, :], i), eachindex(e))
+      for i in eachindex(e) # (with its own orders)
+        v, J = value_and_jacobian(e[i], knobs(b))
+        @test close(v, J, i)
+      end
+        # (these were all layouts: the knobs together with δ a variable, and one by one with δ a parameter)
+      kn = SciBmad._Knobs(knobs(b), zeros(3), [1, 1, 1], 1, 1, 1)
+      @test SciBmad._chunks(kn, SciBmad._col_orders("dbeta2"), true, true)[1:2] == (3, false)
+      @test SciBmad._chunks(kn, SciBmad._col_orders("dbeta1_3"), true, true)[1:2] == (1, true)
+        # (trackings at the same time are slower than one: with ten threads, ten of them are not taken instead of the one
+        # without knobs. In a _serial, as evaluations with function knobs, there is one thread)
+      kn = SciBmad._Knobs(repeat(knobs(b), 4)[1:10], zeros(10), ones(Int, 10), 1, 1, 10)
+      for c in ("dbeta1", "dbeta2_2", "h3000")
+        orders, delta = SciBmad._col_orders(c), startswith(c, "d")
+        @test last(SciBmad._chunks(kn, orders, delta, true)) > SciBmad._variation_time(kn, orders, delta, true)
+      end
+      @test SciBmad._serial(SciBmad._n_threads) == 1 && SciBmad._n_threads() == Threads.nthreads()
+      @test all(k -> getproperty(k.obj, k.prop) isa Float64, knobs(b)) # (set back)
+    end
+
+      # Second derivatives: in one knob and in two (which need cross terms of the parameters), and of a
+      # chromatic quantity, against differences of the first ones
+    b = mk(line())
+    t = lz_twiss(b; rf_on=false)
+    k1, k2, k3 = knobs(b)
+    e = [t.beta1[6], t.dq1, t.dx[4], t.q2]
+    second = [deriv(deriv(x, k), l) for x in e for (k, l) in ((k1, k1), (k1, k2))]
+    function first_at(dk1, dk2)
+      c = mk(line())
+      c.line[1].Kn1 += dk1
+      c.line[2].Kn2 += dk2
+      u = lz_twiss(c; rf_on=false)
+      return value_and_jacobian([u.beta1[6], u.dq1, u.dx[4], u.q2], [@knob(c.line[1].Kn1)])[2][:, 1]
+    end
+    h = 1e-5
+    d11 = (first_at(h, 0) .- first_at(-h, 0))./2h
+    d12 = (first_at(0, h) .- first_at(0, -h))./2h
+    k2.obj.Kn2 += h
+    d22 = value(deriv(t.dq1, k2))
+    k2.obj.Kn2 -= 2h
+    d22 = (d22 - value(deriv(t.dq1, k2)))/2h # (not 0 with this orbit)
+    k2.obj.Kn2 += h
+    @test value(second) ≈ vec(transpose([d11 d12])) rtol=1e-6
+    v, J = value_and_jacobian([deriv(t.dq1, k2), deriv(t.beta1[6], k1)], [k1, k2])
+    @test J ≈ [d12[2] d22; d11[1] d12[1]] rtol=1e-6
+      # (the highest order of cross terms, 1 if there are none; one lower loses the mixed derivatives)
+    mixed(es, vary=SciBmad.Knob[]) = begin
+      m = 1
+      for x in es, mono in SciBmad._deriv_monos(x, IdDict())
+        length(mono) > 1 && (m = max(m, sum(last, mono)))
+      end
+      m
+    end
+    @test mixed([deriv(deriv(t.q1, k1), k1)]) == 1 && mixed(second) == 2
+    for m in (1, 2)
+      k = SciBmad._Knobs([k1, k2], [0.36, 1.2], [2, 1], m, 2, Threads.nthreads())
+      D = SciBmad._layout(k, 1:2, (1, 1, 1), true, false)
+      @test SciBmad.TI.isvalidm(D, [1, 0, 0, 0, 0, 0, 1, 1]) == (m == 2)
+      @test SciBmad.TI.isvalidm(D, [1, 0, 0, 0, 0, 0, 2, 0])
+    end
+
+      # A length as a knob (one TPSA with uniform orders), and a function knob
+    d = b.line[4]
+    v, J = value_and_jacobian([t.q1, t.dq1, t.beta1[6]], [@knob(d.L), k1])
+    L0 = d.L
+    f(L) = (d.L = L; value([t.q1, t.dq1, t.beta1[6]]))
+    @test J[:, 1] ≈ (f(L0 + h) .- f(L0 - h))./2h rtol=1e-6
+    d.L = L0
+    @test J[:, 2] ≈ value_and_jacobian([t.q1, t.dq1, t.beta1[6]], [k1])[2] rtol=1e-9
+
+      # In several threads: the same numbers, from another process
+    code = """
+      using SciBmad
+      include_string(Main, ARGS[1])
+      Threads.nthreads() == 3 || error("threads")
+      print(join(numbers(), " "))
+      """
+    problem = """
+      qf = Quadrupole(Kn1=DefExpr(c -> c.k1), L=0.5); sf = Sextupole(Kn2=DefExpr(c -> c.k2), L=0.2); b = SBend(L=1.2, angle=pi/24)
+      qd = Quadrupole(Kn1=DefExpr(c -> -0.33 + c.k3), L=0.5); sd = Sextupole(Kn2=DefExpr(c -> c.k4), L=0.2); d = Drift(L=0.3)
+      tr = Marker()
+      ring = Beamline([qf, sf, b, d, qd, sd, b, d, tr]; species_ref=Species("electron"), E_ref=5e9)
+      ring.context = Context(k1=0.36, k2=1.2, k3=0.0, k4=-1.2, k5=0.0)
+      tr = ring[tr]; phase_trombone!(tr; phi1=0.01, rf_on=false); tr.transport_map_params = Base.setindex(tr.transport_map_params, DefExpr(c -> c.k5), 1)
+      function numbers()
+        t = lz_twiss(ring; rf_on=false); ts = [lz_twiss(ring; rf_on=false, delta0=d) for d in (-1e-3, 1e-3, 2e-3)]
+        e = [t.beta1[4]; t.dphi1_3[6]; t.w1a[3]; real(t.h2200[1]); t.q1[J1=1]; t.dx_2[5]; [u.q1 for u in ts]; [u.q2 for u in ts]]
+        v, J = SciBmad.value_and_jacobian(e, [Knob(ring.context, k) for k in (:k1, :k2, :k3, :k4, :k5)])
+        return [v; vec(J)]
+      end
+      """
+    out = read(`$(Base.julia_cmd()) -t 3 --project=$(Base.active_project()) -e $code $problem`, String)
+    m = Module()
+    Core.eval(m, :(using SciBmad))
+    include_string(m, problem)
+    @test parse.(Float64, split(out)) ≈ Base.invokelatest(Base.invokelatest(getglobal, m, :numbers)) rtol=1e-9
+  end
+
+  @testset "Change of z averaged over the phases of the oscillations" begin
+      # Particles on a torus of the action J, uniform in the phase: the average of their change of z grows with J
+      # by zadv[J=1] over the turn. At the rows within, zadv is that of the canonical coordinates of the
+      # normal form, and z differs by the average of the (periodic) z of the map a to them
+    bl = Beamline([Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.3),
+                   Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02), Sextupole(Kn2=-1.2, L=0.2), SBend(L=1.2, angle=pi/24),
+                   Drift(L=0.3), Multipole(Kn3L=20.0), Kicker(Ks0L=2e-5)]; species_ref=Species("electron"), E_ref=30e6)
+    a = twiss(bl; rf_on=false, tpsa=Descriptor(6, 5), cols=["a"], as_taylor_series=true).a
+    t = twiss(bl; rf_on=false, cols=["zadv[J1=1]", "zadv[J2=1]", "slip[J1=1]"])
+    N = 32
+    for k in 1:2
+      function average(J)
+        v0 = zeros(N, 6)
+        for i in 1:N
+          X = zeros(6)
+          X[2k-1:2k] .= sqrt(2J).*(cos(2pi*i/N), -sin(2pi*i/N))
+          for c in 1:5
+            SciBmad.TI.foreach_term((m, x) -> v0[i, c] += x*prod(X.^m), a[1].v[c])
+          end
+        end
+        z = track(bl; v0, rf_on=false, at=:).data.v[:, 5, :, end]
+        return vec(sum(z .- z[:, 1:1]; dims=1))./N
+      end
+      J = 1e-8
+      z0 = average(0.0)
+      tracked = (4 .*(average(J) .- z0) .- (average(2J) .- z0))./2J
+      oscillation(x) = x.v[5][[i == 2k-1 ? 2 : 0 for i in 1:6]] + x.v[5][[i == 2k ? 2 : 0 for i in 1:6]]
+      adv = [k == 1 ? t.zadv[i, J1=1] : t.zadv[i, J2=1] for i in 1:length(bl.line)+1]
+      @test tracked ≈ adv .+ oscillation.(a) .- oscillation(a[1]) rtol=1e-5
+      @test tracked[end] ≈ adv[end] rtol=1e-5
+      @test maximum(abs, tracked .- adv) > 0.1 # (they differ within the ring)
+    end
+  end
+
+  @testset "Derivatives in knobs of several sources, z, errors in threads" begin
+    line() = [Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.3),
+              Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02), Sextupole(Kn2=-1.2, L=0.2), SBend(L=1.2, angle=pi/24),
+              Drift(L=0.3), Multipole(Kn3L=20.0), Kicker(Kn0L=2e-5, Ks0L=1e-5)]
+    mk(l; kw...) = Beamline(l; species_ref=Species("electron"), E_ref=5e9, kw...)
+      # The Jacobian against central differences of the values, and the values against those
+    function check(e, knobs; h=1e-5, rtol=1e-5, atol=1e-6)
+      v, J = value_and_jacobian(e, knobs)
+      x0 = [SciBmad._knob_value(k) for k in knobs]
+      at(j, dx) = (setknobs!(knobs, [x0[i] + (i == j)*dx for i in eachindex(x0)]); value(e))
+      D = reduce(hcat, [(at(j, h) .- at(j, -h))./2h for j in eachindex(x0)])
+      setknobs!(knobs, x0)
+      return isapprox(v, value(e); rtol=1e-9) && all(isapprox.(J, D; rtol, atol))
+    end
+
+      # A length as a knob needs a TPSA of its own, set in the lattice, next to sources without one: other
+      # orders, another ring with only some of the knobs, in both orders, parts of a ring
+    bl = mk(line())
+    t, u = lz_twiss(bl; rf_on=false), lz_twiss(bl; rf_on=false, delta0=1e-3)
+    ks = [@knob(bl.line[4].L), @knob(bl.line[1].Kn1)]
+    @test check([t.q1, real(t.h3000[1]), t.dbeta1_3[6], t.dq1], ks; rtol=1e-4)
+    @test check([t.q1, real(u.h3000[1])], ks)
+    c = Context(k=0.36, l=0.3)
+    l1, l2 = line(), line()
+    l1[1].Kn1 = l2[1].Kn1 = DefExpr(x -> x.k)
+    l1[4].L = DefExpr(x -> x.l)
+    t, u = lz_twiss(mk(l1; context=c); rf_on=false), lz_twiss(mk(l2; context=c); rf_on=false)
+    ks = [Knob(c, :k), Knob(c, :l)]
+    @test check([t.q1, t.beta1[6], u.q1], ks)
+    @test check([u.q1, t.q1, t.beta1[6]], ks)
+    bl = mk([line(); line()])
+    t, u = lz_twiss(bl; rf_on=false, start=1, stop=11), lz_twiss(bl; rf_on=false, start=11)
+    @test check([t.q1, u.s[14], u.q1], [@knob(bl.line[14].L)])
+
+      # Function knobs with values of their own that sum up in an element, and one entry of a vector varied
+    bl = mk(line())
+    t = lz_twiss(bl; rf_on=false)
+    s = Any[0.0, 0.0]
+    sum_up() = (bl.line[1].Kn1 = 0.36 + s[1] + s[2]; nothing)
+    @test check([t.q1, t.dq1, t.beta1[6]], [Knob(() -> s[j], v -> (s[j] = v; sum_up())) for j in 1:2])
+    c = Context(k=[0.36, 1.2])
+    l = line()
+    l[1].Kn1, l[2].Kn2 = DefExpr(x -> x.k[1]), DefExpr(x -> x.k[2])
+    bl = mk(l; context=c)
+    t = lz_twiss(bl; rf_on=false)
+    @test check([t.q1, t.dq1, t.dbeta1_2[6]], [Knob(c, :k, 2)])
+    @test c.k isa Vector{Float64} && c.k == [0.36, 1.2]
+
+      # Keywords and a reference energy that depend on a knob: errors (the derivatives were 0)
+    c = Context(d=1e-3, k=0.36)
+    l = line()
+    l[1].Kn1 = DefExpr(x -> x.k)
+    bl = mk(l; context=c)
+    t, u = lz_twiss(bl; rf_on=false), lz_twiss(bl; rf_on=false, delta0=lazy(() -> c.d))
+    @test_throws "`delta0`" value_and_jacobian([t.q1, u.q1], [Knob(c, :k), Knob(c, :d)])
+    @test check([t.q1, u.q1], [Knob(c, :k)])
+    bl = mk(line())
+    bl.line[1].Bn1 = bl.line[1].Bn1
+    @test_throws "reference energy" value_and_jacobian([lz_twiss(bl; rf_on=false).q1], [@knob(bl.E_ref)])
+    @test bl.E_ref == 5e9
+
+      # z of a coasting beam starts at the value given and is the same with any columns and orders (it began
+      # with the slip of a turn if there was a chromatic one), equal to tracking; its derivatives
+    bl = mk(line())
+    zs = [twiss(bl; rf_on=false, at=[1, 4, 11], cols, kw...).z for (cols, kw) in
+          ((["z"], (;)), (["z", "dbeta1"], (;)), (["z"], (; chrom=2)), (["z", "beta1"], (; order=2)))]
+    t = twiss(bl; rf_on=false, cols=["x", "px", "y", "py"], at=[1]).df
+    z = track(bl; v0=[t.x[1] t.px[1] t.y[1] t.py[1] 0.0 0.0], rf_on=false, at=[1, 4, 11]).data.v[1, 5, :, end]
+    @test all(x -> collect(x[[1, 4, 11]]) ≈ z, zs) && z[1] == 0 && abs(z[3]) > 1e-5
+    t = lz_twiss(bl; rf_on=false)
+    ks = [@knob(bl.line[1].Kn1), @knob(bl.line[2].Kn2), @knob(bl.line[10].Kn0L)]
+    @test check([t.z[1], t.z[4], t.z[11]], ks)
+    @test check([t.z[4], t.dbeta1[4]], ks)
+    x0 = twiss(bl; rf_on=false, cols=["x", "px", "y", "py"], at=[1]).df
+    zt = track(bl; v0=[x0.x[1] x0.px[1] x0.y[1] x0.py[1] 0.013 0.0], rf_on=false, at=:).data.v[1, 5, :, end]
+    for kw in ((;), (; order=2), (; chrom=1), (; tpsa=Descriptor(6, 1; np=2, to=1)), (; tpsa=Descriptor(6, 2; np=2, to=2)),
+               (; tpsa=Descriptor(5, 1; np=2, po=2, ko=2, to=2)))
+      tz = twiss(bl; rf_on=false, v0=[0.0 0 0 0 0.013 0], cols=["z", "beta1"], kw...)
+      @test scalar.(tz.df.z) ≈ zt rtol=1e-12
+    end
+      # (of an open line: also with those of z at its start)
+    open_line = mk(line())
+    c = Context(beta1=5.0, beta2=4.0, z=0.02, x=1e-3)
+    t = lz_twiss(open_line; rf_on=false, initial=c)
+    @test check([t.z[1], t.z[4], t.z[11]], [Knob(c, :z), Knob(c, :x)])
+    t = lz_twiss(open_line; rf_on=false, a_initial=lz_twiss(bl; rf_on=false).a[end])
+    @test check([t.z[1], t.z[4], t.z[11]], [ks; @knob(open_line.line[1].Kn1)])
+    @test_throws "reference energy" value_and_jacobian([lz_twiss(open_line; rf_on=false, initial=c).beta1[4]],
+                                                       [@knob(open_line.E_ref)])
+
+      # An error in one thread (a ring that is not stable): the others stop, and none of them sets the knobs
+      # after they were set back
+    code = """
+      using SciBmad
+      c = Context(k=0.36, k2=1.2)
+      line(f) = [Quadrupole(Kn1=DefExpr(x -> f*x.k), L=0.5), Sextupole(Kn2=DefExpr(x -> x.k2), L=0.2), SBend(L=1.2, angle=pi/24),
+                 Quadrupole(Kn1=-0.33, L=0.5), Sextupole(Kn2=-1.2, L=0.2), SBend(L=1.2, angle=pi/24)]
+      ring(n, f) = Beamline(reduce(vcat, [line(f) for _ in 1:n]); species_ref=Species("electron"), E_ref=5e9, context=c)
+      t, u = lz_twiss(ring(60, 1.0); rf_on=false), lz_twiss(ring(1, 12.0); rf_on=false)
+      e, knobs = [t.q1, t.dphi1_3[6], t.w1a[3]], [Knob(c, :k), Knob(c, :k2)]
+      v, J = SciBmad.value_and_jacobian(e, knobs)
+      for _ in 1:3
+        err = try SciBmad.value_and_jacobian([u.q1; e], knobs) catch err; sprint(showerror, err) end
+        err isa String && occursin("unstable", err) || error("no error, or another one: ", err)
+        c.k isa Float64 || error("the knobs are not set back")
+        sleep(1)
+        c.k isa Float64 && c.k2 isa Float64 || error("the knobs were set afterwards")
+      end
+      w, K = SciBmad.value_and_jacobian(e, knobs)
+      print(Threads.nthreads(), " ", w ≈ v && K ≈ J)
+      """
+    @test read(`$(Base.julia_cmd()) -t 3 --project=$(Base.active_project()) -e $code`, String) == "3 true"
+  end
+
+  @testset "Controllers as knobs, evaluations in getters" begin
+    qf, qd, d = Quadrupole(Kn1=0.36, L=0.5), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)
+    bl = Beamline([qf, d, qd, d]; species_ref=Species("electron"), E_ref=5e9)
+    t = lz_twiss(bl; rf_on=false)
+    e = [t.q1, t.q2]
+    J0 = value_and_jacobian(e, [@knob(qf.Kn1), @knob(qd.Kn1)])[2]
+      # (also of another Controller, and next to a deferred expression)
+    c = Controller((qf, :Kn1) => (ele; x) -> 0.36 + x, (qd, :Kn1) => (ele; x) -> -0.35 - 2*x; vars=(; x=0.0))
+    c2 = Controller((c, :x) => (ctrl; y) -> 3*y; vars=(; y=0.0))
+    for (k, f) in ((@knob(c.x), 1), (@knob(c2.y), 3))
+      v, J = value_and_jacobian(e, [k])
+      @test v == value(e) && J ≈ f*J0*[1, -2]
+      @test (qf.Kn1, qd.Kn1, c.x, c2.y) === (0.36, -0.35, 0.0, 0.0)
+    end
+    goal = (c.x = 0.01; value(t.q1))
+    c.x = 0.0
+    @test optimize!(vary=@knob(c.x), targets=[t.q1 == goal]).converged && c.x ≈ 0.01 && qf.Kn1 ≈ 0.37
+      # Those that change the present values: an error, and nothing is changed (the ring was evaluated at other
+      # values, and left there)
+    qf.Kn1, qd.Kn1 = 0.36, -0.35
+    r = Controller((qf, :Kn1) => (ele; x) -> ele.Kn1 + x, (qd, :Kn1) => (ele; x) -> -0.35; vars=(; x=0.0))
+    r2 = Controller((r, :x) => (ctrl; y) -> y; vars=(; y=0.0))
+    r.x = 0.01
+    for k in (@knob(r.x), @knob(r2.y))
+      @test_throws "present values" value_and_jacobian(e, [k])
+      @test_throws "present values" value(deriv(t.q1, k))
+      @test_throws "present values" optimize!(vary=k, targets=[t.q1 == goal])
+      @test (qf.Kn1, qd.Kn1, r.x, r2.y) === (0.37, -0.35, 0.01, 0.0)
+    end
+
+      # An evaluation in a getter, with several threads (each waited for the other)
+    code = """
+      using SciBmad
+      mk(k) = Beamline([Quadrupole(Kn1=k, L=0.5), Drift(L=1.0), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)];
+                       species_ref=Species("electron"), E_ref=5e9)
+      a, b = mk(0.36), mk(0.35)
+      t, u, w = lz_twiss(a; rf_on=false), lz_twiss(b; rf_on=false), lz_twiss(b; rf_on=false, delta0=1e-3)
+      knobs(bl) = [Knob(bl.line[1], :Kn1), Knob(bl.line[3], :Kn1)]
+      inner() = SciBmad.value_and_jacobian([u.q1, w.q1], knobs(b))[1][1]
+      task = Threads.@spawn SciBmad.value_and_jacobian([t.q1, lazy(inner)], knobs(a))
+      r = timedwait(() -> istaskdone(task), 60.0)
+      print(Threads.nthreads(), " ", r, " ", r == :ok && fetch(task)[1] ≈ [value(t.q1), value(u.q1)])
+      exit(0) # (also if it waits)
+      """
+    @test read(`$(Base.julia_cmd()) -t 3 --project=$(Base.active_project()) -e $code`, String) == "3 ok true"
+  end
+
+  @testset "Simultaneous evaluations and optimizations of one lattice" begin
+      # Every kind of knob: of an element (placed twice, captured by a DefExpr), a variable of the context, an entry
+      # of a vector there, a length, a Controller, functions with values of their own, an object of the user. In
+      # another process with several threads; the numbers must be those of one call after the other
+    code = """
+      using SciBmad
+      using SciBmad: value_and_jacobian, OptimizeProblem, residuals_and_jacobian
+      mutable struct Mine; k::Any; end
+      mine, own = Mine(0.0), Any[0.0]
+      qf = Quadrupole(Kn1=0.36, L=0.5); d = Drift(L=1.0); qs = Sextupole(Kn2=DefExpr(c -> c.s[2]), L=0.2)
+      qd = Quadrupole(Kn1=DefExpr(() -> -qf.Kn1 + mine.k), L=0.5); dc = Drift(L=DefExpr(c -> 0.5 + c.dl))
+      b = SBend(L=1.0, angle=pi/24)
+      ring = Beamline([qf, d, b, qs, qd, d, b, dc, qf, d, b, qd, d, b]; species_ref=Species("electron"), E_ref=5e9, context=Context(dl=0.0, s=[0.0, 1.0]))
+      c = ring.context
+      ctl = Controller((ring.line[5], :Ks1) => (ele; x) -> x; vars=(; x=0.0))
+      vec = Controller((ring.line[12], :Ks1) => (ele; s) -> s[1], (qs, :Ks2) => (ele; s) -> s[2]; vars=(; s=[0.0, 0.0]))
+      state() = (copy(vec.s), ring.line[12].Ks1, qs.Ks2, qf.Kn1, ring.line[9].Kn1, qd.Kn1, d.L, c.dl, copy(c.s), ctl.x, ring.line[5].Ks1, mine.k, own[1], qs.x_offset)
+      t, u = lz_twiss(ring; rf_on=false), lz_twiss(ring; rf_on=false, delta0=1e-3)
+      e = [t.q1, t.q2, u.q1, t.dbeta1[4], t.beta1[6]]
+      kinds = [[@knob(qf.Kn1)], [@knob(c.dl), @knob(qf.Kn1)], [@knob(c.s[2]), @knob(c.dl)], [@knob(d.L)], [@knob(ctl.x), @knob(c.s)], [@knob(vec.s)],
+               [Knob(() -> own[1], v -> (own[1] = v; qs.x_offset = v/10))], [@knob(mine.k), @knob(qf.Kn1)]]
+      before = state()
+      calls = [(k, [SciBmad._knob_value(j) for j in SciBmad._knobs(k)] .+ i*1e-3) for k in kinds for i in 1:4]
+      f((k, x)) = value_and_jacobian(e, k, x)
+      serial = map(f, calls)
+      isequal(state(), before) || error("the lattice was changed: ", state(), before)
+      allunique(serial) || error("the calls do not differ")
+        # (against the values set in the lattice, and the derivatives of these)
+      set(k, x) = (x0 = [SciBmad._knob_value(j) for j in SciBmad._knobs(k)]; setknobs!(k, x); tw = twiss(ring; rf_on=false, at=[]); w = [scalar(tw.q1), scalar(tw.q2), scalar(twiss(ring; rf_on=false, delta0=1e-3, at=[]).q1)]; setknobs!(k, x0); w)
+      for ((k, x), (v, J)) in zip(calls, serial)
+        w = set(k, x)
+        D = reduce(hcat, [(set(k, x .+ 1e-5 .* (eachindex(x) .== j)) .- set(k, x .- 1e-5 .* (eachindex(x) .== j)))./2e-5 for j in eachindex(x)])
+        isapprox(v[1:3], w; rtol=1e-11) && isapprox(J[1:3, :], D; rtol=1e-6, atol=1e-8) || error("not those of the lattice with these values: ", [k_.name for k_ in SciBmad._knobs(k)], " ", v[1:3] .- w, " ", J[1:3, :], " ", D)
+      end
+      isequal(state(), before) || error("the lattice was not set back")
+      for _ in 1:3
+        tasks = [Threads.@spawn f(x) for x in calls]
+        isequal(fetch.(tasks), serial) || error("evaluations differ from the serial ones: ", [i for (i, (a, b)) in enumerate(zip(fetch.(tasks), serial)) if !isequal(a, b)])
+      end
+      isequal(state(), before) || error("the lattice was changed by simultaneous calls")
+        # Optimizations from several starts, with different targets
+      two = Knob(() -> own[1], v -> (own[1] = v; dc.L = 0.5 + v); lower=-0.2, upper=0.3)
+      solve(g, solver, second=Knob(c, :dl; lower=-0.2, upper=0.3)) = (r = optimize!(; vary=[Knob(qf, :Kn1; lower=0.2, upper=0.5), second],
+                                        targets=[t.q1 == g, t.q2 == g - 0.02], solver, maxiter=8, set_knobs=false); (r.x0, r.x, r.values, r.iterations))
+      jobs = Any[(g, s) for g in (0.14, 0.15, 0.16) for s in (GN(), LM(), CMAES(rng=SciBmad.Random.Xoshiro(1)))]
+      append!(jobs, [(g, s, two) for g in (0.14, 0.16) for s in (GN(), LM())])
+      serial = [solve(j...) for j in jobs]
+      isequal(fetch.([Threads.@spawn solve(j...) for j in jobs]), serial) || error("optimizations differ from the serial ones")
+      isequal(state(), before) || error("the lattice was changed by an optimization")
+      print(Threads.nthreads(), " ok")
+      """
+    @test read(`$(Base.julia_cmd()) -t 4 --project=$(Base.active_project()) -e $code`, String) == "4 ok"
+
+    qf, qd, d = Quadrupole(Kn1=0.36, L=0.5), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)
+    mk() = Beamline([qf, d, qd, d]; species_ref=Species("electron"), E_ref=5e9)
+    bl = mk()
+    t = lz_twiss(bl; rf_on=false)
+    vary = [@knob(qf.Kn1), @knob(qd.Kn1)]
+    goal = value([t.q1, t.q2]) .+ 0.01
+    prob = SciBmad.OptimizeProblem(; vary, targets=[t.q1 == goal[1], t.q2 == goal[2]])
+      # The knobs are set at the end, or not
+    for solver in (GN(), LM())
+      res = optimize!(prob; solver, set_knobs=false)
+      @test res.converged && (qf.Kn1, qd.Kn1) === (0.36, -0.35)
+      setknobs!(prob, res.x)
+      @test value([t.q1, t.q2]) ≈ goal
+      setknobs!(prob, res.x0)
+    end
+    @test SciBmad.residuals(prob, [0.37, -0.36]) == SciBmad.residuals_and_jacobian(prob, [0.37, -0.36])[1] && SciBmad.penalty(prob, [9.0, 9.0]) == Inf
+    @test (qf.Kn1, qd.Kn1) === (0.36, -0.35)
+      # An error: the lattice as before
+    fails = lazy(() -> (qf.Kn1 = 0.5; error("in the getter")))
+    @test_throws "in the getter" optimize!(; vary, targets=[t.q1 == goal[1], fails == 0.4])
+    @test (qf.Kn1, qd.Kn1) === (0.36, -0.35) && isempty(SciBmad._CALLS)
+      # An optimization that sets the knobs and another call on the same Beamline at the same time: an error in the
+      # second one. Not for a Beamline of other elements, one after the other, or an evaluation within the optimization
+    started, go = Base.Event(), Base.Event()
+    waiting = lazy(() -> (notify(started); wait(go); qd.Kn1))
+    task = Threads.@spawn optimize!(; vary, targets=[t.q1 == goal[1], waiting == -0.355], maxiter=2)
+    wait(started)
+    @test_throws "set_knobs=false" value(t.q1)
+    @test_throws "set_knobs=false" optimize!(prob; set_knobs=false)
+    other = Beamline([Quadrupole(Kn1=0.36, L=0.5), Drift(L=1.0), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)]; species_ref=Species("electron"), E_ref=5e9)
+    @test value(lz_twiss(other; rf_on=false).q1) isa Float64
+    notify(go)
+    @test fetch(task).x == [qf.Kn1, qd.Kn1] && value(t.q1) isa Float64 && isempty(SciBmad._CALLS)
+      # (also for one with an element in common)
+    started, go = Base.Event(), Base.Event()
+    task = Threads.@spawn optimize!(; vary, targets=[t.q1 == goal[1], waiting == -0.355], maxiter=1)
+    waiting_for(b) = value(lz_twiss(b; rf_on=false).q1)
+    wait(started)
+    @test_throws "set_knobs=false" waiting_for(Beamline([d, qf, d, Quadrupole(Kn1=-0.35, L=0.5)]; species_ref=Species("electron"), E_ref=5e9))
+    notify(go)
+    fetch(task)
+    @test isempty(SciBmad._CALLS) && isempty(SciBmad._EVALUATIONS)
+      # Shared knobs: the end of an optimization waits for the evaluations that run, reading one is not between two values
+      # of others, reading the values does not call the setter, and a setter can evaluate something
+    x, z = Any[0.0], [3.0]
+    own = Knob(() -> x[1], v -> (x[1] = v; z[1] += 1); lower=-0.01, upper=0.01)
+    b3 = Beamline([Quadrupole(Kn1=DefExpr(() -> 0.36 + x[1]), L=0.5), d, Quadrupole(Kn1=-0.35, L=0.5), d]; species_ref=Species("electron"), E_ref=5e9)
+    t3 = lz_twiss(b3; rf_on=false)
+    p3 = SciBmad.OptimizeProblem(vary=own, targets=[t3.q1 == value(t3.q1)])
+    @test p3.x == [0.0] && z == [3.0]
+    tasks = [Threads.@spawn value_and_jacobian([t3.q1, lazy(() -> (yield(); 0.0))], [own], [y]) for y in (0.004, 0.008) for _ in 1:10]
+    read_ = [value(own) for _ in 1:10^5 if !all(istaskdone, tasks) && (yield(); true)]
+    foreach(wait, tasks)
+    @test !isempty(read_) && all(==(0), read_)
+    n = Ref(0.0)
+    evaluates = Knob(() -> x[1], v -> (x[1] = v; n[] = value(t.q1)); lower=-0.01, upper=0.01)
+    task = Threads.@spawn optimize!(vary=evaluates, minimize=(evaluates - 0.005)^2, solver=CMAES(), maxiter=2)
+    @test timedwait(() -> istaskdone(task), 60.0) == :ok && fetch(task).x[1] == x[1]
+    @test isempty(SciBmad._CALLS) && isempty(SciBmad._EVALUATIONS)
+      # A setter that fails while the values are set back: the others are set back
+    y = Any[0.1, 0.2]
+    fail = Ref(false)
+    k1 = Knob(() -> y[1], v -> (fail[] && v == 0.1 && error("setter"); y[1] = v))
+    @test_throws "setter" value_and_jacobian(t.q1, [k1, Knob(() -> y[2], v -> (y[2] = v; fail[] = v != 0.2))], [0.3, 0.4])
+    @test y[2] == 0.2 && isempty(SciBmad._EVALUATIONS)
+      # A callback sees and changes the lattice itself
+    seen = Float64[]
+    k0 = qf.Kn1
+    res = optimize!(vary=Knob(qf, :Kn1; lower=0.35, upper=0.37), minimize=(t.q1 - 0.05)^2, solver=CMAES(), maxiter=2,
+                    callback=r -> (push!(seen, qf.Kn1); qd.x_offset = 1e-3; value(t.q1)))
+    @test seen == [k0, k0] && qd.x_offset == 1e-3 && qf.Kn1 == res.x[1]
+    qd.x_offset = 0.0
+    quiet = Base.CoreLogging.NullLogger()
+    @test optimize!(vary=Knob(qf, :Kn1; lower=0.35, upper=0.37), minimize=(t.q1 - 0.05)^2, solver=CMAES(), maxiter=1,
+                    callback=r -> Base.CoreLogging.with_logger(() -> value(t.q1), quiet)) isa SciBmad.OptimizeResult
+
+      # No call waits for ever for others: optimizations in getters of simultaneous evaluations; one that ends, and one
+      # evaluation with a function knob, while others run all the time; a task in the setter of a function knob
+    clean() = isempty(SciBmad._CALLS) && isempty(SciBmad._EVALUATIONS) && isempty(SciBmad._WAITING)
+    finished(tasks) = timedwait(() -> all(istaskdone, tasks), 60.0) == :ok
+    ring(k=0.36) = Beamline([Quadrupole(Kn1=k, L=0.5), Drift(L=1.0), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)];
+                            species_ref=Species("electron"), E_ref=5e9)
+    tune(r) = lz_twiss(r; rf_on=false).q1
+    first_k(r) = Knob(r.line[1], :Kn1; lower=0.3, upper=0.42)
+    function in_getter()
+      r, inner = ring(), ring()
+      return value([tune(r), lazy(() -> optimize!(vary=first_k(inner), targets=[tune(inner) == goal[1]]).x[1])])
+    end
+    tasks = [Threads.@spawn in_getter() for _ in 1:4]
+    @test finished(tasks) && allequal(fetch.(tasks)) && clean()
+    go_on = Ref(true)
+    others = [Threads.@spawn (r = ring(); while go_on[]; value_and_jacobian([tune(r)], [first_k(r)]); yield(); end) for _ in 1:4]
+    r1, r2 = ring(), ring(DefExpr(() -> 0.36 + x[1]))
+    @test finished([Threads.@spawn(optimize!(vary=first_k(r1), targets=[tune(r1) == goal[1]])),
+                    Threads.@spawn(value_and_jacobian([tune(r2)], [own], [0.001]))])
+    go_on[] = false
+    foreach(wait, others)
+    in_setter = Knob(() -> x[1], v -> (x[1] = v; fetch(Threads.@spawn value(tune(r1)))); lower=-0.01, upper=0.01)
+    @test finished([Threads.@spawn optimize!(vary=in_setter, targets=[tune(r2) == value(tune(r2)) + 1e-3])]) && clean()
+
+      # What the knobs change decides about a conflict, not the Beamlines of the targets; one in a getter is an error too
+    r3, r4 = ring(), ring()
+    both = Controller((r3.line[1], :Kn1) => (ele; k) -> k, (r4.line[1], :Kn1) => (ele; k) -> k; vars=(; k=0.36))
+    started, go = Base.Event(), Base.Event()
+    task = Threads.@spawn optimize!(vary=Knob(r4.line[3], :Kn1; lower=-0.36, upper=-0.34), minimize=abs2(tune(r4) - 0.05),
+                                    solver=CMAES(), maxiter=1, callback=_ -> (notify(started); wait(go)))
+    wait(started)
+    @test_throws "set_knobs=false" optimize!(vary=@knob(both.k), targets=[tune(r3) == goal[1]])
+    n_calls = Ref(0)
+    @test_throws "set_knobs=false" optimize!(vary=first_k(r3), targets=[tune(r3) == goal[1], lazy(() -> ((n_calls[] += 1) > 1 && value(tune(r4)); 0.0)) == 0.0])
+    @test optimize!(vary=first_k(r3), targets=[tune(r3) == goal[1]]).converged # (nothing in common)
+    notify(go)
+    wait(task)
+
+      # A callback that changes the lattice: the evaluations after it are of the changed one, also with a vector as knob
+    c = Context(k=0.36, s=[0.36, 1.0], dl=0.0)
+    for (e, k) in ((DefExpr(c -> c.k), @knob(c.k, lower=0.35, upper=0.37)), (DefExpr(c -> c.s[1]), Knob(c, :s, 1; lower=0.35, upper=0.37)))
+      r = Beamline([Quadrupole(Kn1=e, L=0.5), Drift(L=DefExpr(c -> 1 + c.dl)), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)];
+                   species_ref=Species("electron"), E_ref=5e9, context=c)
+      c.dl = 0.0
+      res = optimize!(vary=k, minimize=abs2(tune(r) - 0.155), solver=CMAES(rng=Random.Xoshiro(1)), maxiter=3, callback=_ -> (c.dl = 0.05))
+      @test res.values[1] == abs2(value(tune(r)) - 0.155)
+    end
+
+      # An interrupt: GN sets the best values so far (not with set_knobs=false), and nothing is left behind
+    for set_knobs in (true, false)
+      r = ring()
+      started, n_calls = Base.Event(), Ref(0)
+      blocks = lazy(() -> ((n_calls[] += 1) == 3 && (notify(started); sleep(60)); 0.0))
+      task = Threads.@spawn optimize!(vary=Knob(r.line[1], :Kn1; step=1e-3), targets=[tune(r) == goal[1] + 0.02, blocks == 0.0], set_knobs=set_knobs)
+      wait(started)
+      schedule(task, InterruptException(); error=true)
+      @test_throws "InterruptException" fetch(task)
+      @test (r.line[1].Kn1 == 0.36) != set_knobs && r.line[1].Kn1 isa Float64 && clean()
+    end
+      # Conflicts: a variable of DEFAULT_CONTEXT, a function knob, and one in a task that a getter started; not with an
+      # optimization that changes only the values of the withvalues it is in
+    push!(DEFAULT_CONTEXT; k_conflict=0.36)
+    w = Any[0.0]
+    function during(f, r; kwargs...) # f() while an optimization of r runs
+      started, go = Base.Event(), Base.Event()
+      task = Threads.@spawn optimize!(vary=Knob(r.line[3], :Kn1; lower=-0.36, upper=-0.34), minimize=abs2(tune(r) - 0.05),
+                                      solver=CMAES(), maxiter=1, callback=_ -> (notify(started); wait(go)); kwargs...)
+      wait(started)
+      try
+        return f()
+      finally
+        notify(go)
+        wait(task)
+      end
+    end
+    for (r, k) in ((ring(DefExpr(c -> c.k_conflict)), @knob(DEFAULT_CONTEXT.k_conflict)),
+                   (ring(DefExpr(() -> 0.36 + w[1])), Knob(() -> w[1], v -> (w[1] = v))))
+      opt(; kwargs...) = optimize!(vary=k, targets=[tune(r) == goal[1]]; kwargs...)
+      during(r; set_knobs=false) do
+        @test_throws "set_knobs=false" opt()
+        @test w[1] == 0 && DEFAULT_CONTEXT.k_conflict == 0.36
+      end
+      @test opt().converged && (w[1] != 0 || DEFAULT_CONTEXT.k_conflict != 0.36)
+      w[1] = 0.0
+      DEFAULT_CONTEXT.k_conflict = 0.36
+    end
+    pop!(DEFAULT_CONTEXT)
+    r5 = ring()
+    during(r5) do
+      hidden = SciBmad.OptimizeProblem(vary=first_k(r1), targets=[lazy(() -> fetch(Threads.@spawn value(tune(r5)))) == 0.0])
+      @test_throws "set_knobs=false" value(hidden, [0.36])
+      @test_throws "set_knobs=false" optimize!(hidden; solver=CMAES(), maxiter=1)
+    end
+    started, go = Base.Event(), Base.Event()
+    task = Threads.@spawn withvalues(r5 => (;)) do
+      optimize!(vary=first_k(r5), targets=[tune(r5) == goal[1], lazy(() -> (notify(started); wait(go); 0.0)) == 0.0])
+      r5.line[1].Kn1
+    end
+    wait(started)
+    @test value(tune(r5)) isa Float64
+    notify(go)
+    @test fetch(task) != r5.line[1].Kn1 == 0.36 && clean()
+
+      # Two evaluations that each start one with a function knob: all but one are errors, instead of both waiting for ever. A task
+      # with another function knob in the setter of one
+    both_run, n_run = Base.Event(), Threads.Atomic{Int}(0)
+    inner_shared(o) = lazy(() -> (Threads.atomic_add!(n_run, 1) == 1 && notify(both_run); wait(both_run);
+                                  value_and_jacobian([tune(ring(DefExpr(() -> 0.36 + o[1])))], [Knob(() -> o[1], v -> (o[1] = v))])[1][1]))
+    tasks = [Threads.@spawn value([tune(ring()), inner_shared(Any[0.0])]) for _ in 1:2]
+    @test finished(tasks) && count(istaskfailed, tasks) == 1 && clean()
+    @test_throws "wait for each other" fetch(tasks[findfirst(istaskfailed, tasks)])
+    o1, o2 = Any[0.0], Any[0.0]
+    other_knob() = value_and_jacobian([tune(ring(DefExpr(() -> 0.36 + o2[1])))], [Knob(() -> o2[1], v -> (o2[1] = v))], [1e-3])
+    nested = Knob(() -> o1[1], v -> (o1[1] = v; fetch(Threads.@spawn other_knob())))
+    r6 = ring(DefExpr(() -> 0.36 + o1[1]))
+    tasks = [Threads.@spawn value_and_jacobian([tune(r6)], [nested], [1e-3])]
+    @test finished(tasks) && fetch(tasks[1]) == value_and_jacobian([tune(r6)], [Knob(() -> o1[1], v -> (o1[1] = v))], [1e-3])
+    @test (o1[1], o2[1]) == (0.0, 0.0) && clean()
+
+      # An interrupt while the end of an optimization with a function knob would wait for another evaluation
+    started, go, waits = Base.Event(), Base.Event(), Base.Event()
+    n_calls = Ref(0)
+    task = Threads.@spawn optimize!(vary=Knob(() -> o1[1], v -> (o1[1] = v); step=1e-3),
+      targets=[tune(r6) == goal[1] + 0.02, lazy(() -> ((n_calls[] += 1) == 2 && (notify(waits); wait(started)); 0.0)) == 0.0])
+    wait(waits)
+    other = Threads.@spawn value(lazy(() -> (wait(go); 0.0)))
+    timedwait(() -> !isempty(SciBmad._WAITING), 20.0)
+    notify(started)
+    timedwait(() -> any(e -> !e.alone, SciBmad._EVALUATIONS) && any(e -> e.alone, SciBmad._WAITING), 20.0)
+    @test !istaskdone(task) && !istaskdone(other)
+    schedule(task, InterruptException(); error=true)
+    @test finished([task]) && istaskfailed(task)
+    notify(go)
+    @test fetch(other) == 0.0 && clean()
+
+      # A knob on a parameter group that was gotten before, and on one that two elements have
+    @test_throws "parameter group" value_and_jacobian(t.q1, [Knob(qf.UniversalParams, :L)])
+    q1, q2 = Quadrupole(Kn1=0.36, L=0.5), Quadrupole(L=0.5)
+    q2.BMultipoleParams = q1.BMultipoleParams
+    b2 = Beamline([q1, d, Quadrupole(Kn1=-0.35, L=0.5), d, q2, d, Quadrupole(Kn1=-0.35, L=0.5), d]; species_ref=Species("electron"), E_ref=5e9)
+    p2 = SciBmad.OptimizeProblem(vary=Knob(q1, :Kn1; lower=0.3, upper=0.4), targets=[tune(b2) == 0.09])
+    for f in (() -> value_and_jacobian(tune(b2), [@knob(q1.Kn1)]), () -> value(p2, [0.361]), () -> value(p2, [0.361;;]),
+              () -> value_and_jacobian(tune(b2), [Controller((q2, :Kn1) => (ele; x) -> x; vars=(; x=0.36)) => :x]))
+      @test_throws "deepcopy(a.BMultipoleParams)" f()
+    end
+    @test value_and_jacobian(tune(b2), [@knob(q1.x_offset)])[2] == [0.0]
+    @test_throws "deepcopy(a.BMultipoleParams)" value(SciBmad.OptimizeProblem(vary=Knob(() -> q1.Kn1, v -> (q1.Kn1 = v)), minimize=tune(b2)), [0.361])
+    q2.BMultipoleParams = deepcopy(q1.BMultipoleParams)
+    @test value_and_jacobian(tune(b2), [@knob(q1.Kn1)])[2][1] != 0
+      # Knobs that only take numbers have values, no derivatives: a function, a Context of numbers, a Controller
+    numbers, typed = [0.36], Context{Float64}(k=0.36)
+    k2 = b2.line[1]
+    only_numbers = Controller((k2, :Kn1) => (ele; x) -> Float64(x); vars=(; x=0.36))
+    b7 = Beamline([Quadrupole(Kn1=DefExpr(c -> c.k), L=0.5), d, Quadrupole(Kn1=-0.35, L=0.5), d]; species_ref=Species("electron"), E_ref=5e9, context=typed)
+    b8 = ring(DefExpr(() -> numbers[1]))
+    for (k, b) in ((Knob(() -> numbers[1], v -> (numbers[1] = v)), b8), (@knob(typed.k), b7), (@knob(only_numbers.x), b2))
+      p = SciBmad.OptimizeProblem(vary=k, minimize=tune(b))
+      f = value(p, [0.37])[1]
+      @test isfinite(f[1]) && f != value(p, [0.36])[1] && value(p, [0.37; 0.36;;])[1] ≈ [f; value(p, [0.36])[1];;]
+    end
+  end
+
+  @testset "Lengths that are TPSs, of any Descriptor" begin
+    # s and the lengths of a line are TPSs of the Descriptor of the length, not of the current one
+    d1 = Descriptor(3, 2)
+    x = 0.5 + vars(d1)[1]
+    r = Beamline([Drift(L=1.0), Quadrupole(Kn1=0.3, L=x), Drift(L=2.0)]; species_ref=Species("electron"), E_ref=5e9)
+    d2 = Descriptor(2, 1)
+    s, L = SciBmad._line_steps(r)
+    @test GTPSA.desc_current == d2 && all(t -> GTPSA.getdesc(t) == d1, [s; L])
+    @test GTPSA.scalar.(s) == [0, 1, 1.5, 3.5] && GTPSA.scalar.(L) == [1, 0.5, 2] && s[4][1] == L[2][1] == 1 && s[2][1] == 0
+    r.line[2].L = 0.5 # (numbers as before)
+    @test isequal(SciBmad._line_steps(r)[1:2], ([0.0, 1.0, 1.5, 3.5], [1.0, 0.5, 2.0]))
+  end
+
+  @testset "Knobs read while an element is tracked" begin
+      # (by a transport map, a time dependent parameter; also with the one tracking without the knobs)
+    c = Context(k=1e-3)
+    map_(v, q, p=nothing) = ((v[1], v[2] + c.k*(1 + v[1]), v[3], v[4], v[5], v[6]), q)
+    not_symplectic(v, q, p=nothing) = ((v[1], v[2] + c.k*(1 + v[1] + v[1]*v[2]), v[3], v[4], v[5], v[6]), q)
+    for ele in (Marker(transport_map=map_), Marker(transport_map=not_symplectic), Kicker(Kn0L=TimeDependentParam(t -> c.k, false))), rf in (false, true)
+      line = [Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Drift(L=0.5), ele, Quadrupole(Kn1=-0.35, L=0.5),
+              SBend(L=1.2, angle=pi/24), Drift(L=0.5)]
+      rf && push!(line, RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition))
+      b = Beamline(line; species_ref=Species("electron"), E_ref=5e9)
+      t = lz_twiss(b; rf_on=rf)
+      e = [t.x[4], t.q1, t.beta1[6]]
+      set(k) = withvalues(() -> (tw = twiss(b; rf_on=rf); [tw.x[4], scalar(tw.q1), tw.beta1[6]]), c; k)
+      D = (set(1e-3 + 1e-5) .- set(1e-3 - 1e-5))./2e-5
+      for factor in (0.0, Inf)
+        SciBmad._VARIATION[] = factor
+        J = try
+          value_and_jacobian(e, [@knob(c.k), @knob(line[1].Kn1)])[2]
+        finally
+          SciBmad._VARIATION[] = 1.0
+        end
+        @test J[:, 1] ≈ D rtol=1e-6
+      end
+    end
+      # The orbit and δ of `initial`: z is that given, whatever the dispersion, and a derivative in δ is an error
+    line = Beamline([Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Drift(L=0.5)]; species_ref=Species("electron"), E_ref=5e9)
+    ini = Context(beta1=5.0, beta2=4.0, x=1e-3, px=1e-4, dx=0.2, dpx=0.05, z=0.02, pz=1e-3)
+    t = lz_twiss(line; rf_on=false, initial=ini)
+    v, J = value_and_jacobian([t.z[1], t.z[3], t.dx[3]], [Knob(ini, :dx), Knob(ini, :dpx), Knob(ini, :z)])
+    @test v[1] == 0.02
+    @test J[1:2, :] ≈ [0 0 1; 0 0 1] atol=1e-15
+    @test J[3, 1] ≈ (withvalues(() -> value(t.dx[3]), ini; dx=0.21) - v[3])/0.01 rtol=1e-9
+    @test_throws "derivatives in it are not computed" value_and_jacobian(t.x[3], [Knob(ini, :pz)])
+      # (also in an open line)
+    line = Beamline([Quadrupole(Kn1=0.36, L=0.5), Marker(transport_map=map_), Drift(L=0.5)]; species_ref=Species("electron"), E_ref=5e9)
+    t = lz_twiss(line; rf_on=false, initial=ini)
+    e = [t.x[3], t.beta1[3], t.dbeta2[3]]
+    at(k) = withvalues(() -> value(e), c; k)
+    @test value_and_jacobian(e, [@knob(c.k), Knob(ini, :beta1)])[2][:, 1] ≈ (at(1e-3 + 1e-5) .- at(1e-3 - 1e-5))./2e-5 rtol=1e-6 atol=1e-9
+  end
+
+  @testset "Derivatives in knobs from one tracking without them" begin
+      # Against trackings with the knobs (tested above), equal up to rounding errors; and whether it was used
+    line() = [Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24, n_steps=3), Drift(L=0.3),
+              Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02), Sextupole(Kn2=-1.2, L=0.2), SBend(L=1.2, angle=pi/24),
+              Drift(L=0.3), Multipole(Kn3L=20.0), Kicker(Kn0L=2e-5, Ks0L=1e-5)]
+    mk(l; kw...) = Beamline(l; species_ref=Species("electron"), E_ref=5e9, kw...)
+    function both(e, knobs, factor=0.0)
+      try
+        SciBmad._VARIATION[] = Inf
+        v, J = value_and_jacobian(e, knobs)
+        SciBmad._VARIATION[] = factor
+        logger = Test.TestLogger(min_level=Base.CoreLogging.Debug)
+        w, K = Base.CoreLogging.with_logger(() -> value_and_jacobian(e, knobs), logger)
+        used = any(l -> contains(string(l.message), "one tracking without them"), logger.logs)
+        close = all(i -> maximum(abs, J[i, :] .- K[i, :]) < 1e-9*maximum(abs, J[i, :]) + 1e-13, axes(J, 1))
+        return isapprox(v, w; rtol=1e-12) && close, used
+      finally
+        SciBmad._VARIATION[] = 1.0
+      end
+    end
+    bl = mk([line(); line()])
+    t = lz_twiss(bl; rf_on=false)
+    unused = Context(z=1.0)
+      # (one that moves the orbit, in two elements of the same kind, and one that changes nothing)
+    knobs = [@knob(bl.line[1].Kn1), @knob(bl.line[2].Kn2), @knob(bl.line[10].Kn0L), @knob(bl.line[12].Kn2),
+             @knob(bl.line[3].Kn1), @knob(bl.line[19].Kn3L), Knob(unused, :z)]
+    for e in ([t.q1, t.beta1[6], t.x[8], t.z[9], t.c12[5], t.r52[8], t.phi1[13]],
+              [t.dq2, t.dbeta1_3[6], t.dx_3[4], t.w1a[5], t.etac, t.alphac, t.slip[5], t.dzadv[7], t.q1[J1=1, delta=1]],
+              [real(t.h2200[1]), imag(t.h3000[13]), t.q2[J1=1], t.phi1[8, J2=1], t.slip[4, J1=1], abs(t.dh2100[3])],
+              [lz_twiss(bl; rf_on=false, delta0=2e-3).dbeta1[6], lz_twiss(bl; rf_on=false, start=1, stop=11).dq1_2, t.q1])
+      @test both(e, knobs) == (true, true)
+    end
+      # A ring with almost no coupling: its cross-plane matrix elements are not larger than rounding errors by much
+      # (the check that the maps are symplectic must accept them)
+    weak() = (l = line(); l[5] = Quadrupole(Kn1=-0.33, Ks1=1e-10, L=0.5); l[10] = Kicker(Kn0L=2e-5); l)
+    blw = mk(reduce(vcat, [weak() for _ in 1:10]))
+    tw = lz_twiss(blw; rf_on=false)
+    @test both([tw.dq1_2, tw.dbeta1_2[14], tw.q1], [@knob(blw.line[i].Kn1) for i in (1, 25, 51, 95)]) == (true, true)
+      # A function knob, an element placed several times
+    qf = Quadrupole(Kn1=0.36, L=0.5)
+    bl2 = mk([qf; line()[2:end]; qf; line()[2:end]])
+    t2 = lz_twiss(bl2; rf_on=false)
+    pair = Knob(() -> bl2.line[5].Kn1, v -> (bl2.line[5].Kn1 = v; bl2.line[16].Kn2 = 1.0 + v))
+    @test both([t2.dbeta1_2[4], t2.dq1_2], [@knob(qf.Kn1), pair, @knob(bl2.line[2].Kn2)]) == (true, true)
+      # Rows within an element that a knob changes, elements in slices, and maps that are not symplectic
+    @test both([t.beta1[3, 1], t.dbeta1[3, 2], t.x[3, 2], t.dbeta1_3[6]], knobs) == (true, true)
+    sliced = [line(); line()]
+    foreach(i -> sliced[i].n_slices = 2, (3, 4, 13))
+    bls = mk(sliced)
+    ts = lz_twiss(bls; rf_on=false)
+    @test both([ts.beta1[3, 4], ts.dbeta1_3[6], ts.dq1], [@knob(bls.line[3].Kn1), @knob(bls.line[11].Kn1)]) == (true, true)
+    l = [line(); line()]
+    l[8] = Marker(transport_map=(v, q, p=nothing) -> ((v[1], v[2] - 3*v[1]^2 + v[1]*v[2], v[3], v[4], v[5], v[6]), q))
+    l[10] = Drift(L=0.1)
+    l[20] = Drift(L=0.1)
+    bl3 = mk(l)
+    t3 = lz_twiss(bl3; rf_on=false)
+    k3 = [@knob(bl3.line[i].Kn1) for i in (1, 5, 11)]
+    @test both([t3.dq1_2, t3.dbeta1_3[14]], k3) == (true, true)
+    @test both([t3.dq1_2, t3.dbeta1_3[14]], [k3[1:2]; @knob(bl3.line[2].Kn2)]) == (true, true)
+      # (also if it is only slightly so, at a higher order in x only, on some of the way)
+    push_v(f) = Marker(transport_map=(v, q, p=nothing) -> (f(v), q))
+    for (first, second) in ((v -> (v[1], v[2] + 1e-5*v[1]*v[2], v[3:6]...), nothing),
+                            (v -> (v[1], v[2]*(1 - 1e-7), v[3], v[4]*(1 - 1e-7), v[5:6]...), nothing),
+                            (v -> (1.05*v[1], v[2], 1.05*v[3], v[4:6]...), v -> (v[1]/1.05, v[2], v[3]/1.05, v[4:6]...)))
+      l[8] = push_v(first)
+      l[14] = isnothing(second) ? Drift(L=0.3) : push_v(second)
+      t4 = lz_twiss(mk(deepcopy_no_beamline.(l)); rf_on=false, damping=false)
+      k4 = [@knob(getfield(t4, :bl).line[i].Kn1) for i in (1, 5, 11, 15)]
+      @test both([t4.dq1_2, t4.dq1_3, t4.dbeta1_3[14]], k4) == (true, true)
+    end
+      # A function knob that replaces the context, and knobs that set the same parameter
+    c = Context(k=0.36, k2=1.2)
+    l = [line(); line()]
+    l[1].Kn1, l[12].Kn2 = DefExpr(x -> x.k), DefExpr(x -> x.k2)
+    bl5 = mk(l; context=c)
+    t5 = lz_twiss(bl5; rf_on=false)
+    new_context = Knob(() -> bl5.context.k, v -> (bl5.context = Context(k=v, k2=bl5.context.k2)))
+    @test first(both([t5.dq1_2, t5.dbeta1_3[14]], [new_context, @knob(bl5.line[2].Kn2), @knob(bl5.line[15].Kn1)]))
+    twice = Knob(() -> bl.line[1].Kn1, v -> (bl.line[1].Kn1 = v))
+    @test_throws "same parameter" value_and_jacobian([t.q1], [@knob(bl.line[1].Kn1), twice])
+      # Not worth it with a single knob
+    @test both([t.q1], knobs[1:1], 1.0) == (true, false)
+      # In the coordinates of the body, also with knobs that move it: rows within misaligned elements
+    moved = [line(); line()]
+    moved[3].y_offset, moved[5].x_offset, moved[5].y_rot, moved[13].x_rot, moved[13].n_steps = 5e-4, 1e-3, 1e-3, 1e-3, 2
+    blb = mk(moved)
+    tb = lz_twiss(blb; rf_on=false, in_body_coordinates=true)
+    @test abs(value(tb.y[3, 1] - lz_twiss(blb; rf_on=false).y[3, 1])) > 1e-4
+    @test both([tb.beta1[3, 2], tb.y[3, 1], tb.px[13, 1], tb.dbeta1[3, 2], tb.n0x[3, 2], tb.x[4]],
+               [@knob(blb.line[1].Kn1), @knob(blb.line[3].y_offset), @knob(blb.line[5].x_offset), @knob(blb.line[13].x_rot)]) == (true, true)
+      # Spin: with it, behind a snake whose angle is a knob (n0 is horizontal), and with synchrotron motion (also
+      # knobs of the cavity, which move the closed orbit in z)
+    spin_cols(t, n) = [t.qspin, t.n0x[3], t.n0y[3], t.n0z[8], t.n0y[n], t.l0x[4], t.m0z[7], t.lx[5], t.mz[n], t.phispin[6]]
+    ts = lz_twiss(bl; rf_on=false)
+    for e in (spin_cols(ts, 13), [ts.dn0x[4], ts.dn0x_2[4], ts.qspin[delta=1], ts.dq1], [ts.qspin[J1=1, delta=1], ts.nx[4]])
+      @test both(e, knobs) == (true, true)
+    end
+    c = Context(angle=Float64(pi))
+    snake = Marker(transport_map=(v, q, p) -> (v, isnothing(q) ? q : begin # (a rotation around x)
+      a, b = cos(p[1]/2), sin(p[1]/2)
+      (a*q[1] - b*q[2], a*q[2] + b*q[1], a*q[3] - b*q[4], a*q[4] + b*q[3])
+    end), transport_map_params=(DefExpr(c -> c.angle),))
+    bl6 = mk([line(); snake; line()]; context=c)
+    t6 = lz_twiss(bl6; rf_on=false)
+    @test abs(value(t6.n0y[1])) < 0.01
+    k6 = [@knob(bl6.line[1].Kn1), @knob(bl6.line[10].Kn0L), @knob(bl6.line[10].Ks0L), Knob(c, :angle), @knob(bl6.line[13].Kn2)]
+    @test both([spin_cols(t6, 14); t6.dn0y_2[4]], k6) == (true, true)
+    cavity() = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    bl7 = mk([line(); line(); cavity()])
+    t7, t8 = lz_twiss(bl7), lz_twiss(bl7)
+    k7 = [[Knob(bl7.line[i], p) for (i, p) in ((1, :Kn1), (2, :Kn2), (10, :Kn0L), (12, :Kn2), (3, :Kn1), (19, :Kn3L))];
+          @knob(bl7.line[21].voltage); @knob(bl7.line[21].phi0)]
+    e7 = [t7.q1, t7.q3, t7.beta1[6], t7.x[8], t7.z[9], t7.pz[4], t7.c12[5], t7.phi3[13], t7.zx[4], t7.r52[8]]
+    e8 = [spin_cols(t8, 14); t8.q3]
+    for e in (e7, [real(t7.h300000[1]), imag(t7.h210000[13])], [real(t7.h220000[1]), t7.q3[J1=1]], e8, [t8.qspin[J3=1], t8.nx[4]])
+      @test both(e, k7) == (true, true)
+    end
+      # Open lines: from given parameters, some of them knobs, and from the map of a ring or of another line, whose knobs
+      # change the start (the orders that the last line needs are those of all before it)
+    part() = [Quadrupole(Kn1=0.3, L=0.4), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.0, angle=0.04), Quadrupole(Kn1=-0.35, Ks1=0.02, L=0.4), Kicker(Kn0L=1e-5, Ks0L=2e-5), Drift(L=0.5)]
+    start = Context(beta1=8.0, alpha1=-0.5, beta2=6.0, alpha2=0.3, c12=0.02, dx=0.3, dpx=0.01, x=1e-3, y=-5e-4, z=1e-3)
+    lineA, lineB = mk(part()), mk(part())
+    ti = lz_twiss(lineA; rf_on=false, initial=start)
+    ta = lz_twiss(lineA; rf_on=false, a_initial=t.a[end])
+    tb = lz_twiss(lineB; rf_on=false, a_initial=ta.a[end])
+    tsa = lz_twiss(lineA; rf_on=false, a_initial=ts.a[end])
+    trf = lz_twiss(lineA; a_initial=t7.a[end])
+    kA = [@knob(lineA.line[1].Kn1), @knob(lineA.line[2].Kn2), @knob(lineA.line[5].Kn0L)]
+    kr = [@knob(bl.line[1].Kn1), @knob(bl.line[2].Kn2), @knob(bl.line[10].Kn0L)]
+    cols(t) = [t.beta1[7], t.alpha2[4], t.x[7], t.z[7], t.phi1[5], t.c12[7], t.r12[7]]
+    chromatic(t) = [t.dx[7], t.slip[7], t.dbeta1_2[7], t.w1a[5]]
+    k_start = [Knob(start, k) for k in (:beta1, :alpha2, :c12, :dx, :x, :z)]
+    line_cases = [([cols(ti); chromatic(ti)], [kA; k_start], [1e-4, 1e-2, 1e-6, 1e-3, 1e-4, 1e-4, 1e-4, 1e-5, 1e-4]), (cols(ti), k_start[1:2], [1e-3, 1e-4]),
+                  ([cols(ta); chromatic(ta); t.q1; ta.dphi1[5]], [kA; kr], [1e-4, 1e-2, 1e-6, 1e-4, 1e-2, 1e-6]),
+                  ([cols(tb); tb.dbeta1[7]; ta.beta2[4]], [@knob(lineB.line[1].Kn1); kA; kr], [1e-4, 1e-4, 1e-2, 1e-6, 1e-4, 1e-2, 1e-6]),
+                  ([tsa.n0x[7], tsa.n0y[7], tsa.l0x[7], tsa.m0z[4], tsa.dn0x[7], tsa.beta1[7]], [kA; kr], [1e-4, 1e-2, 1e-6, 1e-4, 1e-2, 1e-6]),
+                  ([trf.beta1[7], trf.x[7], trf.pz[7], trf.z[7], trf.zx[4]], [kA; k7[[1, 2, 3, 7]]], [1e-4, 1e-2, 1e-6, 1e-4, 1e-2, 1e-6, 1e4])]
+    for (e, ks, hs) in line_cases
+      @test both(e, ks) == (true, true)
+      K = value_and_jacobian(e, ks)[2]
+      for (j, h) in enumerate(hs)
+        x0 = SciBmad._knob_value(ks[j])
+        at(x) = (SciBmad.setknobs!(ks[j:j], [x]); value(e))
+        d = (8*(at(x0 + h) - at(x0 - h)) - at(x0 + 2h) + at(x0 - 2h))/12h
+        SciBmad.setknobs!(ks[j:j], [x0])
+        @test all(i -> abs(d[i] - K[i,j]) < 1e-5*maximum(abs, K[i,:]) + 1e-9, eachindex(d))
+      end
+    end
+      # (a map of the user with GTPSA parameters of its own: they are none of the knobs)
+    D = Descriptor(6, 2; np=1, to=3)
+    own = mk(line()); own.line[1].Kn1 += GTPSA.prms(D)[1]
+    given = twiss(own; rf_on=false, tpsa=D, cols=["a"], at=[1]).a[1]
+    tg = lz_twiss(lineA; rf_on=false, a_initial=given)
+    K = value_and_jacobian([tg.beta1[7], tg.dx[7]], kA)[2]
+    @test K ≈ value_and_jacobian([tg.beta1[7], tg.dx[7]], [kA; k_start[1:1]])[2][:, 1:3] && all(iszero, value_and_jacobian([tg.beta1[7]], k_start[1:1])[2])
+      # Lengths: s, the circumference and the reference time behind them change too. That time is read by a kicker that
+      # depends on it (with synchrotron motion: else there is no closed orbit), the knob by a transport map
+    c = Context(k=0.02)
+    reader() = Marker(transport_map=(v, q, p=nothing) -> ((v[1], v[2] - c.k*v[1], v[3], v[4] + c.k*v[3], v[5], v[6]), q))
+    kicker() = Kicker(Kn0L=TimeDependentParam(t -> 1e-5*(1 + 2e6*t), false), L=0.3)
+    bll, blt = mk([line(); reader(); line()]), mk([line(); kicker(); line(); cavity()])
+    tl, tt, tp = lz_twiss(bll; rf_on=false), lz_twiss(blt; damping=false), lz_twiss(bll; rf_on=false, start=5, stop=15, initial=start)
+    for (e, ks) in (([tl.beta1[6], tl.s[9], tl.s[3, 2], tl.x[8], tl.z[9], tl.phi1[13], tl.alphac, tl.etac, tl.dq1, tl.lx[5], tl.phispin[6]],
+                     [@knob(bll.line[4].L), @knob(bll.line[3].L), Knob(c, :k), @knob(bll.line[15].L)]),
+                    ([tt.x[15], tt.px[20], tt.q3, tt.etac], [@knob(blt.line[4].L), @knob(blt.line[22].L), @knob(blt.line[1].Kn1)]),
+                    ([tp.s[7], tp.beta1[15]], [@knob(bll.line[2].L), @knob(bll.line[8].L)]))
+      @test both(e, ks) == (true, true)
+      K = value_and_jacobian(e, ks)[2]
+      for j in eachindex(ks)
+        x0 = SciBmad._knob_value(ks[j])
+        at(x) = (SciBmad.setknobs!(ks[j:j], [x]); value(e))
+        d = (8*(at(x0 + 1e-4) - at(x0 - 1e-4)) - at(x0 + 2e-4) + at(x0 - 2e-4))/12e-4
+        SciBmad.setknobs!(ks[j:j], [x0])
+        @test all(i -> abs(d[i] - K[i,j]) < 1e-5*maximum(abs, K[i,:]) + 1e-9, eachindex(d))
+      end
+    end
+      # A reference energy that is a function of time (a ramp much faster than real ones): an element starts with the
+      # reference momentum of the one before
+    blr = Beamline([line(); line(); cavity()]; species_ref=Species("electron"), E_ref=TimeDependentParam(t -> 5e9 + 3e12*t, false))
+    tr = lz_twiss(blr; damping=false)
+    kr = [@knob(blr.line[1].Kn1), @knob(blr.line[2].Kn2), @knob(blr.line[10].Kn0L), @knob(blr.line[15].Kn1), @knob(blr.line[21].voltage)]
+    er = [tr.q1, tr.q3, tr.beta1[6], tr.x[8], tr.z[9], tr.beta1[3, 2], tr.qspin, tr.n0x[3]]
+    @test both(er, kr) == (true, true)
+    constant = lz_twiss(bl7; damping=false)
+    @test abs(value(tr.beta1[6]) - value(constant.beta1[6])) > 1e-6 # (the ramp shows)
+    @test_throws "time dependent reference energy" value_and_jacobian([tr.q1], [@knob(blr.line[4].L)])
+      # With radiation, whose maps are not symplectic
+    bl9 = mk([line(); line(); cavity()])
+    foreach(e -> e.rad_damping = true, bl9.line)
+    t9 = lz_twiss(bl9)
+    e9 = [t9.q1, t9.q3, t9.beta1[6], t9.z[9], t9.damp1, t9.qspin, t9.n0x[3], t9.l0x[4], t9.phispin[6]]
+    k9 = [Knob(bl9.line[i], p) for (i, p) in ((1, :Kn1), (2, :Kn2), (10, :Kn0L), (12, :Kn2), (3, :Kn1), (19, :Kn3L), (21, :voltage), (21, :phi0))]
+    @test both(e9, k9) == (true, true)
+      # (these and those with synchrotron motion against finite differences of the lattice really set)
+    for (e, ks) in (([e7; e8], k7), (e9, k9))
+      K = value_and_jacobian(e, ks)[2]
+      for (j, h) in enumerate((1e-4, 1e-2, 1e-6, 1e-2, 1e-4, 1e-1, 1e4, 1e-2))
+        x0 = SciBmad._knob_value(ks[j])
+        at(x) = (SciBmad.setknobs!(ks[j:j], [x]); value(e))
+        d = (8*(at(x0 + h) - at(x0 - h)) - at(x0 + 2h) + at(x0 - 2h))/12h
+        SciBmad.setknobs!(ks[j:j], [x0])
+        @test all(i -> abs(d[i] - K[i,j]) < 1e-5*maximum(abs, K[i,:]) + 1e-12, eachindex(d))
+      end
+    end
   end
 
   @testset "Phases and tunes with few rows" begin
@@ -1719,7 +3048,7 @@ using Test
                     species_ref=Species("electron"), E_ref=18e9)
     num(x) = x isa AmplitudeDependentValue ? scalar(x.taylor_series) : x
     a = twiss(ring; rf_on=false, cols=["a"], as_taylor_series=true, at=[1]).a[1]
-    for kw in ((;), (rf_on=false,), (rf_on=false, order=2), (rf_on=false, chrom=2), (spin=true,),
+    for kw in ((;), (rf_on=false,), (rf_on=false, order=2), (rf_on=false, chrom=1), (spin=true,),
                (rf_on=false, a_initial=a))
       full = twiss(ring; kw...)
       @test num(full.q1) > 0.9 && num(full.q2) > 0.7
@@ -1735,11 +3064,11 @@ using Test
         end
       end
     end
-    D = Descriptor(fill(2, 6), 2, [1, 1], 1)
-    qf.Kn1 = 1.2 + params(D)[1]
-    d.L = 0.1 + params(D)[2]
-    full = twiss(ring; GTPSA_descriptor=D)
-    few = twiss(ring; GTPSA_descriptor=D, at=[40])
+    D = Descriptor(6, 2; np=2, to=2, no=[2, 2, 2, 2, 2, 2, 1, 1])
+    qf.Kn1 = 1.2 + prms(D)[1]
+    d.L = 0.1 + prms(D)[2]
+    full = twiss(ring; tpsa=D)
+    few = twiss(ring; tpsa=D, at=[40])
     qf.Kn1 = 1.2
     d.L = 0.1
     scalarize!(ring)
@@ -1893,15 +3222,18 @@ using Test
     k = Knob(get1, set1; lower=-0.5, upper=0.5, periodic=true)
     w = -0.5 + mod(0.55 + 0.5, 1)
     prob = SciBmad.OptimizeProblem(vary=[k]; targets, minimize=[tw.beta1[1]])
+    now = get1()
     f, g = value(prob, [0.55])
-    @test get1() === w && (f, g) == value(prob, [w])
+    @test get1() === now && (f, g) == value(prob, [w]) # (the knobs are not changed)
+    setknobs!(prob, [0.55])
+    @test get1() === w
     @test f ≈ value(prob, [-0.45])[1] && isapprox(g, value(prob, [-0.45])[2]; atol=1e-14)
     set1(-0.45)
     F, G = value(prob, [0.55; w; 1.55;;])
     @test F[1, :] == F[2, :] && G[1, :] == G[2, :]
     @test F[3, :] ≈ F[2, :] && isapprox(G[3, :], G[2, :]; atol=1e-14)
     @test get1() == -0.45 # (set back)
-    value(prob, [0.1]) # (unchanged inside the bounds: 0.1 + 0.5 - 0.5 is not 0.1)
+    setknobs!(prob, [0.1]) # (unchanged inside the bounds: 0.1 + 0.5 - 0.5 is not 0.1)
     @test get1() === 0.1
       # (mod(-1e-17, 1.0) rounds up to the period: the result is the lower bound)
     @test SciBmad._wrap(Knob(get1, set1; lower=0, upper=1, periodic=true), -1e-17) === 0.0
@@ -1922,7 +3254,7 @@ using Test
                     species_ref=Species("electron"), pc_ref=18e9)
     t0 = twiss(ring; rf_on=false)
     phase_trombone!(ring[tr]; phi1=0.1, phi2=-0.05)
-    @test_throws ErrorException twiss(ring; rf_on=false, chrom=2)
+    @test_throws ErrorException twiss(ring; rf_on=false, chrom=1)
     ring[tr].MapParams = nothing
     phase_trombone!(ring[tr]; phi1=0.1, phi2=-0.05, rf_on=false)
     t1 = twiss(ring; rf_on=false)
@@ -1931,7 +3263,7 @@ using Test
     for c in (:beta1, :beta2, :alpha1, :alpha2, :dx, :dpx)
       @test all(isapprox.(getproperty(t1, c), getproperty(t0, c); rtol=1e-10, atol=1e-12))
     end
-    @test twiss(ring; rf_on=false, chrom=2).dq1 isa Real
+    @test twiss(ring; rf_on=false, chrom=1).dq1 isa Real
   end
 
   @testset "Momentum compaction and slip factor" begin
@@ -1948,7 +3280,7 @@ using Test
     @test t1.etac ≈ 2.28225e-2 rtol=1e-5
     tilde_m = massof(e)/10e6
     @test t1.alphac - t1.etac ≈ tilde_m^2/(1 + tilde_m^2) rtol=1e-8
-    t4 = twiss(ring; order=4, chrom=4)
+    t4 = twiss(ring; chrom=3)
     @test t4.alphac[delta=0] ≈ t1.alphac rtol=1e-12
     @test t4.etac[delta=0] ≈ t1.etac rtol=1e-12
     L = 3.6
@@ -1973,12 +3305,12 @@ using Test
     # its own lattice)
     ring_k(K) = Beamline([Quadrupole(Kn1=K, L=0.5), SBend(L=1.2, angle=pi/132), Drift(L=0.1),
         Quadrupole(Kn1=-0.36, L=0.5), SBend(L=1.2, angle=pi/132), Drift(L=0.1)]; species_ref=e, pc_ref=10e6)
-    D1 = Descriptor([1, 1, 1, 1, 1, 1], 1, [1], 1)
-    tk1 = twiss(ring_k(0.36 + params(D1)[1]); GTPSA_descriptor=D1)
+    D1 = Descriptor(6, 1; np=1, to=1, no=[1, 1, 1, 1, 1, 1, 1])
+    tk1 = twiss(ring_k(0.36 + prms(D1)[1]); tpsa=D1)
     @test tk1.etac[] ≈ t1.etac rtol=1e-12
     @test tk1.alphac[] ≈ t1.alphac rtol=1e-12
-    D2 = Descriptor([1, 1, 1, 1, 1, 1], 2, [1], 1)
-    tk2 = twiss(ring_k(0.36 + params(D2)[1]); GTPSA_descriptor=D2)
+    D2 = Descriptor(6, 2; np=1, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    tk2 = twiss(ring_k(0.36 + prms(D2)[1]); tpsa=D2)
     hk = 1e-6
     tp, tm = twiss(ring_k(0.36 + hk)), twiss(ring_k(0.36 - hk))
     @test tk2.etac[] ≈ t1.etac rtol=1e-12
@@ -2043,14 +3375,14 @@ using Test
       qf = Quadrupole(Kn1=DefExpr(c -> c.kqf), L=0.5); dd = Drift(L=1.2); qd = Quadrupole(Kn1=-0.36, L=0.5)
     end
     p = Beamline([qf, dd, qd, dd]; species_ref=e, pc_ref=1e9)
-    dnf = Descriptor([1, 1, 1, 1, 1, 1], 2, [1], 1)
-    p.context.kqf = 0.36 + params(dnf)[1]
-    tw = twiss(p; GTPSA_descriptor=dnf, at=[])
+    dnf = Descriptor(6, 2; np=1, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    p.context.kqf = 0.36 + prms(dnf)[1]
+    tw = twiss(p; tpsa=dnf, at=[])
     @test scalar(getterm(tw.q1, as_taylor_series=true)) == scalar(tw.q1.taylor_series)
     # Parametric element length: derivative of the tune and beta functions vs finite differences
     mk(Ld) = Beamline([Quadrupole(Kn1=0.36, L=0.5), Drift(L=Ld, n_steps=2), Quadrupole(Kn1=-0.36, L=0.5),
         Drift(L=1.2), SBend(L=1.0, angle=0.05)]; species_ref=e, pc_ref=1e9)
-    twp = twiss(mk(1.2 + params(dnf)[1]); GTPSA_descriptor=dnf, cols=["beta1"])
+    twp = twiss(mk(1.2 + prms(dnf)[1]); tpsa=dnf, cols=["beta1"])
     h = 1e-5
     tp = twiss(mk(1.2 + h); cols=["beta1"]); tm = twiss(mk(1.2 - h); cols=["beta1"])
     @test grad(twp.q1)[1] ≈ (tp.q1 - tm.q1)/(2h) rtol=1e-9
@@ -2099,7 +3431,7 @@ using Test
     ring = include(joinpath(@__DIR__, "lattices", "esr.jl"))
 
     # Descriptor(6,2): 6 phase-space variables, order 2 → enables chromatic derivatives
-    tw = twiss(ring; chrom=2, cols=["dbeta1", "dbeta2", "dalpha1", "dalpha2"])
+    tw = twiss(ring; chrom=1, cols=["dbeta1", "dbeta2", "dalpha1", "dalpha2"])
 
     N = size(ref, 1)
     # Chromatic functions range up to ~5000 m; atol covers near-zero cases
@@ -2471,6 +3803,11 @@ using Test
                                     minimize=-ld3.area[end])
     X5 = [30.0; 45.0;;]
     F5, _ = value(prob5, X5; fidelity=(n_turns=10,))
+      # (also where each candidate has its own dynamic_aperture)
+    prob6 = SciBmad.OptimizeProblem(vary=[Knob(bl.line[5], :Kn1)], minimize=-ld3.area[end])
+    F6 = value(prob6, X3; fidelity=(n_turns=3,))[1]
+    @test F6 == value(SciBmad.OptimizeProblem(vary=prob6.knobs, minimize=-lz_dynamic_aperture(bl; kw3..., n_turns=3).area[end]), X3)[1]
+    @test F6 != value(prob6, X3)[1]
     das = batch_dynamic_aperture(bl, [:ks], X5; kw3..., n_turns=10, verbose=false)
     @test vec(F5) == -[d.area[end] for d in das]
     @test getfield(ld3, :kwargs)[:n_turns] == 50 && !haskey(getfield(ld3, :kwargs), :min_area)
@@ -2764,7 +4101,7 @@ using Test
     @test res.converged && all(r -> r.feasible, res.runs)
     @test [ctx.ksf1, ctx.ksd1, ctx.ksf2, ctx.ksd2] == res.x
     d1 = dynamic_aperture(cells; kw..., verbose=false)
-    t1 = twiss(cells; chrom=2)
+    t1 = twiss(cells; chrom=1)
     @test [t1.dq1, t1.dq2, d1.reach, -d1.area[1], -d1.area[end]] ≈ res.values
     @test t1.dq1 >= 0.5 && t1.dq2 >= 0.5 && d1.reach >= 0.02
     @test d1.area[1] > 1.5*d0.area[1] && d1.area[end] > 5*d0.area[end]

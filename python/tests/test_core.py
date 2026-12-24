@@ -3,7 +3,10 @@ against the same computation done in Julia."""
 
 import math
 import re
+import subprocess
+import sys
 import warnings
+from contextvars import Context
 
 import numpy as np
 import pytest
@@ -154,8 +157,13 @@ def test_keyword_indexing(fodo):
     hint = "x(turn=n, particle=i)" if jl("isdefined(SciBmad, :_kwindex)") else \
            "x[turn=n, particle=i]"
     assert hint in repr(res.x)
-    tw = sb.twiss(bl, chrom=2)
+    tw = sb.twiss(bl, chrom=1)
     assert tw.q1(delta=1) == julia.seval("tw -> tw.q1[delta=1]")(tw)
+    # A location and keywords: the phase advance as a function of the amplitudes
+    qd = fodo["qd"]
+    tw = sb.twiss(bl, cols=["phi1", "phi1[J1=1]"])
+    assert tw.phi1(qd, J1=1) == julia.seval("(tw, qd) -> tw.phi1[qd, J1=1]")(tw, qd) != 0
+    assert tw.phi1(-1, J1=1) == pytest.approx(tw.q1(J1=1))
 
 
 def test_julia_arrays_index_like_numpy():
@@ -370,6 +378,71 @@ def test_withvalues():
             1 / 0
     assert c.a == 1.0
     assert sb.withvalues(lambda: c.a * 2, c, a=4.0) == 8.0
+
+
+def test_withvalues_is_private():
+    # Code outside of the block (another thread or asyncio task: another contextvars.Context) sees the
+    # lattice as it is, and what the block sets is gone after it
+    c = sb.Context(k=0.36)
+    qf = sb.Quadrupole(Kn1=sb.DefExpr(lambda c: c.k), L=0.5)
+    qd = sb.Quadrupole(Kn1=-0.35, L=0.5)
+    d = sb.Drift(L=1.0)
+    bl = sb.Beamline([qf, d, qd, d], species_ref=sb.Species("electron"), E_ref=5e9, context=c)
+
+    def q1(k, kd=-0.35):  # with the values set in a lattice of its own
+        b = sb.Beamline([sb.Quadrupole(Kn1=k, L=0.5), d, sb.Quadrupole(Kn1=kd, L=0.5), d],
+                        species_ref=sb.Species("electron"), E_ref=5e9)
+        return float(sb.twiss(b, rf_on=False).q1)
+
+    def tune():
+        return float(sb.twiss(bl, rf_on=False).q1)
+
+    before = tune()
+    assert before == q1(0.36)
+    with sb.withvalues(c, k=0.37):
+        assert tune() == q1(0.37) != before
+        assert Context().run(lambda: (c.k, bl[qf].Kn1, tune())) == (0.36, 0.36, before)
+        qd.Kn1 = -0.355
+        c.new = 1.0
+        with sb.withvalues(qd, Kn1=-0.36):  # of an element, in another one
+            assert (c.k, qd.Kn1, tune()) == (0.37, -0.36, q1(0.37, -0.36))
+        assert (qd.Kn1, tune()) == (-0.355, q1(0.37, -0.355))
+        made = sb.Quadrupole(Kn1=0.1, L=0.5)
+    assert (c.k, qd.Kn1, tune(), made.Kn1) == (0.36, -0.35, before, 0.1)
+    with pytest.raises(AttributeError):
+        c.new
+
+    # A Python function that Julia calls in the block has the values that Julia has set there
+    seen = []
+    t = sb.lz_twiss(bl, rf_on=False)
+    with sb.withvalues(qd, Kn1=-0.355):
+        f = sb.lazy(lambda: seen.append((float(sb.scalar(c.k)), qd.Kn1)) or 0.0)
+        v, J = sb.julia.SciBmad.value_and_jacobian([t.q1, f], [sb.Knob(c, "k")], [0.38])
+    assert set(seen) == {(0.38, -0.355)} and v[0] == pytest.approx(q1(0.38, -0.355), rel=1e-13)
+    assert c.k == 0.36
+
+
+def test_python_functions_with_threads():
+    # The engine uses the threads of Julia, but calls Python only in its own thread (else the process crashed)
+    code = """
+import scibmad as sb
+sb.init(threads=4)
+y = [0.0]
+def put(v): y[0] = v
+d = sb.Drift(L=1.0)
+f = sb.julia.seval("f -> DefExpr(() -> f())")(lambda: 0.36 + y[0])  # (not traced)
+line = [sb.Quadrupole(Kn1=f, L=0.5), d, sb.Quadrupole(Kn1=-0.35, L=0.5), d]
+bl = sb.Beamline(line, species_ref=sb.Species("electron"), E_ref=5e9)
+t, u = sb.lz_twiss(bl, rf_on=False), sb.lz_twiss(bl, rf_on=False, delta0=1e-3)
+vj = sb.julia.SciBmad.value_and_jacobian
+J = vj([t.q1, u.q1], [sb.Knob(lambda: y[0], put), sb.Knob(line[2], "Kn1")])[1]
+K = vj([t.q1, u.q1], [sb.Knob(line[2], "Kn1")])[1]
+put(1e-5); p = sb.value(u.q1); put(-1e-5); m = sb.value(u.q1); put(0.0)
+assert abs(J[1, 0] - (p - m)/2e-5) < 1e-6 and abs(J[1, 1] - K[1, 0]) < 1e-10
+print("ok", sb.julia.seval("Threads.nthreads()"))
+"""
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert r.stdout.strip() == "ok 4", r.stderr[-2000:]
 
 
 # --- errors ----------------------------------------------------------------------------------

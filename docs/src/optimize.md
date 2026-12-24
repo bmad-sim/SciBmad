@@ -81,7 +81,7 @@ First we need a way to refer to what `twiss` computes for `fodo`:
 {jl}`lz_twiss`{py}`sb.lz_twiss` gives exactly that. It is a lazily-evaluated `twiss` call that
 can be read in the same way that `twiss` can, however nothing is actually computed until it is
 requested. Furthermore, it will automatically infer the `at`, `cols`, `base_cols`,
-`as_taylor_series` and `GTPSA_descriptor` keyword arguments to `twiss` based on what you request.
+`as_taylor_series` and `tpsa` keyword arguments to `twiss` based on what you request.
 Other than those inputs, `lz_twiss` accepts all the same arguments as [`twiss`](twiss.md).
 
 ```{code-cell} julia
@@ -141,6 +141,7 @@ res
 Every summary value and every numeric column of [`twiss`](twiss.md) is available from a
 lazy twiss, written in the same way as for the result of `twiss`: `tw.q1`, `tw.dq1`,
 {jl}`tw.q1[J1=1]`{py}`tw.q1(J1=1)`, `tw.beta1[qd]`,
+{jl}`tw.phi1[qd, J1=1]`{py}`tw.phi1(qd, J1=1)`,
 {jl}`tw.beta1[qd, :exit]`{py}`tw.beta1[qd, "exit"]`, `tw.beta1[[b], :]`, `tw.beta1["q*"]`,
 `tw.dbeta1[qd]`, `tw.h3000[1]`, and so on. Unlike for `twiss`, you do not choose truncation
 orders or rows: `lz_twiss` knows what you need based on what you ask for.

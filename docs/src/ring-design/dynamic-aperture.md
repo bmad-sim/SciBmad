@@ -364,7 +364,7 @@ be corrected with sextupoles. The W functions of our ring (the columns `w1` and 
 are `w1a` and `w1b`):
 
 ```{code-cell} julia
-tww = twiss(ring, rf_on=false, chrom=2, cols=["w1", "w2"])
+tww = twiss(ring, rf_on=false, chrom=1, cols=["w1", "w2"])
 fig = Figure(size=(800, 300))
 ax = Axis(fig[1, 1], xlabel="s [m]", ylabel="W", title="Chromaticity corrected")
 lines!(ax, tww.s, tww.w1, label="W₁")
@@ -374,7 +374,7 @@ fig
 ```
 
 ```{code-cell} python
-tww = sb.twiss(ring, rf_on=False, chrom=2, cols=["w1", "w2"])
+tww = sb.twiss(ring, rf_on=False, chrom=1, cols=["w1", "w2"])
 fig = Figure(figsize=(8, 3), layout="constrained")
 ax = fig.subplots()
 ax.plot(tww.s, tww.w1, label="W₁")
@@ -457,7 +457,7 @@ sb.optimize(vary=[sb.Knob(ring.context, "xf", 3), sb.Knob(ring.context, "xd", 3)
 The W function is now corrected in the IR and over one arc:
 
 ```{code-cell} julia
-tww = twiss(ring, rf_on=false, chrom=2, cols=["w1", "w2"])
+tww = twiss(ring, rf_on=false, chrom=1, cols=["w1", "w2"])
 fig = Figure(size=(800, 300))
 ax = Axis(fig[1, 1], xlabel="s [m]", ylabel="W", title="W corrected")
 lines!(ax, tww.s, tww.w1, label="W₁")
@@ -467,7 +467,7 @@ fig
 ```
 
 ```{code-cell} python
-tww = sb.twiss(ring, rf_on=False, chrom=2, cols=["w1", "w2"])
+tww = sb.twiss(ring, rf_on=False, chrom=1, cols=["w1", "w2"])
 fig = Figure(figsize=(8, 3), layout="constrained")
 ax = fig.subplots()
 ax.plot(tww.s, tww.w1, label="W₁")

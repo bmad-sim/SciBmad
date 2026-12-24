@@ -204,16 +204,90 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   strengths and context variables); negative controls on the testset (no √c: 10 fail; c ≤ 0
   accepted: 4; g without tol: 2; objective without c: 1). The docs' comments `3e-15` and `8e-13`
   were stale on `main` already (4.5e-15, 4e-12 there too; updated).
-- Engine (`_evaluate_once`): collect the leaves per `TwissExpr` (dependencies such as
+- Engine (`_evaluate`, 0.10): collect the leaves per `TwissExpr` (dependencies such as
   `a_initial=tw.a[end]` first); the knobs that carry derivatives are those varied (order 1) plus
-  those of `deriv` (their own orders); one Descriptor for all `twiss` calls with **all six
-  variables at order v+n** (v: the largest order a quantity needs, `_col_order`/`_leaf_order`; n:
-  the total order in the knobs), which uses the single-tracking path of `twiss`; set `GTPSA.desc_current`, set each knob
-  to value + parameter, one `twiss(...; at, cols, GTPSA_descriptor)` per `TwissExpr`, then in
-  `finally` set the numbers back (with the Descriptor still current), `scalarize!` the elements
-  touched and restore `desc_current`. Each leaf is reduced to a Taylor series in the knobs alone
-  (`_to_p`: the part without phase space dependence, in a parameter-only Descriptor), and the
-  trees are evaluated with these (`_peval`); `deriv` is `GTPSA.deriv` there.
+  those of `deriv` (their own orders). A `TwissExpr` has TPSAs of its own. Exceptions: sources that are none, and with
+  derivatives of order 2 and higher in the knobs open lines and the rings they start from, share one Descriptor with
+  **all six variables at order v+n** (v: the largest order a quantity needs; n: the total order in the knobs), with the
+  knobs set in the lattice. All others:
+  - Lengths as knobs (`_Knobs.lengths`): `s` of the rows (`_rows_s`; the circumference, `alphac`, the spin phase) and the
+    reference time (`_t_ref0`; `etac`, elements that depend on the time) are Taylor series in the knobs of a chunk. In
+    `_twiss_variation` the change of the reference time is summed up with [w; σ], and chains are compared without the position.
+  - Open lines (Dec 2026): `_start_map` gives a at the start in a TPSA with some of the knobs: `initial` evaluated with these
+    set, or the map of the source before, which `_store_leaves!` keeps in the shared Descriptor with all knobs
+    (`_redescribe` moves the parameters). Sources are computed in the order of their dependence, with the orders (v, d, s)
+    and the spin that all lines behind them need (`_needs`: spin follows from the quantities, as the orders; without this ∂²β/∂δ² behind a ring was wrong by its own size). `twiss` tracks
+    the orbit a0 of that map and composes it with the rest, as for a ring, so `_twiss_variation` only differs by
+    `_twiss_closure` (the change of the fixed point). `initial` must be read while the knobs are set: a `Context` gives the
+    values of the moment (a knob on its `pz` was a silent 0 in a first version).
+    Half of the ESR as an open line, ∂²β/∂δ² in 30 knobs, one thread: 1.93 s in one TPSA, 0.16 s now; behind the ring that
+    gives its start 6.4 s and 0.54 s.
+  - `_split_leaves`: quantities with derivatives in δ and those without (h terms, tunes) in one or two
+    `twiss` calls; `_chunks`: the knobs together with δ a variable (`Descriptor(6, …)`), or one by one
+    with δ a parameter (`Descriptor(5, …)`: δ·k needs `ko` = d+1, which with several knobs would keep all
+    products of knobs), whichever `_pass_time` estimates faster (from the number of products of
+    coefficients). High orders in δ: one by one; h terms: together. Several threads: chunks too.
+    Both are still needed next to `_twiss_variation` (measured Dec 23 2026, ESR): without the layout with one knob per
+    tracking a single knob with derivatives in δ is 7-22% slower, and many knobs where `_twiss_variation` is not possible
+    (then `in_body_coordinates`, no exception any more) 50 s instead of 31 s; without the splitting, driving terms of order 4 together with ∂³β/∂δ³ take 1.3
+    (2 knobs) to 1.75 times (10 knobs) as long. For low orders neither matters.
+  - `_TwissTask`: `twiss` with `_knobs` does all that reads the lattice as numbers and returns the
+    rest as a task. `_twiss_fixed` finds the fixed point as a function of δ and the knobs (linear maps, then
+    Taylor series in the parameters alone), and the table comes from one tracking around it.
+  - `_twiss_variation` (first derivatives; if `_variation_time` is less): ONE
+    tracking without the knobs, one order higher in x, and each element that a knob changes tracked alone with it.
+    ∂F_r/∂k = DF_r (w₀ + Σ w_i), w_i = DF_i⁻¹ V_i, with DF_i the derivatives of the map in x (6x6 always; a real inverse, so
+    radiation and other maps that are not symplectic are no exception). Spin: ∂Q_r/∂k = DQ_r (w₀ + Σ w_i) + Q_r Σ σ_i,
+    σ_i = Q_i⁻¹ (V_q,i - DQ_i w_i), the quaternion of a later element on the left (as everywhere in `twiss`: with a transport
+    map that multiplies q from the right, n0 of `twiss` itself is not periodic). Changed elements are found by comparing the
+    prepared chains of all their slices (`!==`). Rows within a changed element: its own tracking is saved there too. The
+    trackings with knobs are done instead if a "coasting" map depends on z or a knob changes pz. A changed element starts with
+    the reference momentum that `track` saved at its entrance (`reference`), so that it can change along the line: now only
+    as a function of the time (a ramp); for branches of Beamlines with different ones `prepare` needs that of the Beamline of the
+    element. The changed elements are found at a constant reference (chains with a time dependent one are only complete at
+    the call). Not computed: a length as a knob in a ramp (the reference would depend on the knob; an error). `JULIA_DEBUG=SciBmad` (the `@debug` messages of `_run_tasks!`, on which the tests rely) says which way was
+    taken; `_VARIATION` forces one or the other in tests. Cost hardly depends on the number of knobs: 252 chromatic and
+    driving terms in 34 knobs on an ESR with 5507 elements, 1.13, one thread: 5.5 s (52 s with the knobs in the
+    TPSA; 0.9.4: 143 s); agrees with 0.9.4 to 2e-9.
+    With synchrotron motion and spin on the ESR (one thread, 30 knobs): q1, q3, β 0.15 s (0.30 with the knobs in the TPSA),
+    ∂q1/∂J1 0.87 (7.1), qspin and n0 0.33 (0.83), with RF 0.33 (0.95), ∂²n0/∂δ² 0.51 (3.3).
+    `_pass_time` chose the faster way in 46 of 48 cases (2 to 30 knobs, 1 and 10 threads; the others: 2 knobs, 4% and 22%).
+  - Simultaneous calls: the knobs are set in a `withvalues` of Beamlines (`_with_knobs`) during each tracking
+    (`_tracking_with`), so that only the task that does it sees them, in elements, contexts and Controllers, also in
+    what a `DefExpr` or a function captured; the lattice is never changed. All of the tracking, not only
+    `BTBL.prepare`: a transport map or a time dependent parameter can read a knob (it gave derivatives of 0). For the
+    same reason `_twiss_variation` tracks elements with functions (`_has_functions`) with every knob.
+    `_at(f, knobs, x)` is an evaluation at `x`. Only `optimize!` sets the knobs, at its end (`_optimize_and_set!`;
+    `set_knobs=false`: not). `_registered`: an `optimize!` that sets them and another call at the same time that uses
+    what it changes are an error. What it changes: the private copies after setting the knobs once in a `withvalues`
+    (`_changed_by`); what the other one uses: the elements and Contexts of its Beamlines (not: elements of other
+    Beamlines that a `DefExpr` or a getter captured), `DEFAULT_CONTEXT` always. An `optimize!` in a `withvalues`
+    changes only its private values (`into`). One with shared knobs disturbs every call with several evaluations.
+    The end of an optimization therefore need not wait for others,
+    but with shared knobs. (Waiting always, a first version, could hang with an `optimize!` in getters, and wait for
+    ever while others run.) A callback sees and changes the lattice itself (`_outside`).
+  - Knobs whose state is not in the lattice (`_is_shared`: function knobs, objects of the user) cannot be private: an
+    evaluation with one runs alone (`_exclusive`; all others wait, as they may read what it sets: `DefExpr(() ->
+    mine.k)`), in one thread (`_serial`). Two evaluations at the same time that both start one with a shared knob in a
+    getter would wait for each other: with n of them, all but one are errors (`_in_circle`). Not seen: a getter whose
+    evaluation is done by a task started before it (e.g. a worker that reads a Channel); it can wait for ever.
+  - A transport map or time dependent parameter that reads a knob is an error (a MethodError, or of GTPSA) where the knobs are set
+    for the whole twiss: open lines with derivatives of order 2 and higher. A `DefExpr` works there.
+  - A Python function can only be called in Python's thread: elsewhere `PyFunction` throws `_OneThread`, and
+    `_map_threads` then computes everything in the thread of the caller (else a segmentation fault).
+  - A function knob or a Controller can set parameters to other values than they have: `_evaluate` sets them first
+    (private), else the trackings with and without the knobs are of different lattices.
+  - A number next to a TPS takes its Descriptor with `TI.like(x, refs...)` (parameter groups in Beamlines, strengths in
+    BeamTracking, `_line_s`, `_setknob!`): never convert it by the type (`convert`, `T(x)`, `T[...]`), which uses the
+    current Descriptor. Only numbers that functions of the user convert (`[c.k, 0.0]`) need the current one.
+  - The current Descriptor is that of `GTPSA.withdesc` in `_with_knobs` and `_twiss_track` (a transport map
+    can convert numbers). `_map_threads` waits for all tasks before an error goes on, and `cancel` stops the others.
+  - `_check_controller`: a `Controller` whose functions use the present value of what they set (`ele.Kn1 + d`) is an
+    error as a knob: the lattice depends on how often it was set, so that the evaluation was at another point.
+  Each leaf is reduced to a Taylor series in the knobs alone (`_to_p`, `_store_leaves!`: the part without phase
+  space dependence, in a parameter-only Descriptor), and the trees are evaluated with these (`_peval`);
+  `deriv` is `GTPSA.deriv` there. Keywords of a periodic lazy twiss that depend on a knob, and a knob on
+  the reference energy, are errors.
 - Rows: a location is (beamline index, step); the end of an element is the beginning of the next
   (-1: the end of the beamline). The engine passes exactly the locations of its expressions to
   `twiss` (`at=_Locations(...)`, internal); the rows of the result are found with `Twiss.rows`.
@@ -266,7 +340,8 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   260.9 ms, with the tunes 262.4 ms.
 - Open lines are checked with numbers first (`_check_open_line`: the initial orbit and the
   transfer matrix by differences, 13 particles): with wild knob values the tracked map overflows
-  and GTPSA ends the process in the normal form (`invsqrt(NaN)`), which a solver step can cause
+  and the normal form fails (`invsqrt(NaN)`; an error since GTPSA 2, before it ended the process),
+  which a solver step can cause
   (seen with BatchSolve's Levenberg-Marquardt on the four-quadrupole line of the docs). Periodic
   lattices throw before that (closed orbit, unstable one-turn map).
 - BatchSolve's `levenberg_marquardt!(val!, val_and_jac!, y, jac, x)` runs a `MatchProblem` as it
@@ -474,14 +549,14 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   hold the value, else into a promoted copy. `_evaluate` replaces each vector with varied entries
   by a copy holding the Taylor series and puts the original object back afterwards (writing
   numbers back into the Taylor-series vector would leave the `DefExpr`s returning Taylor series,
-  and the next plain tracking aborts in GTPSA). Bitwise equal to separate scalar variables
+  and the next plain tracking is an error in GTPSA). Bitwise equal to separate scalar variables
   (values, Jacobian, `match!`).
 - Function knobs (`Knob(get, set)`) may set element parameters the engine does not know about:
   after evaluating with one, every element of the evaluated beamlines is `scalarize!`d (ESR:
   1.8 ms). Before (Nov 2026), the elements kept Taylor-series parameters and the next plain
-  `twiss` aborted Julia ("descriptors differ").
+  `twiss` failed ("descriptors differ").
 - `MatchResult` display: the REPL (`text/plain` with `:limit`) fits each table into the terminal
   height; `print` (two-argument `show`) shows every row (was 30 rows always).
   Test "Knobs on vectors, function knobs, display of many knobs" (negative controls: without
   putting the vector back 2 fail and 3 error, without the copy 1 fails, without the element
-  reset Julia aborts).
+  reset the next `twiss` fails).

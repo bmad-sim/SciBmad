@@ -16,6 +16,7 @@ are CPU arrays); other Julia arrays as :class:`JuliaArray`, which indexes like N
 
 from __future__ import annotations
 
+import contextvars
 import keyword
 import re
 import shutil
@@ -102,10 +103,21 @@ def _convert_error(e, kind=None):
     return err
 
 
+# The values of the `with withvalues(...)` that the code is in, which only it sees: also not other
+# Python threads and asyncio tasks (see _extras.py)
+_PRIVATE = contextvars.ContextVar("scibmad_private", default=None)
+
+
+def _call(f, *args, **kwargs):
+    """Calls a Julia function that may read or change a lattice, with the values of `withvalues`."""
+    p = _PRIVATE.get()
+    return f(*args, **kwargs) if p is None else G.within(p, f, *args, **kwargs)
+
+
 def _jcall(f, *args, **kwargs):
     """Calls a Julia function with Julia arguments, raising Python exceptions."""
     try:
-        return f(*args, **kwargs)
+        return _call(f, *args, **kwargs)
     except _JuliaCallError as e:
         raise _convert_error(e) from None
 
@@ -477,7 +489,7 @@ class JuliaObject:
         if name.startswith("_"):
             raise AttributeError(name)
         try:
-            return wrap(G.getprop(object.__getattribute__(self, "_jl"), _julia_name(name)))
+            return wrap(_call(G.getprop, object.__getattribute__(self, "_jl"), _julia_name(name)))
         except _JuliaCallError as e:
             raise _convert_error(e, "AttributeError") from None
 
@@ -488,7 +500,7 @@ class JuliaObject:
 
     def __dir__(self):
         try:
-            props = list(G.pyproperties(self._jl))
+            props = list(_call(G.pyproperties, self._jl))
         except Exception:
             props = []
         return sorted(set(props))
@@ -514,7 +526,7 @@ class JuliaObject:
     def __repr__(self):
         w, h = _display_size()
         try:
-            return str(G.repr_plain(self._jl, w, h, True))
+            return str(_call(G.repr_plain, self._jl, w, h, True))
         except Exception as e:  # pragma: no cover
             return f"<Julia value (show failed: {e})>"
 
@@ -523,7 +535,7 @@ class JuliaObject:
 
     def _repr_html_(self):
         try:
-            r = G.repr_html(self._jl)
+            r = _call(G.repr_html, self._jl)
         except Exception:
             return None
         return None if r is None else str(r)
@@ -536,7 +548,7 @@ class JuliaObject:
         if _TRACING[0]:
             raise _TracingAbort
         try:
-            return bool(G.truth(self._jl))
+            return bool(_call(G.truth, self._jl))
         except _JuliaCallError as e:
             raise _convert_error(e, "TypeError") from None
 

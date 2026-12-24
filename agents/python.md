@@ -78,6 +78,10 @@ file was the LGPL-2.1 text while its metadata said GPL-3.0-or-later). Facts and 
   `CMAES(weights=...)` as a matrix with a weight vector per row (a Python list of lists is a
   matrix). `pareto_front(res).index` holds Julia row numbers of the archive (from 1): the docs
   use `.x` and `.f` (decision to confirm with the other index-like values above).
+- `with sb.withvalues(obj, ...)`: Beamlines' private values, kept in a `contextvars.ContextVar` and used for
+  every call of Julia in the block (`_core._call`, `PySciBmad.within`), but not for one from a Python function
+  that Julia called in the block, which has the values of that place (e.g. those `optimize!` tries). Calls of
+  Julia from other Python threads hang in garbage collection (known; not tested in `python/tests`).
 - Tests: `python/tests` (each feature against Julia), with `SCIBMAD_JULIA`/`SCIBMAD_PROJECT`
   pointing to a Julia project with the dev'd packages and PythonCall. In this sandbox, Pkg
   operations that need the network hang when run in the background: run them in the foreground.
