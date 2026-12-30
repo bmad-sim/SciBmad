@@ -2088,6 +2088,64 @@ using Test
     end
   end
 
+  @testset "z without synchrotron motion" begin
+    e = Species("electron")
+    cell(; k=0.0, q=0.0, l=0.0) = [Quadrupole(Kn1=0.36 + k, L=0.5), Kicker(Kn0L=1e-3 + q, L=0.1), SBend(L=1.2, angle=pi/24), Drift(L=0.4 + l),
+                                   Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4)]
+    line(x=cell(); E_ref=30e6) = Beamline(x; species_ref=e, E_ref)
+      # z starts at the value given, whatever is asked for, and nothing else depends on it
+    for kw in ((;), (; chrom=1), (; order=2), (; chrom=2, at=[1, 5])), z in (0.0, 0.01)
+      tw = twiss(line(); rf_on=false, v0=[0. 0. 0. 0. z 0.], kw...)
+      @test tw.df.z[1] == z && tw.df.beta1 == twiss(line(); rf_on=false, kw...).df.beta1
+      @test tw.z[5] - z ≈ twiss(line(); rf_on=false).z[5] rtol=1e-9
+    end
+      # Its derivatives in knobs (a strength, a kick that moves the orbit, a length) and in δ against tracking on the
+      # closed orbit of each value
+    function dz(; d=0.0, kw...)
+      r = line(cell(; kw...)) # (not bl or v, which are those of the test)
+      orbit = SciBmad.find_closed_orbit(r; rf_on=false, v0=[0. 0. 0. 0. 0. d]).v0
+      return track(r; v0=[orbit[1:4]' 0.0 d], rf_on=false, at=[5, length(r.line)]).data.v[1,5,:,end]
+    end
+    h = 1e-5
+    bl = line()
+    w = lz_twiss(bl; rf_on=false)
+    v, J = SciBmad.value_and_jacobian([w.z[5], w.z[8]], [@knob(bl.line[1].Kn1), @knob(bl.line[2].Kn0L), @knob(bl.line[4].L)])
+    @test v ≈ dz() rtol=1e-9
+    @test J ≈ reduce(hcat, [(dz(; (p => h,)...) - dz(; (p => -h,)...))/2h for p in (:k, :q, :l)]) rtol=1e-6
+    ts = twiss(bl; rf_on=false, chrom=2, cols=["z"], as_taylor_series=true).df.z[5]
+    @test ts[[0,0,0,0,0,1]] ≈ (dz(d=h) - dz(d=-h))[1]/2h rtol=1e-6
+    @test value(w.dz[5]) ≈ ts[[0,0,0,0,0,1]] rtol=1e-12
+      # In an open line, also with respect to z at the start: 1 for z, 0 for all others
+    ini = Context(beta1=10.0, beta2=8.0, x=1e-3, dx=0.2, z=0.02)
+    w = lz_twiss(bl; rf_on=false, initial=ini)
+    v, J = SciBmad.value_and_jacobian([w.z[1], w.z[8], w.x[8], w.beta1[8]], [@knob(ini.z), @knob(ini.x), @knob(bl.line[1].Kn1)])
+    @test v[1] == 0.02 && J[:,1] == [1, 1, 0, 0] && J[1,2:3] == [0, 0]
+    f(x, k) = twiss(line(cell(k=k)); rf_on=false, initial=(beta1=10.0, beta2=8.0, x=x, dx=0.2, z=0.02)).df.z[8]
+    @test J[2,2:3] ≈ [(f(1e-3+h, 0.0) - f(1e-3-h, 0.0))/2h, (f(1e-3, h) - f(1e-3, -h))/2h] rtol=1e-6
+      # What cannot be known: the a of a ring does not have how its z depends on a knob
+    u = lz_twiss(line(); rf_on=false, a_initial=lz_twiss(bl; rf_on=false).a[end])
+    @test_throws "`a_initial`" SciBmad.value_and_jacobian(u.z[end], [@knob(bl.line[1].Kn1)])
+
+      # Strengths that depend on the time of the particle are an error without synchrotron motion, whatever the columns
+      # (a quadrupole on axis only gives x z, which first orders do not have), for rings and lines; not with it
+    td(x) = Beamline([cell()[1:7]; x]; species_ref=e, E_ref=5e9)
+    start = (beta1=10.0, beta2=8.0)
+    for x in (Quadrupole(L=0.4, Kn1=1e-3*Time()), Kicker(L=0.4, Kn0L=1e-9*Time()), Quadrupole(L=0.4, Kn1=0.01, x_offset=1e-3*Time())), kw in ((;), (; initial=start), (; cols=["h2200"]))
+      kw == (; initial=start) || kw == (;) || (kw = (; kw..., order=3))
+      @test_throws "depends on the time" twiss(td(x); rf_on=false, kw...)
+    end
+    rf = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    @test twiss(Beamline([cell(); Quadrupole(L=0.4, Kn1=1e-3*Time()); rf]; species_ref=e, E_ref=5e9)).q3 != 0
+      # Maps of the user that depend on z, and a ramp (δ changes in every turn: a ring has no closed orbit)
+    m = Marker(transport_map=(v, q) -> ((v[1], v[2] + 1e-3*v[5], v[3], v[4], v[5], v[6]), q))
+    for kw in ((;), (; initial=start))
+      @test_throws "depends on z" twiss(td(m); rf_on=false, kw...)
+    end
+    ramp = Beamline(cell(); species_ref=e, E_ref=5e9*(1 + 1e3*Time()))
+    @test_throws ErrorException twiss(ramp; rf_on=false)
+    @test twiss(ramp; rf_on=false, initial=start).df.beta1[end] > 0
+  end
+
   @testset "Every Taylor coefficient at every truncation" begin
       # What twiss returns is right in every term, whatever the orders: the terms that they do not give are not there.
       # Against uniform orders, with an orbit, dispersion, coupling and octupoles
@@ -2159,13 +2217,9 @@ using Test
     end
   end
 
-  @testset "z and damping without synchrotron motion" begin
+  @testset "Damping without synchrotron motion, only the orbit" begin
     bl = Beamline([Quadrupole(L=0.5, Kn1=0.36), Kicker(Kn0L=1e-4), Drift(L=1.2), Quadrupole(L=0.5, Kn1=-0.33), Drift(L=1.0),
                    SBend(L=1.0, angle=0.05)]; species_ref=Species("electron"), E_ref=5e9)
-      # The derivatives of z in knobs would be 0 (its value is right)
-    z = lz_twiss(bl; rf_on=false).z[end]
-    @test value(z) ≈ twiss(bl; rf_on=false).df.z[end]
-    @test_throws "Derivatives of `z`" SciBmad.value_and_jacobian(z, [@knob(bl.line[1].Kn1)])
       # With damping only the orbit is known (at any order)
     x(; kw...) = twiss(bl; rf_on=false, base_cols=String[], cols=["x"], kw...).df.x
     @test x(damping=true) ≈ x(damping=true, order=2) ≈ x()

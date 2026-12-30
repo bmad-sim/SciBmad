@@ -635,6 +635,12 @@ function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
   end
 
+  if k == 5 && iscoasting(twi)
+    as_tps || ndiffs(twi) > 6 || return scalar(twi.a0[j].v[5])
+    z = cache.tps[:z] = _coasting_z(j, twi)
+    return as_tps ? z : scalar(z)
+  end
+
   o = twi.a0[j].v[k]
   if k == 6 && iscoasting(twi) && twi.delta0 != 0 # (δ is a parameter of the maps, without its value)
     o = o + twi.delta0
@@ -654,6 +660,17 @@ function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     cache.float[sym] = scalar(o)
     return scalar(o)
   end
+end
+
+# z of the orbit of a coasting beam as a function of δ and of the parameters. factorise takes this dependence out of a
+# with the slip, and returns it in the last phase (for canonise = 0 only the part linear in δ, as a number). What is left
+# in a is that at the start, which has no meaning in the a of a ring, and what the row has more
+function _coasting_z(j, twi)
+  orbit(t) = TI.par(t, zeros(Int, nvars(twi)))
+  z, z1 = orbit(twi.a0[j].v[5]), orbit(twi.a0[1].v[5])
+  slip = twi.phi3_or_slip[j]
+  slip = TI.is_tps(slip) isa TI.IsTPS ? orbit(slip) : slip*TI.mono(_tpsa(z), 6)
+  return z - (z1 - scalar(z1)) + slip + twi.z_start
 end
 
 @inline _x( j, twi, cache, ::Val{as_tps}) where {as_tps}  = _orbit(j, twi, cache, Val{as_tps}(), 1)

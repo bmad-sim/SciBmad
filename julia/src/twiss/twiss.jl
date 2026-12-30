@@ -196,7 +196,8 @@ linear dispersion).
 - `px`     : Orbit canonical px coordinate
 - `y`      : Orbit canonical y coordinate
 - `py`     : Orbit canonical py coordinate
-- `z`      : Orbit canonical z coordinate
+- `z`      : Orbit canonical z coordinate. Without synchrotron motion it starts at the z given (`v0`,
+    `initial`), by default 0, and is then how z changes along the closed orbit
 - `pz`     : Orbit canonical pz coordinate
 - `zx`     : Adiabatic dependence of x on initial longitudinal position/time (AKA "crab dispersion") 
 - `zpx`    : Adiabatic dependence of px on initial longitudinal position/time (AKA "crab dispersion")
@@ -427,7 +428,7 @@ function twiss(
   return Base.invokelatest(_twiss_core, Val(coast), Val(spin), Val(as_taylor_series),
     (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
        ele_steps, rows, include_start, include_end, a_initial, tpsa,
-       v0_and_coast, delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only,
+       v0_and_coast, delta_orbit, z_start=isnothing(initial) ? 0.0 : _initial_get(initial, :z, 0.0), damping, symplectic_tol, base_cols, cols, orbit_only,
        transfer))::Twiss
 end
 
@@ -435,7 +436,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                      setup) where {coast, spin, as_taylor_series}
   (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
      ele_steps, rows, include_start, include_end, a_initial, tpsa, v0_and_coast,
-     delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer) = setup
+     delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer, z_start) = setup
   beta_gamma_ref = Vector{Float64}(undef, length(s)) # Store the reference energy at each step
   t_ref = Vector{eltype(s)}(undef, length(s)) # Store the reference time at each step (type of the lengths, e.g. TPS for parametric lengths)
 
@@ -509,6 +510,13 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
     damping = norm(NNF.checksymp(NNF.jacobian(a_initial))) > symplectic_tol
   end
 
+  # The dependence of z at the start on parameters (canonise takes it out of a)
+  z_terms = zero(first(a_initial.v))
+  if TI.is_tps(z_start) isa TI.IsTPS
+    TI.copy_tps!(z_terms, z_start)
+    TI.seti!(z_terms, 0, 0)
+  end
+
   # Determine canonization level
   canonise, phase, damp = canonise_phase_damp(tpsa, coast, damping)
 
@@ -553,7 +561,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                     tr === tr_steps ? step_save .+ 1 : axes(tr.data.v, 3))
 
   twi = TwissInternal(s, names, kinds, idxs, beta_gamma_ref, t_ref, fac, a0s, transfers, phi1,
-                      phi2, phi3_or_slip, damp1, damp2, damp3, r_and_tunes, delta_orbit)
+                      phi2, phi3_or_slip, damp1, damp2, damp3, r_and_tunes, delta_orbit, z_terms)
 
   # Finally, construct the summ and the dataframe (with provided columns)
   # And post-process with the provided columns
@@ -678,7 +686,7 @@ function _twiss_closed_orbit(eye, m1, own, delta_orbit, track_v)
   orbit_tpsa, js = own ? (tpsa, params) : (_descriptor(1, p), 1:1)
   k = [TI.mono(orbit_tpsa, j) for j in js]
   x = [sum(eta[i,j]*k[j] for j in eachindex(k)) for i in 1:n]
-  x0 = coast ? [eye.v0[1:4]; 0.0] : eye.v0[1:6] # (z of a coasting beam starts at 0, whatever it is after a turn)
+  x0 = eye.v0[1:NNF.nvars(eye)] # (z of a coasting beam: that at the start, whatever it is after a turn)
   for _ in 2:p
     v = coast ? [x0[1:4] .+ x; 0*k[1]; delta_orbit + k[1]] : x0 .+ x
     out = track_v(reshape(v, 1, 6))
@@ -862,6 +870,11 @@ function _twiss_turns(tr_steps, a, step_save)
   return turns
 end
 
+# Without synchrotron motion nothing may depend on z, as the slip could not be taken out. Elements that depend on the
+# time were found before: this is for maps of the user
+_check_coasting(m) = any(i -> TI.geti(m.v[i], 5) != 0, 1:4) &&
+  error("This beamline has no synchrotron motion, but a map in it depends on z")
+
 # The functions at every row from a at the start: composed with the maps to the rows, or a itself
 # tracked (saved at the rows by track). With only the orbit asked for (orbit_only), the rows only
 # need a0 (the translation to the fixed point, as factorise gives it), and only the first and the
@@ -884,6 +897,7 @@ function _twiss_push_a(maps_or_tr, a_initial, canonise, phase, damp, coast, turn
     a = tracked ? _twiss_map(a_initial, view(maps_or_tr.data.v, 1, :, j, 2),
                              _view_q(maps_or_tr.data.q, j)) :
                   maps_or_tr[j] ∘ a_initial
+    tracked && coast && j == n && _check_coasting(a)
     if transfer
       if j == 1
         shift = one(a)
@@ -913,27 +927,28 @@ _view_q(q) = isnothing(q) ? nothing : view(q, 1, :)
 function _twiss_track(m::DAMap, bl, rf_on, batch_index, t_ref0, locations, step_save, in_body_coordinates,
                       delta_orbit, p_over_q_ref; scalar_params=false)
   if NNF.nvars(m) == 5
-    v = reshape([(i < 5 ? m.v0[i]+copy(m.v[i]) : (i == 6 ? delta_orbit+m.v[i] : copy(m.v[i])))
+    v = reshape([(i <= 5 ? m.v0[i]+copy(m.v[i]) : (i == 6 ? delta_orbit+m.v[i] : copy(m.v[i])))
                  for i in 1:6], 1, 6)
   else
     v = reshape([m.v0[i]+copy(m.v[i]) for i in 1:6], 1, 6)
   end
   q = isnothing(m.q) ? nothing : [copy(m.q[1]) copy(m.q[2]) copy(m.q[3]) copy(m.q[4])]
   return _twiss_track(v, q, bl, rf_on, batch_index, t_ref0, locations, step_save,
-                      in_body_coordinates, p_over_q_ref; scalar_params)
+                      in_body_coordinates, p_over_q_ref; scalar_params, time_dependence=NNF.nvars(m) != 5)
 end
 # (the coordinates v and the quaternion q, or nothing)
 function _twiss_track(v::Matrix, q, bl, rf_on, batch_index, t_ref0, locations, step_save,
-                      in_body_coordinates, p_over_q_ref; scalar_params=false)
+                      in_body_coordinates, p_over_q_ref; scalar_params=false, time_dependence=true)
   # t_ref must hold the type of the lengths (p_over_q_ref: that of bl, at t = 0, from twiss)
   b0 = Bunch(v=v, q=q, t_ref=t_ref0, species=bl.species_ref, p_over_q_ref=p_over_q_ref)
   config = TrackConfig(; in_body_coordinates, rf_on, batch_start=batch_index,
-                          save_reference=true, use_KA=false, scalar_params)
+                          save_reference=true, use_KA=false, scalar_params, time_dependence)
   n_steps_turn = isempty(step_save) ? 0 : last(step_save)
   return _track(bl, b0, config, nothing, 0, locations, step_save, n_steps_turn, Val(true))
 end
 
 function _a_r_tunes(m::DAMap)
+  NNF.nvars(m) == 5 && _check_coasting(m)
   a = normal(m)
   c = c_map(m) # Transform to phasor basis
   r = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c

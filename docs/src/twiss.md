@@ -177,7 +177,7 @@ The default columns computed by `twiss` are:
 | `s`, `index`, `name`, `kind` | The position along the beamline, and the beamline index, name and kind of the element | m |
 | `beta1`, `beta2`, `alpha1`, `alpha2` | The Twiss parameters β and α of modes 1 and 2 | m, 1 |
 | `phi1`, `phi2` | The phase advances from the start of the table (at its end, `q1` and `q2`) | 2π |
-| `x`, `px`, `y`, `py`, `z`, `pz` | The orbit (`pz` is δ) | m, 1 |
+| `x`, `px`, `y`, `py`, `z`, `pz` | The orbit (`pz` is δ). Without synchrotron motion `z` starts at 0, or at the value given | m, 1 |
 | `dx`, `dpx`, `dy`, `dpy` | The dispersion: the derivatives of the orbit with respect to δ | m, 1 |
 | `gammac`, `c11`, `c12`, `c21`, `c22` | The coupling: the factor γ and the coupling matrix C of the Sagan-Rubin formalism (all zero, and γ = 1, without coupling) | |
 | `slip` | The change of the arrival time per unit δ from the start of the table, times −c (at its end, −c T `etac`, with T the time through the beamline; with synchrotron motion an approximation) | m |

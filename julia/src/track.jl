@@ -50,6 +50,8 @@ Defines configuration settings for a particles tracking run.
     is `true`, and it must be `true` for the GPU. 
 - `use_explicit_SIMD::Bool`: If `true`, uses `SciBmad`'s explicit CPU SIMD tracking, which
     often guarantees vectorization of tracking on the CPU. Default is `!use_KA`
+- `time_dependence::Bool`: If `false`, elements whose parameters depend on the time of the particle 
+    are an error. Default is `true`
 """
 @kwdef struct TrackConfig
   n_turns::Int                          = 1
@@ -66,6 +68,7 @@ Defines configuration settings for a particles tracking run.
   use_cpu_multithreading::Bool          = false
   use_KA::Bool                          = true
   use_explicit_SIMD::Bool               = !use_KA
+  time_dependence::Bool                 = true
 end
 
 function Base.show(io::IO, config::TrackConfig)
@@ -467,6 +470,7 @@ function track(
     use_cpu_multithreading,
     use_KA,
     use_explicit_SIMD,
+    true,
   )
   n_turns >= 1 || error("n_turns must be at least 1")
   # (the element or one made from it, placed once)
@@ -502,6 +506,12 @@ end
 # beginning of the beamline (step 0), and n_steps_turn is the number of steps of a turn (the end of
 # the beamline). The first turn begins after step_start steps. The locations are saved by a
 # callback during the turns, as in twiss
+# Whether a kernel of an element is evaluated at the time of the particle. (A chain that is built when it is tracked, for
+# a reference energy that depends on the time: unknown)
+_time_dependent(kc::BeamTracking.KernelChain) =
+  any(call -> BeamTracking.static_timecheck(call.args), (kc.chain..., kc.transforms_in..., kc.transforms_out...))
+_time_dependent(kc) = false
+
 function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, n_steps_turn,
                 ::Val{save_reference}, _start=1) where {save_reference}
   state = bunch.coords.state
@@ -543,6 +553,10 @@ function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, 
   # The kernel chains of the elements are built once for all turns (not included in the time t)
   chains = BTBL.prepare(bunch, bl; scalar_params, rf_on, ramp_particle_energy_without_rf,
                         ramp_update_each_particle, batch_start)
+
+  config.time_dependence || !any(c -> _time_dependent(c.kc), chains) ||
+    error("An element of this beamline depends on the time, which is not possible without synchrotron motion: ",
+          "particles that slip in z would see another strength in every turn")
 
   # (the steps of the chains, counted by BeamTracking, must be those of the locations)
   n_steps_turn == 0 || isempty(chains) || last(chains).step_exit == n_steps_turn ||

@@ -181,6 +181,17 @@ deviation `pz` falls. Both flags are GPU compatible.
 Once again, we can now track using the same (GPU-compatible) tracking function described in
 [Track](track.md).
 
+## Lattice functions
+
+Without synchrotron motion, a particle slips in `z` in every turn, and would see another strength
+each time. `twiss` with {jl}`rf_on=false`{py}`rf_on=False` (or without RF cavities) is therefore an
+error if the parameters of an element depend on the time.
+
+With synchrotron motion, `z` oscillates like the other coordinates and there is no such problem.
+The result is the optics of the turn that starts at time 0, as if all turns were like it. This is
+exact if the strength is the same in every turn, as for a crab cavity at a harmonic of the
+revolution frequency.
+
 ## Limitations
 
 - The element length `L` and the bend curvature `g_ref` (and so the bend `angle`) cannot be
