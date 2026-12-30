@@ -944,8 +944,10 @@ function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_o
     entrance = row[begins[i]]
     inside = filter(step -> begins[i] < step <= begins[i+1], steps)
     x = [_redescribe(t, zero_k) for t in saved(tr, entrance)]
+    # (the reference momentum at the entrance: a ramp or an element before can have changed it)
+    reference = p_over_q_ref*(tr.data.beta_gamma_ref[entrance,2]/tr.data.beta_gamma_ref[1,2])
     out = _twiss_track(reshape(x[1:6], 1, 6), spin ? reshape(x[7:10], 1, 4) : nothing, bl, rf_on, batch_index,
-                       tr.data.t_ref[entrance,2], no_locations, inside, false, p_over_q_ref; chains=chain)
+                       tr.data.t_ref[entrance,2], no_locations, inside, false, reference; chains=chain)
     before = sums
     for (l, step) in enumerate(inside)
       f, changed = saved(tr, row[step]), saved(out, l)

@@ -2513,6 +2513,13 @@ using Test
     a, b = [twiss(mixed(prms(D); by_parameters, cavity=(; harmon=10)); tpsa=D, cols=["x", "py"], at=[4, 8]).df for by_parameters in (false, true)]
     @test all(isapprox(numbers(a[r, c]), numbers(b[r, c]); rtol=1e-8, atol=1e-10) for r in 1:2, c in ("x", "py"))
 
+      # A reference energy that depends on the time: an element is tracked with the one at its entrance
+    ramp(k; marker=()) = Beamline([Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Drift(L=0.4), Quadrupole(Kn1=-0.34 + k, L=0.5), SBend(L=1.2, angle=pi/24),
+      Drift(L=0.4), RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition), marker...]; species_ref=e, E_ref=5e9*(1 + 1e2*Time()))
+    bl = ramp(0.0)
+    f(k) = twiss(ramp(k); at=[]).q1
+    @test SciBmad.value_and_jacobian(lz_twiss(bl).q1, [@knob(bl.line[4].Kn1)])[2][1] ≈ (f(1e-4) - f(-1e-4))/2e-4 rtol=1e-6
+
       # It is taken when it should be. (Not with lengths, products of parameters, or a function of the user)
     function elements(bl, D; rf=false)
       eye = SciBmad._twiss_make_identity(zeros(1, 6), D, Val(!rf), Val(false))
