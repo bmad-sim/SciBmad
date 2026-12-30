@@ -2216,6 +2216,84 @@ using Test
     end
   end
 
+  @testset "Phases, slip and spin phase as functions of the amplitudes" begin
+    e = Species("electron")
+    cell(; k=0.0, rf=false) = Beamline([Quadrupole(Kn1=0.36 + k, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+      Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+      Multipole(Kn3L=30.0), Kicker(Kn0L=1e-4, L=0.1),
+      (rf ? (RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition),) : ())...]; species_ref=e, E_ref=5e9)
+    nf = (; rf_on=false)
+      # Each column alone with the orders it asks for, against a high order; over a turn the derivatives of the tunes
+    terms = ["phi1[J1=1]", "phi1[delta=1, J2=1]", "phi2[J1=1, J2=1]", "slip[J1=1]", "slip[delta=1, J2=1]", "slip[J1=2]", "phispin[J2=1]"]
+    full = twiss(cell(); nf..., spin=true, tpsa=Descriptor(6, 7), as_taylor_series=false, cols=terms)
+    for c in terms
+      df = twiss(cell(); nf..., spin=startswith(c, "phispin"), cols=[c]).df
+      @test df[!, c] ≈ full.df[!, c] rtol=1e-8
+    end
+    @test full.phi1[end, delta=1, J2=1] ≈ full.q1[delta=1, J2=1] && full.phi2[end, J1=1, J2=1] ≈ full.q2[J1=1, J2=1]
+    @test full.phispin[end, J2=1] ≈ full.qspin[J2=1] && full.slip[3, J1=1] == full.df[full.df.index .== 3, "slip[J1=1]"][1]
+      # ∂Δz/∂J₁ = 2π ∂φ₁/∂δ, as the map is symplectic: ∂²/∂J₁∂δ is 2π ∂²φ₁/∂δ² (the slip is of z/β)
+    tw = twiss(cell(); nf..., cols=["slip[J1=1]", "slip[J2=1]", "phi1", "phi2", "dphi1_2", "dphi2_2"])
+    @test tw.slip[5, J1=1] ≈ 2pi*tw.phi1[5, delta=2] rtol=1e-6
+    @test tw.slip[end, J2=1] ≈ 2pi*tw.phi2[end, delta=2] rtol=1e-6
+
+      # Tracked: particles on the torus of the amplitudes J₁, J₂ at the start, for a grid of phases of the oscillations. The
+      # mean change of the phase in plane 1 and of z to element 8
+    tw = twiss(cell(); nf..., cols=["phi1[J1=1]", "slip[J1=1]"], at=[8])
+    function advance(J1, delta0; n=8)
+      a = twiss(cell(); nf..., order=5, delta0, cols=["a"], as_taylor_series=true, at=[1, 8]).df.a
+      function at(m, k, w)
+        sum = 0.0
+        SciBmad.TI.foreach_term(m.v[k]) do mono, c
+          mono[5] == mono[6] == 0 && (sum += c*prod(w .^ mono[1:4]))
+        end
+        return sum
+      end
+      phases = 2pi*(0:n-1)/n
+      ws = [sqrt(2J1)*[cos(p), -sin(p), 0, 0] for p in phases]
+      v0 = reduce(vcat, [[[at(a[1], k, w) for k in 1:5]; delta0]' for w in ws])
+      v = track(cell(); v0, nf..., at=[8]).data.v[:, :, end, end]
+      out = map(1:n) do i # (Newton's method for the normalized coordinates of the tracked particle)
+        w = copy(ws[i])
+        f(w) = [at(a[2], k, w) - v[i, k] for k in 1:4]
+        for _ in 1:20
+          w -= reduce(hcat, [(f(w + 1e-7*(1:4 .== k)) - f(w - 1e-7*(1:4 .== k)))/2e-7 for k in 1:4]) \ f(w)
+        end
+        (mod((-atan(w[2], w[1]) - phases[i])/2pi, 1), v[i, 5] - at(a[2], 5, w))
+      end
+      return [sum(first, out), sum(last, out)]/n
+    end
+    h = 2e-7
+    slope(delta0) = (-5*advance(h, delta0) + 8*advance(2h, delta0) - 3*advance(3h, delta0))/2h # (at J₁ = 0)
+    @test slope(0.0)[1] ≈ tw.phi1[8, J1=1] rtol=1e-4
+    @test (slope(5e-5) - slope(-5e-5))[2]/1e-4 ≈ tw.slip[8, J1=1] rtol=5e-4
+
+      # With synchrotron motion, damping, and parameters of the lattice
+    rf = twiss(cell(rf=true); cols=["phi1[J3=1]", "phi3[J1=1]"])
+    @test rf.phi1[end, J3=1] ≈ rf.q1[J3=1] && rf.phi3[end, J1=1] ≈ rf.q3[J1=1]
+    damped = cell(rf=true)
+    foreach(ele -> ele.rad_damping = true, damped.line)
+    damped = twiss(damped; cols=["dampdec1[J1=1]", "dampdec1"])
+    @test damped.dampdec1[end, J1=1] ≈ damped.damp1[J1=1] && damped.dampdec1[end, J1=1] != 0
+    @test all(iszero, twiss(cell(); nf..., cols=["dampdec1[J1=1]"]).df[!, "dampdec1[J1=1]"])
+    bl = cell()
+    tl = lz_twiss(bl; nf...)
+    exprs = [tl.phi1[8, J1=1], tl.slip[end, delta=1, J2=1], tl.beta1[8, delta=1]]
+    x, J = SciBmad.value_and_jacobian(exprs, [@knob(bl.line[1].Kn1)])
+    num(k) = (t = twiss(cell(; k); nf..., cols=["phi1[J1=1]", "slip[J2=1,delta=1]", "dbeta1"], at=[8, 11]); 
+              [t.phi1[8, J1=1], t.df[end, "slip[delta=1, J2=1]"], t.dbeta1[8]])
+    @test string(exprs[1]) == "phi1[J1=1][8]" && x[[1, 3]] ≈ num(0.0)[[1, 3]]
+    @test J[[1, 3], 1] ≈ ((8*(num(1e-5) - num(-1e-5)) - (num(2e-5) - num(-2e-5)))/12e-5)[[1, 3]] rtol=1e-5
+
+      # Errors
+    @test_throws "add it to `cols`" full.phi1[3, J1=3]
+    @test_throws "add it to `cols`" full.phi1[3]
+    @test_throws "no derivatives in the amplitudes" twiss(cell(); nf..., cols=["beta1[J1=1]"])
+    @test_throws "expected e.g." twiss(cell(); nf..., cols=["phi1[J4=1]"])
+    @test_throws "no derivatives in the amplitudes" twiss(cell(rf=true); cols=["slip[J1=1]"])
+    @test_throws "order" twiss(cell(); nf..., tpsa=Descriptor(6, 2), cols=["phi1[J1=1]"])
+  end
+
   @testset "z without synchrotron motion" begin
     e = Species("electron")
     cell(; k=0.0, q=0.0, l=0.0) = [Quadrupole(Kn1=0.36 + k, L=0.5), Kicker(Kn0L=1e-3 + q, L=0.1), SBend(L=1.2, angle=pi/24), Drift(L=0.4 + l),

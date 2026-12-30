@@ -45,7 +45,9 @@ function Base.getproperty(tw::Twiss, s::Symbol)
     if haskey(summ.sdict, s)
       return summ.sdict[s]
     elseif hasproperty(df, s)
-      return TwissColumn(getproperty(df, s), tw)
+      return TwissColumn(getproperty(df, s), tw, String(s))
+    elseif any(startswith("$s["), names(df)) # (only derivatives of it in the table)
+      return TwissColumn(Float64[], tw, String(s))
     elseif (m = match(r"^dq([12])(?:_([1-9]))?$", String(s))) !== nothing
       # The chromaticities dq1, dq2 and their derivatives dq1_n = ∂ⁿq1/∂δⁿ
       q = summ.sdict[m.captures[1] == "1" ? :q1 : :q2]
@@ -90,6 +92,9 @@ the columns of a [`TwissExpr`](@ref):
 - `tw.beta1[(2.0, 10.0)]`, `tw.beta1[:]`: at every integration step in an s-range (and the end
   of the beamline if the range contains it), or of the whole beamline (a vector)
 
+A derivative in δ or in the amplitudes is given after the location, e.g. `tw.phi1[qd, J1=1]` for the column
+`"phi1[J1=1]"` and `tw.beta1[qd, delta=1]` for `"dbeta1"`. The table must have it (see `cols`).
+
 In the table of a part of the beamline (`start`, `stop`), a vector has the locations in the part
 only, an element must be placed once in the part, and a beamline index outside it is an error.
 The table must have rows at these locations (it has with the default `at`). The column also
@@ -100,6 +105,7 @@ first and last rows.
 struct TwissColumn{T,V<:AbstractVector{T}}
   v::V
   tw::Twiss
+  name::String
 end
 Base.length(c::TwissColumn) = length(c.v)
 Base.size(c::TwissColumn) = size(c.v)
@@ -126,12 +132,15 @@ end
 Base.firstindex(c::TwissColumn, d...) = _part(c.tw)[1]
 Base.lastindex(c::TwissColumn, d...) = _part(c.tw)[2]
 
-function Base.getindex(c::TwissColumn, args...)
+function Base.getindex(c::TwissColumn, args...; kw...)
   tw = c.tw
   isempty(args) && error("Index the column with a location, e.g. [qd], [5] or [end] " *
                          "(collect(column) is the vector of all rows)")
   locs, one = _column_locations(getfield(tw, :bl), _part(tw), args...)
-  vals = [c.v[_twiss_row(tw, l)] for l in locs]
+  col = _term_col(c.name; kw...)
+  hasproperty(tw.df, col) || error(lazy"The Twiss table has no column `$col`: add it to `cols`")
+  v = col == c.name ? c.v : tw.df[!, col]
+  vals = [v[_twiss_row(tw, l)] for l in locs]
   return one ? only(vals) : vals
 end
 

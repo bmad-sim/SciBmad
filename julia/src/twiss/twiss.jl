@@ -181,7 +181,11 @@ section using `??twiss`
 
 Columns to include in `cols` are detailed below. As a reminder, an arbitrary order chromatic derivative 
 of *any* scalar-valued output can be computed using the syntax "d<column>_<order>" (e.g. "dx_1" is the 
-linear dispersion).
+linear dispersion). The phases (`phi1`, `phi2`, `phi3`), `slip`, `phispin` and the damping decrements 
+(`dampdec1`, ...) also have derivatives in the amplitudes (the actions J₁, J₂, and J₃ with synchrotron 
+motion): e.g. "phi1[J1=1]" is ∂φ₁/∂J₁ and "slip[delta=1, J2=1]" is ∂²slip/∂δ∂J₂, read with 
+`tw.phi1[location, J1=1]`. Between two rows they are those of the canonical normal form (see `factorise`), 
+over a whole turn the derivatives of the tunes.
 
 - `index`  : Beamline index of the containing `LatElement`
 - `name`   : Name of the containing `LatElement`
@@ -364,10 +368,11 @@ function twiss(
     end
   end
 
+  cols = [_normalize_col(c) for c in cols]
   isnothing(spin_phase) || spin && isnothing(a_initial) ||
     error("`spin_phase` is for the spin directions l and m of a periodic table: it needs `spin=true`, and no `a_initial`")
   if spin
-    spinregex = r"^(?:phispin|[lmn]0?[xyz]|d(?:phispin|[lmn]0?[xyz])(?:_[1-9])?)$"
+    spinregex = r"^(?:phispin(?:\[.*)?|[lmn]0?[xyz]|d(?:phispin|[lmn]0?[xyz])(?:_[1-9])?)$"
     if !any(x->occursin(spinregex, x), cols)
       # Then add default cols:
       cols = vcat(cols, ["n0x", "n0y", "n0z", "dnx", "dny", "dnz"],
@@ -657,7 +662,7 @@ _orbit_col(col, coast) = col in ("index", "name", "kind", "s", "x", "px", "y", "
 function _twiss_auto_orders(cols, chrom=0)
   orders = (1, 1, 1)
   for col in cols
-    m = match(r"^d(.+?)(?:_[1-9])?$", col)
+    m = match(r"^d([^\[]+?)(?:_[1-9])?$", col) # (not dampdec1[J1=1])
     quantity = isnothing(m) || haskey(_TWISS_FCN_MAP, col) ? col : m.captures[1]
     orders = max.(orders, try
       max.(_col_orders(col), _col_orders(quantity) .+ (0, chrom, chrom))

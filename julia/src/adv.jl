@@ -70,12 +70,7 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   # The term comes from terms of the map of order v = degree0 + 2(J1 + J2 + J3) in the phase space
   # variables and d = delta (+ delta0) in δ. With lower truncation orders it would be zero or wrong,
   # silently
-  v = a.degree0 + 2*(J1 + J2 + J3)
-  d = delta + a.delta0
-  s = v + d
-  if a.delta0 == 1 && J1 + J2 > 0
-    d += 1 # (canonise finds the change of z with J from that of the phase with δ: ∂²φ/∂δ² for the slip)
-  end
+  v, d, s = _term_orders(a.degree0, a.delta0, delta, J1 + J2 + J3)
   if !_has_orders(tps, a.coast, v, d, s)
     error(LazyString(
       lazy"The term (delta=$delta, J1=$J1, J2=$J2, J3=$J3) is not resolved by the truncation: ",
@@ -99,6 +94,41 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
     end
     return out
   end
+end
+
+# The orders (v, d, s) (as _col_orders) of the terms of the map for a derivative in δ and J of all the amplitudes
+function _term_orders(degree0, delta0, delta, J)
+  v = degree0 + 2*J
+  d = delta + delta0
+  # (canonise finds the change of z with J from that of the phase with δ: ∂²φ/∂δ² for the slip)
+  return (v, d + (delta0 == 1 && J > 0), v + d)
+end
+
+# The columns that are functions of the amplitudes, with degree0 and delta0 (see AmplitudeDependentValue)
+const _ADVANCES = Dict("phi1" => (1, 0), "phi2" => (1, 0), "phi3" => (1, 0), "dampdec1" => (1, 0), "dampdec2" => (1, 0),
+                       "dampdec3" => (1, 0), "phispin" => (0, 0), "slip" => (0, 1))
+
+# The column with a derivative of the column `name` in δ and the amplitudes, e.g. "phi1[delta=1, J1=2]", or "dbeta1" for one
+# in δ alone
+function _term_col(name; delta::Integer=0, J1::Integer=0, J2::Integer=0, J3::Integer=0)
+  J1 == J2 == J3 == 0 && return delta == 0 ? name : delta == 1 ? "d$name" : "d$(name)_$delta"
+  haskey(_ADVANCES, name) || error(LazyString(lazy"`$name` has no derivatives in the amplitudes J1, J2, J3. Those that have ",
+                                              "are ", join(sort!(collect(keys(_ADVANCES))), ", ")))
+  terms = ["$k=$v" for (k, v) in (("delta", delta), ("J1", J1), ("J2", J2), ("J3", J3)) if v != 0]
+  return string(name, "[", join(terms, ", "), "]")
+end
+# The name and the derivatives of such a column (nothing: another column)
+function _parse_term(col)
+  m = match(r"^(\w+)\[(.*)\]$", col)
+  isnothing(m) && return nothing
+  terms = [match(r"^\s*(delta|J[123])\s*=\s*([0-9]+)\s*$", t) for t in split(m.captures[2], ',')]
+  any(isnothing, terms) && error(lazy"Column `$col`: expected e.g. `$(m.captures[1])[delta=1, J1=1]`")
+  return String(m.captures[1]), (; (Symbol(t.captures[1]) => parse(Int, t.captures[2]) for t in terms)...)
+end
+# The names as the user gives them, in the form of _term_col
+function _normalize_col(col)
+  term = _parse_term(col)
+  return isnothing(term) ? String(col) : _term_col(term[1]; term[2]...)
 end
 
 # The definition of the TPSA of the TPS t (e.g. the GTPSA Descriptor), also if it is in the type of t

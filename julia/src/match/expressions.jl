@@ -184,7 +184,8 @@ can then be knobs, e.g. to match the Twiss parameters at the start of a line:
   `tw.q1[delta=2]` (∂²q1/∂δ²) or `tw.q1[J1=1]`; `tw.dq1` and `tw.dq2` are short for the
   chromaticities `tw.q1[delta=1]` and `tw.q2[delta=1]`, `tw.dq1_n` for `tw.q1[delta=n]`.
 - Columns: `tw.<column>[location]` for every scalar column of `twiss`, including chromatic
-  derivatives (`tw.dbeta1`, `tw.dx_2`) and `tw.h<ijkl>`.
+  derivatives (`tw.dbeta1`, `tw.dx_2`) and `tw.h<ijkl>`. The phases, damping decrements, spin phase and slip also have
+  derivatives in the amplitudes, e.g. `tw.phi1[location, J1=1]` or `tw.slip[location, delta=1, J2=1]`.
 
 ## Locations
 The same as for the columns of the result of `twiss` (see [`TwissColumn`](@ref)):
@@ -282,6 +283,11 @@ const _MAP_COLS = ("a", "a0", "a1", "a2", "as")
 # functions of the linear part of the map (β, α, phases, coupling, r_ik) need one variable, their
 # n-th derivative in δ also δ^n; the orbit, n0 and the change of z (slip, r_i6) are terms in δ alone
 function _col_orders(col)
+  term = _parse_term(col)
+  if !isnothing(term)
+    name, (; delta, J1, J2, J3) = term[1], (; delta=0, J1=0, J2=0, J3=0, term[2]...)
+    return _term_orders(_ADVANCES[name]..., delta, J1 + J2 + J3)
+  end
   if haskey(_TWISS_FCN_MAP, col)
     col in ("index", "name", "kind") && error(lazy"`$col` is not a number")
     return col in _W_COLS ? (1, 1, 2) : (1, 1, 1)
@@ -371,10 +377,12 @@ Base.getindex(a::ExprVector, i::AbstractVector{<:Integer}) = ExprVector(a.v[i])
 Base.getindex(a::ExprVector, ::Colon) = a
 Base.IndexStyle(::Type{ExprVector}) = IndexLinear()
 
-function Base.getindex(c::_TwissExprColumn, args...)
+function Base.getindex(c::_TwissExprColumn, args...; kw...)
   isempty(args) && error("Index the column with a location, e.g. [qd], [5] or [end]")
   locs, one = _column_locations(getfield(c.tw, :bl), _part(c), args...)
-  leaves = LatticeExpr[_TwissLeaf(c.tw, c.col, l[1], l[2], (0, 0, 0, 0)) for l in locs]
+  col = _term_col(c.col; kw...)
+  _col_order(col) # errors for an unknown column
+  leaves = LatticeExpr[_TwissLeaf(c.tw, col, l[1], l[2], (0, 0, 0, 0)) for l in locs]
   return one ? only(leaves) : ExprVector(leaves)
 end
 

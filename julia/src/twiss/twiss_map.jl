@@ -213,6 +213,20 @@ function _twiss_map_fcn(col, twi)
     _check_orders(col, twi)
     return _TWISS_FCN_MAP[col]
   end
+  term = _parse_term(col)
+  if !isnothing(term)
+    name, orders = term
+    _check_orders(col, twi)
+    cfcn = _TWISS_FCN_MAP[name]
+    name == "slip" && !iscoasting(twi) &&
+      error("With synchrotron motion `slip` has no derivatives in the amplitudes")
+    # (a column that is a number at every row, e.g. dampdec1 without damping, has none)
+    return function (j, twi, cache, ::Val{as_tps}) where {as_tps}
+      x = cfcn(j, twi, cache, Val{true}())
+      TI.is_tps(x) isa TI.IsTPS || return as_tps ? zero(twi.a0[j].v[1]) : 0.0
+      return getindex(AmplitudeDependentValue(x, iscoasting(twi), _ADVANCES[name]...); orders..., as_taylor_series=as_tps)
+    end
+  end
   m = match(r"^(d?)h([0-9]{4,6})(?:_([1-9]))?$", col)
   if !isnothing(m) && (m.captures[1] == "d" || isnothing(m.captures[3]))
     mono = [parse(Int, c) for c in m.captures[2]]
