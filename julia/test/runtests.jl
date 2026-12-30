@@ -2531,6 +2531,40 @@ using Test
     @test J[:, 2] ≈ (8*(g(1e-4) - g(-1e-4)) - (g(2e-4) - g(-2e-4)))/12e-4 rtol=1e-7
   end
 
+  @testset "Lattice parameters to first order from one tracking, open lines" begin
+      # A line behind a ring (whose a has parameters too), from `initial` and from a map, with parameters in both: against
+      # tracking the parameters (as with a transport map in the line), and finite differences
+    function cells(x=zeros(4); by_parameters=false, rf=false)
+      line = [Quadrupole(Kn1=0.36 + x[1], L=0.5), Sextupole(Kn2=1.2 + x[2], L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+              Quadrupole(Kn1=-0.34 + x[3], L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+              Kicker(Kn0L=1e-4 + x[4], L=0.1)]
+      rf && push!(line, RFCavity(L=0.2, voltage=1e6, harmon=10, zero_phase=PhaseRef.AboveTransition))
+      by_parameters && push!(line, Marker(transport_map=(v, q, p=nothing) -> (v, q)))
+      return Beamline(line; species_ref=Species("electron"), E_ref=5e9)
+    end
+    start = (beta1=10.0, beta2=8.0, alpha1=0.3, dx=0.1, dpy=0.01, x=1e-3, py=1e-4, z=1e-3)
+    results = map((false, true)) do by_parameters
+      r, l = cells(; by_parameters), cells(; by_parameters)
+      rf, lf = cells(; by_parameters, rf=true), cells(; by_parameters, rf=true)
+      knobs(r, l) = [@knob(r.line[1].Kn1), @knob(l.line[2].Kn2), @knob(l.line[5].Kn1), @knob(l.line[9].Kn0L)]
+      ring, behind = lz_twiss(r; rf_on=false, spin=true), lz_twiss(rf)
+      line = lz_twiss(l; rf_on=false, spin=true, a_initial=ring.a[4])
+      first_, line_rf = lz_twiss(l; rf_on=false, initial=start), lz_twiss(lf; a_initial=behind.a[1])
+      part = lz_twiss(l; rf_on=false, initial=start, start=2, stop=8)
+      [SciBmad.value_and_jacobian([ring.q1, line.beta1[5], line.phi1[8], line.x[9], line.dbeta1[7], line.phi2[9, J1=1], line.dx[6], line.n0x[7]], knobs(r, l)),
+       SciBmad.value_and_jacobian([first_.beta1[5], first_.dbeta2[9], first_.x[7], first_.z[9], first_.slip[9], part.beta2[7]], knobs(r, l)),
+       SciBmad.value_and_jacobian([line_rf.beta1[5], line_rf.phi3[8], line_rf.x[9]], knobs(rf, lf))]
+    end
+    for ((v, J), (w, K)) in zip(results...)
+      @test v ≈ w rtol=1e-11
+      @test all(i -> isapprox(J[i, :], K[i, :]; rtol=1e-9), axes(J, 1))
+    end
+    f(x) = (t = twiss(cells([0, x, 0, 0]); rf_on=false, initial=start, cols=["beta1", "z"], at=[5, 9]).df; [t.beta1[1], t.z[2]])
+    l = cells()
+    tw = lz_twiss(l; rf_on=false, initial=start)
+    @test SciBmad.value_and_jacobian([tw.beta1[5], tw.z[9]], [@knob(l.line[2].Kn2)])[2][:, 1] ≈ (f(1e-3) - f(-1e-3))/2e-3 rtol=1e-6
+  end
+
   @testset "z without synchrotron motion" begin
     e = Species("electron")
     cell(; k=0.0, q=0.0, l=0.0) = [Quadrupole(Kn1=0.36 + k, L=0.5), Kicker(Kn0L=1e-3 + q, L=0.1), SBend(L=1.2, angle=pi/24), Drift(L=0.4 + l),

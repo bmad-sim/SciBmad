@@ -487,23 +487,34 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   tr_rows = nothing # (the rows in tr, if it has more)
   a0_rows = nothing
   periodic = isnothing(a_initial)
+  v0 = zeros(1, 6)
   if periodic
-    eye = _twiss_make_identity(v0_and_coast[1], tpsa, Val{coast}(), Val{spin}())
+    v0 .= v0_and_coast[1]
+  else
+    n = NNF.nvars(a_initial) # (the orbit at the start is the constant part of a)
+    v0[1,1:n] .= a_initial.v0 .+ scalar.(view(a_initial.v, 1:n))
+  end
+  eye = _twiss_make_identity(v0, tpsa, Val{coast}(), Val{spin}())
+  one_order = _order_of_vars(tpsa, coast) == TI.totalord(tpsa) # (of all variables and in total)
+  # (for one tracking without the lattice parameters, if they are of first order. nothing: not possible)
+  prepared = one_order && _parameters_once(tpsa) && eltype(s) <: AbstractFloat && p_over_q_ref isa Number && !in_body_coordinates ?
+             _elements_with_parameters(bl, eye, rf_on, batch_index, p_over_q_ref) : nothing
+  if !isnothing(prepared)
+    start = _twiss_make_identity(v0, _descriptor(6, TI.totalord(tpsa)), Val{coast}(), Val{spin}())
+    tr, maps, tr_rows = _twiss_parameter_maps(eye, start, prepared, bl, rf_on, batch_index, step_save, delta_orbit, p_over_q_ref)
+  end
+  if periodic
     coast || _check_tpsa_rf(tpsa)
-    if _order_of_vars(tpsa, coast) == TI.totalord(tpsa) || NNF.nparams(eye) == 0
+    if one_order || NNF.nparams(eye) == 0
       # A term of order n of maps ∘ a only needs terms of the maps up to order n, as a has no constant part. (And without
       # parameters nothing moves the orbit: whatever the orders, the terms up to that of all variables are right)
-      # (for one tracking without the lattice parameters, if they are of first order. nothing: not possible)
-      prepared = _parameters_once(tpsa) && eltype(s) <: AbstractFloat && p_over_q_ref isa Number && !in_body_coordinates ?
-                 _elements_with_parameters(bl, eye, rf_on, batch_index, p_over_q_ref) : nothing
-      if sparse && !spin && TI.ndiffs(tpsa) == 6 && TI.totalord(tpsa) == 1
+      if !isnothing(prepared)
+        # (the maps are known)
+      elseif sparse && !spin && TI.ndiffs(tpsa) == 6 && TI.totalord(tpsa) == 1
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations,
                           collect(0:n_steps_total), in_body_coordinates, delta_orbit, p_over_q_ref)
         tr_steps = tr
         maps = _twiss_maps(eye, tr, step_save .+ 1)
-      elseif !isnothing(prepared)
-        start = _twiss_make_identity(v0_and_coast[1], _descriptor(6, TI.totalord(tpsa)), Val{coast}(), Val{spin}())
-        tr, maps, tr_rows = _twiss_parameter_maps(eye, start, prepared, bl, rf_on, batch_index, step_save, delta_orbit, p_over_q_ref)
       else
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
                           in_body_coordinates, delta_orbit, p_over_q_ref)
