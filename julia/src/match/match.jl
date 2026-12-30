@@ -221,13 +221,16 @@ not change.
 """
 function value(prob::OptimizeProblem, x)
   nt = length(prob.targets)
-  vals = try
-    _evaluate_at(Any[(t.expr for t in prob.targets)..., prob.minimize...], prob.knobs, x, false;
-                 complex_ok=true)[1]
-  catch err
-    err isa InterruptException && rethrow()
-    return fill(Inf, length(prob.minimize)), fill(Inf, nt)
+  vals = _with_knobs(prob.knobs, _knob_values(prob.knobs, x)) do
+    try
+      _evaluate(Any[(t.expr for t in prob.targets)..., prob.minimize...], prob.knobs, false;
+                complex_ok=true)[1]
+    catch err
+      err isa InterruptException && rethrow()
+      nothing
+    end
   end
+  isnothing(vals) && return fill(Inf, length(prob.minimize)), fill(Inf, nt)
   eltype(vals) <: Real || error("A target or objective is complex (e.g. an h term): it needs " *
                                 "`abs`, `real` or `imag` of it")
   g = Float64[t.weight*(abs(vals[i] - clamp(vals[i], t.lower, t.upper)) - _tol(t, vals[i]))
@@ -306,6 +309,7 @@ The sum of the squared residuals of the least-squares problem `prob` at the knob
 """
 function penalty(prob::OptimizeProblem, x)
   _least_squares(prob) # (an error for other problems)
+  _knob_values(prob.knobs, x) # (and for the wrong number of values)
   try
     return sum(abs2, residuals(prob, x))
   catch err
@@ -557,7 +561,10 @@ objectives: targets are constraints, and several objectives are minimized togeth
   for the same knobs, targets, objectives and solver (built again). Default is `nothing`
 - `set_knobs`: If `true` (default), the knobs are set to the result at the end (during the optimization
   the lattice does not change). With `false` they are not: several optimizations can then run at the same time
-  on one lattice, in different tasks. `setknobs!(res.problem, res.x)` sets them later
+  on one lattice, in different tasks. `setknobs!(res.problem, res.x)` sets them later (also before
+  `optimize!(res)`, which starts with the values of the lattice for `GN` and `LM`)
+
+An interrupt (Ctrl-C) sets the knobs to the best values so far of `GN` and `LM`, if `set_knobs`.
 
 Returns an [`OptimizeResult`](@ref). `optimize!(res)` continues from the current lattice, with
 the solver and `maxiter` of the optimization that returned `res` unless given; with `CMAES` it
@@ -568,9 +575,14 @@ function optimize!(prob::OptimizeProblem; solver=GN(), maxiter::Integer=50,
   isnothing(callback) || solver isa CMAES ||
     error("`callback` is only supported with the solver CMAES")
   isnothing(state) || solver isa CMAES || error("`state` is only supported with the solver CMAES")
-  # (the solvers do not change the lattice)
-  res = solver isa CMAES ? _optimize!(prob, solver, Int(maxiter), verbose, callback, state) :
-                           _optimize!(prob, solver, Int(maxiter), verbose, set_knobs)
+  best = Ref(prob.x) # (the solvers do not change the lattice. For an interrupt: the best values so far, of GN and LM)
+  res = try
+    solver isa CMAES ? _optimize!(prob, solver, Int(maxiter), verbose, callback, state) :
+                       _optimize!(prob, solver, Int(maxiter), verbose, set_knobs, best)
+  catch err
+    err isa InterruptException && set_knobs && setknobs!(prob, best[])
+    rethrow()
+  end
   set_knobs && setknobs!(prob, res.x)
   return res
 end
@@ -589,13 +601,13 @@ end
 _solver_bounds(knobs) = (Float64[k.periodic ? -Inf : k.lower for k in knobs],
                          Float64[k.periodic ? Inf : k.upper for k in knobs])
 
-_optimize!(prob, solver, maxiter, verbose, set_knobs) =
+_optimize!(prob, solver, maxiter, verbose, set_knobs, best) =
   error(lazy"Unknown solver $(repr(solver)): use GN(), LM() or CMAES()")
-_optimize!(prob::OptimizeProblem, solver::LM, maxiter, verbose, set_knobs) =
-  _optimize_levenberg_marquardt!(prob, solver, maxiter, verbose, set_knobs)
+_optimize!(prob::OptimizeProblem, solver::LM, maxiter, verbose, set_knobs, best) =
+  _optimize_levenberg_marquardt!(prob, solver, maxiter, verbose, set_knobs, best)
 
 # The Gauss-Newton solver
-function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose, set_knobs)
+function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose, set_knobs, best)
   rcond, reuse_jacobian, final_jacobian = solver.rcond, solver.reuse_jacobian,
                                           solver.final_jacobian
   exprs, w = _least_squares(prob)
@@ -716,7 +728,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose, set_kno
         rt, Jt = _residuals!(prob, vt, Jt, w)
         ft = sum(abs2, rt)
       catch err
-        err isa InterruptException && (set_knobs && setknobs!(prob, x); rethrow())
+        err isa InterruptException && rethrow()
         ft = Inf
       end
       if ft < f
@@ -770,6 +782,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose, set_kno
     # 10: converging steps reduce it by more, steps at the rounding of the residuals by less)
     small = f - ft <= 1e-13*f || (targets_met(rawt) && ft > 0.1*f)
     x, r, J, raw, f = map(_wrap, knobs, xt), rt, Jt, rawt, ft
+    best[] = x
     iterations += 1
     push!(history, f)
     verbose && println("optimize!: iteration ", iterations, ", sum of squared residuals ", f,
@@ -793,7 +806,7 @@ end
 # reused (reuse_jac: only the residuals at the trial points; the last Jacobian of the problem is
 # the first one, as a kept one); an evaluation that fails (e.g. an unstable lattice) is a
 # non-finite residual, which rejects the step
-function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxiter, verbose, set_knobs)
+function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxiter, verbose, set_knobs, best)
   reuse_jacobian, final_jacobian = solver.reuse_jacobian, solver.final_jacobian
   exprs, w = _least_squares(prob)
   t_start = time()
@@ -819,7 +832,10 @@ function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxit
       y .= vals
       isnothing(J) || (J .= Jx)
       cost = sum(abs2, vals)
-      (isempty(history) || cost < history[end]) && push!(history, cost)
+      if isempty(history) || cost < history[end]
+        push!(history, cost)
+        best[] = copy(x)
+      end
     catch err
       err isa InterruptException && rethrow()
       if evaluations[] == 1

@@ -107,8 +107,7 @@ prob
 - {jl}`setknobs!(prob, x)`{py}`sb.setknobs(prob, x)`: sets the knobs
 
 The residuals and the penalty need a problem that `GN` and `LM` can solve: targets, and at most
-one sum of squares to minimize. These functions set the knobs to `x`, so the lattice is
-left at the last `x` an optimizer tried. Finish with {jl}`setknobs!`{py}`sb.setknobs` at the
+one sum of squares to minimize. Except for the last one, these functions do not change the lattice. Finish with {jl}`setknobs!`{py}`sb.setknobs` at the
 solution, as below.
 
 :::{only} julia

@@ -140,26 +140,18 @@ _seed_index(st::_EvalState, k::Knob) = findfirst(s -> _sameknob(s, k), st.seeds)
 # own objects) cannot be private: it is set back afterwards
 function _with_knobs(f, knobs, x)
   return withvalues() do
-    old = Any[] # (functions that set it back)
-    vectors = Tuple{Any,Symbol}[]
+    # (all are read before one is set: a function knob can read what another one sets)
+    old = [isnothing(k.prop) ? _knob_value(k) : getproperty(k.obj, k.prop) for k in knobs]
     try
-      for (k, xk) in zip(knobs, x)
-        if isnothing(k.prop)
-          x0 = _knob_value(k)
-          push!(old, () -> k.set(x0))
-        elseif !any(v -> v[1] === k.obj && v[2] === k.prop, vectors)
-          x0 = getproperty(k.obj, k.prop)
-          _in_lattice(k.obj) || push!(old, () -> setproperty!(k.obj, k.prop, x0))
-          if k.index != 0 # (an entry is set in a copy of its vector)
-            push!(vectors, (k.obj, k.prop))
-            setproperty!(k.obj, k.prop, copy(x0))
-          end
-        end
-        _setknob!(k, xk)
+      for (k, x0) in zip(knobs, old) # (an entry is set in a copy of its vector)
+        k.index != 0 && getproperty(k.obj, k.prop) === x0 && setproperty!(k.obj, k.prop, copy(x0))
       end
+      foreach(_setknob!, knobs, x)
       f()
     finally
-      foreach(set_back -> set_back(), Iterators.reverse(old))
+      for (k, x0) in zip(knobs, old)
+        isnothing(k.prop) ? k.set(x0) : _in_lattice(k.obj) || setproperty!(k.obj, k.prop, x0)
+      end
     end
   end
 end

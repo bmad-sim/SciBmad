@@ -222,7 +222,7 @@ const _TWISS_SUMMARY = (:q1, :q2, :q3, :etac, :alphac, :qspin, :damp1, :damp2, :
 
 # A quantity of a source (a lazily computed result, such as a TwissExpr). A source has
 # _source(leaf), _source_inputs (its keyword arguments that are expressions, computed first),
-# _source_orders (the orders it needs, see _col_orders), _source_beamlines, _leaf_vector and
+# _source_orders (the orders it needs, see _col_orders), _leaf_vector and
 # _run_group! (engine.jl)
 abstract type _Leaf <: LatticeExpr end
 
@@ -243,7 +243,6 @@ end
 
 _source(l::_TwissLeaf) = l.tw
 _source_inputs(tw::TwissExpr) = values(getfield(tw, :kwargs))
-_source_beamlines(tw::TwissExpr) = (getfield(tw, :bl),)
 _leaf_vector(::TwissExpr) = _TwissLeaf[]
 
 Base.propertynames(tw::TwissExpr) = [_TWISS_SUMMARY..., :dq1, :dq2,

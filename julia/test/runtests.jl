@@ -1977,15 +1977,18 @@ using Test
     k = Knob(get1, set1; lower=-0.5, upper=0.5, periodic=true)
     w = -0.5 + mod(0.55 + 0.5, 1)
     prob = SciBmad.OptimizeProblem(vary=[k]; targets, minimize=[tw.beta1[1]])
+    k0 = get1()
     f, g = value(prob, [0.55])
-    @test get1() === w && (f, g) == value(prob, [w])
+    @test get1() === k0 && (f, g) == value(prob, [w])
+    setknobs!(prob, [0.55])
+    @test get1() === w
     @test f ≈ value(prob, [-0.45])[1] && isapprox(g, value(prob, [-0.45])[2]; atol=1e-14)
     set1(-0.45)
     F, G = value(prob, [0.55; w; 1.55;;])
     @test F[1, :] == F[2, :] && G[1, :] == G[2, :]
     @test F[3, :] ≈ F[2, :] && isapprox(G[3, :], G[2, :]; atol=1e-14)
     @test get1() == -0.45 # (set back)
-    value(prob, [0.1]) # (unchanged inside the bounds: 0.1 + 0.5 - 0.5 is not 0.1)
+    setknobs!(prob, [0.1]) # (unchanged inside the bounds: 0.1 + 0.5 - 0.5 is not 0.1)
     @test get1() === 0.1
       # (mod(-1e-17, 1.0) rounds up to the period: the result is the lower bound)
     @test SciBmad._wrap(Knob(get1, set1; lower=0, upper=1, periodic=true), -1e-17) === 0.0
@@ -2409,6 +2412,36 @@ using Test
     fails = lazy(() -> (qf.Kn1 = 0.5; error("in the getter")))
     @test_throws "in the getter" optimize!(; vary, targets=[t.q1 == goal[1], fails == 0.4])
     @test (qf.Kn1, qd.Kn1) === (0.36, -0.35)
+      # Function knobs that share something (the common and the difference mode of two quadrupoles, each keeps the other one):
+      # the derivatives are those of the two quadrupoles by the chain rule
+    mean_, half = Knob(() -> (qf.Kn1 + qd.Kn1)/2, v -> (h = (qf.Kn1 - qd.Kn1)/2; qf.Kn1 = v + h; qd.Kn1 = v - h)),
+                  Knob(() -> (qf.Kn1 - qd.Kn1)/2, v -> (m = (qf.Kn1 + qd.Kn1)/2; qf.Kn1 = m + v; qd.Kn1 = m - v))
+    J = value_and_jacobian([t.q1, t.q2], vary)[2]
+    @test value_and_jacobian([t.q1, t.q2], [mean_, half])[2] ≈ J*[1 1; 1 -1] && (qf.Kn1, qd.Kn1) === (0.36, -0.35)
+    @test optimize!(; vary=[mean_, half], targets=[t.q1 == goal[1], t.q2 == goal[2]], set_knobs=false).converged
+      # What is not in the lattice is set back, also after an error
+    x = Any[0.0]
+    own = Knob(() -> x[1], v -> (x[1] = v; qd.x_offset = v))
+    fails = lazy(() -> error("in the getter"))
+    @test_throws "in the getter" value_and_jacobian([t.q1, fails], [own], [0.01])
+    @test x[1] === 0.0
+      # A wrong number of values, or an error in the setter, is not a lattice without solution
+    @test_throws "2 knobs but 1 values" value(prob, [0.36])
+    @test_throws "2 knobs but 1 values" SciBmad.penalty(prob, [0.36])
+    @test_throws "in the setter" value(SciBmad.OptimizeProblem(vary=Knob(() -> 0.0, v -> error("in the setter")), targets=[t.q1 == 0.1]), [0.1])
+      # An interrupt at any evaluation: the best values so far, or no change
+    for solver in (GN(reuse_jacobian=false), LM(reuse_jacobian=false)), set_knobs in (true, false)
+      reached = Float64[]
+      for n in 2:4
+        calls = Ref(0)
+        interrupts = lazy(() -> ((calls[] += 1) == n && throw(InterruptException()); 0.0))
+        @test_throws InterruptException optimize!(; vary, targets=[t.q1 == goal[1], t.q2 + interrupts == goal[2]], solver, set_knobs)
+        push!(reached, sum(abs2, value([t.q1, t.q2]) .- goal))
+        setknobs!(vary, [0.36, -0.35])
+      end
+      @test set_knobs ? issorted(reached; rev=true) && reached[end] < 1e-6*reached[1] : allequal(reached)
+    end
+
       # A callback sees and changes the lattice itself; the fidelity levels do not change the source
     seen, k0 = Float64[], qf.Kn1
     res = optimize!(vary=Knob(qf, :Kn1; lower=0.35, upper=0.37), minimize=(t.q1 - 0.05)^2, solver=CMAES(), maxiter=2,

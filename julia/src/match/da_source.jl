@@ -70,7 +70,6 @@ function _resolution(l::_DALeaf, fid)
 end
 _source_inputs(::DAExpr) = ()
 _source_orders(::DAExpr, leaves) = (1, 1, 1)
-_source_beamlines(da::DAExpr) = (getfield(da, :bl),)
 _leaf_vector(::DAExpr) = _DALeaf[]
 
 # The size of each array of the DynamicAperture
