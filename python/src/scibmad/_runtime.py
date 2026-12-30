@@ -663,6 +663,7 @@ def start(julia=None, project=None, threads=None, quiet=False):
     except Exception as e:
         raise JuliaNotFoundError(f"SciBmad.jl could not be loaded in this Julia ({info}): {e}")
     jl.seval(f"Base.include(Main, {json.dumps(str(_GLUE))})")
+    _outside_julia(jl)
     glue = jl.PySciBmad
     info["scibmad_version"] = str(glue.version(jl.SciBmad))
     info["julia_version"] = str(jl.seval("string(VERSION)"))
@@ -671,6 +672,18 @@ def start(julia=None, project=None, threads=None, quiet=False):
     STATE["info"] = info
     _check_version(info["scibmad_version"])
     return jl
+
+
+def _outside_julia(jl):
+    """Tells Julia that this thread, which started it, is outside of Julia between its calls.
+
+    Julia's garbage collector waits until all its threads are at a safe point. It takes the thread that
+    started it as running Julia code all the time, so a collection in a call from another Python thread
+    would wait for ever for this one. (Each call sets and restores this state by itself. The function
+    must be called from outside of Julia, so not with ccall.)"""
+    import ctypes
+    address = int(jl.seval("Int(cglobal(:jl_gc_safe_enter))"))
+    ctypes.PYFUNCTYPE(ctypes.c_int8)(address)()
 
 
 def _python_sigint():

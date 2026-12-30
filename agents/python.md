@@ -80,8 +80,12 @@ file was the LGPL-2.1 text while its metadata said GPL-3.0-or-later). Facts and 
   use `.x` and `.f` (decision to confirm with the other index-like values above).
 - `with sb.withvalues(obj, ...)`: Beamlines' private values, kept in a `contextvars.ContextVar` and used for
   every call of Julia in the block (`_core._call`, `PySciBmad.within`), but not for one from a Python function
-  that Julia called in the block, which has the values of that place (e.g. those `optimize!` tries). Calls of
-  Julia from other Python threads hang in garbage collection (known; not tested in `python/tests`).
+  that Julia called in the block, which has the values of that place (e.g. those `optimize!` tries). Other
+  Python threads can call Julia (`python/tests/test_threads.py`), one at a time (GIL): without `_runtime._outside_julia`
+  Julia's garbage collector would wait for ever for the main thread, which it takes as running Julia code.
+  `_core._IN_JULIA` lets only one thread in: while Julia calls back to Python (an error, a Python function), Python
+  can go on with another thread, whose garbage collection would then wait for the first one. So every call of Julia
+  goes through `_core._call`, `_jcall` or `_core.G`.
 - Tests: `python/tests` (each feature against Julia), with `SCIBMAD_JULIA`/`SCIBMAD_PROJECT`
   pointing to a Julia project with the dev'd packages and PythonCall. In this sandbox, Pkg
   operations that need the network hang when run in the background: run them in the foreground.

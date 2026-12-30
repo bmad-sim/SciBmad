@@ -17,6 +17,8 @@ are CPU arrays); other Julia arrays as :class:`JuliaArray`, which indexes like N
 from __future__ import annotations
 
 import contextvars
+import types
+import threading
 import keyword
 import re
 import shutil
@@ -37,6 +39,12 @@ _F: dict = {}  # Julia functions used by the proxies
 
 
 def _init():
+    if G is None:
+        with _IN_JULIA:
+            _load()
+
+
+def _load():
     global jl, G, _ValueBase, _JuliaCallError
     if G is not None:
         return
@@ -45,12 +53,12 @@ def _init():
 
     _ValueBase = juliacall.ValueBase
     _JuliaCallError = juliacall.JuliaError
-    G = jl.PySciBmad
     base = jl.Base
     for name in ("+", "-", "*", "/", "^", "==", "!=", "<", "<=", ">", ">=", "&", "|", "xor",
                  "mod", "fld", "~", "abs", "conj", "real", "imag", "hash", "copy", "deepcopy",
                  "length", "in", "isa", "broadcast", "Float64", "ComplexF64", "Int"):
-        _F[name] = G.getname(base, jl.Symbol(name))
+        _F[name] = jl.PySciBmad.getname(base, jl.Symbol(name))
+    G = _Glue(jl.PySciBmad) # (last: other threads then see all of the above)
     _setup_ipython()
 
 
@@ -108,10 +116,37 @@ def _convert_error(e, kind=None):
 _PRIVATE = contextvars.ContextVar("scibmad_private", default=None)
 
 
+# Only one Python thread is in Julia at a time. (Python lets only one of them run anyway. But while Julia calls
+# back to Python, e.g. for a Python function or an error, Python can go on with another thread. If that one entered
+# Julia and needed a garbage collection, it would wait for the first one, which waits for Python: for ever)
+_IN_JULIA = threading.RLock()
+
+
+class _Glue:
+    """The glue module (see _glue.jl), whose functions are called with `_IN_JULIA`."""
+
+    def __init__(self, module):
+        self._module = module
+
+    def __getattr__(self, name):
+        with _IN_JULIA:
+            julia = getattr(self._module, name)
+
+        def call(*args, **kwargs):
+            with _IN_JULIA:
+                return julia(*args, **kwargs)
+
+        call.julia = julia
+        setattr(self, name, call)
+        return call
+
+
 def _call(f, *args, **kwargs):
     """Calls a Julia function that may read or change a lattice, with the values of `withvalues`."""
+    f = getattr(f, "julia", f) if isinstance(f, types.FunctionType) else f
     p = _PRIVATE.get()
-    return f(*args, **kwargs) if p is None else G.within(p, f, *args, **kwargs)
+    with _IN_JULIA:
+        return f(*args, **kwargs) if p is None else G.within(p, f, *args, **kwargs)
 
 
 def _jcall(f, *args, **kwargs):
