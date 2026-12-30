@@ -2024,6 +2024,33 @@ using Test
     @test x(damping=true) ≈ x(damping=true, order=2) ≈ x()
   end
 
+  @testset "Slip against tracking" begin
+      # Δz/β after a turn on the closed orbit of δ, differentiated numerically. At 30 MeV the velocity depends on δ
+      # enough to see the term of the z of the orbit itself (1.5e-5 of the slip, with a kick)
+    e = Species("electron")
+    b = Beamline([Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Kicker(Kn0L=2e-2, L=0.1), Drift(L=0.4),
+                  Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4)];
+                 species_ref=e, E_ref=30e6)
+    m = 1/SciBmad.Beamlines.R_to_beta_gamma(e, b.p_over_q_ref)
+    function f(d)
+      v = SciBmad.find_closed_orbit(b; rf_on=false, v0=[0. 0. 0. 0. 0. d]).v0
+      z = track(b; v0=copy(v), rf_on=false).data.v[1,5,1,end]
+      return (z - v[5])*sqrt((1 + d)^2 + m^2)/(1 + d)
+    end
+    h = 1e-4
+    slip = (f(-2h) - 8f(-h) + 8f(h) - f(2h))/12h
+    dslip = (-f(-2h) + 16f(-h) - 30f(0.0) + 16f(h) - f(2h))/12h^2
+    t1 = twiss(b; rf_on=false, cols=["slip"])
+    t3 = twiss(b; rf_on=false, chrom=3, cols=["slip", "dslip"])
+    s3 = twiss(b; rf_on=false, chrom=3, cols=["slip"], as_taylor_series=true).df.slip[end]
+    @test t1.df.slip[end] ≈ slip rtol=1e-9
+    @test t3.df.slip[end] ≈ slip rtol=1e-9
+    @test t3.df.dslip[end] ≈ dslip rtol=1e-7 # (was the slip)
+    @test [s3[[0,0,0,0,0,n]] for n in 0:1] ≈ [slip, dslip] rtol=1e-7 # (was the whole change of z)
+    @test value(lz_twiss(b; rf_on=false).dslip[end]) ≈ dslip rtol=1e-7
+    @test getterm(t3.etac, delta=1)/getterm(t3.etac) ≈ dslip/slip rtol=1e-7
+  end
+
   @testset "Rows where n0 points down" begin
       # Between two full snakes around x, n0 points exactly down, where the canonisation of the spin of
       # NonlinearNormalForm is not defined (an error). n does not need it: the derivatives in δ there must be the limit

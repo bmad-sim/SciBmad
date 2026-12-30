@@ -187,8 +187,8 @@ linear dispersion).
 - `dampdec1`: Horizontal-like damping decrement
 - `dampdec2`: Vertical-like damping decrement
 - `dampdec3`: Longitudinal-like damping decrement
-- `slip`   : Derivative of z/β₀ with δ from the start of the table: -c times the change of the
-    arrival time per unit δ [m]
+- `slip`   : Derivative of Δz/β with δ, Δz the change of z from the start of the table and β the
+    velocity: -c times the change of the arrival time per unit δ [m]
 - `x`      : Orbit canonical x coordinate
 - `px`     : Orbit canonical px coordinate
 - `y`      : Orbit canonical y coordinate
@@ -1008,9 +1008,6 @@ function _twiss_summ(twi, cache)
   etac = -_slip(j, twi, cache, Val{true}()) / (C_LIGHT * twi.t_ref[end])
   alphac = -_z_slip(j, twi, cache, Val{true}()) / twi.s[end] +
             _velocity_slip(j, twi, cache, Val{true}())
-  if coast && TI.is_tps(etac) isa TI.IsTPS
-    etac = TI.deriv(etac, 6)
-  end
   if coast && TI.is_tps(alphac) isa TI.IsTPS
     alphac = TI.deriv(alphac, 6)
   end

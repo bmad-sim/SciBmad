@@ -805,6 +805,7 @@ function _velocity_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   end
 end
 
+# The slip: the derivative in δ of Δz/β, with Δz the change of z from the start and β the velocity
 function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   # convert z (bmad) to tau (mad)
   # Need to include parameter/delta dependence in Lorentz beta...
@@ -817,7 +818,12 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   beta = rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)
 
   if iscoasting(twi)
-    return phi3 / beta
+    z0 = scalar(twi.a0[j].v[5]) - scalar(twi.a0[1].v[5]) # Δz of the orbit, which phi3 does not contain
+    if TI.is_tps(phi3) isa TI.IsTPS
+      return TI.deriv((z0 + phi3) / beta, 6)
+    else # phi3 is the derivative of Δz, and that of 1/β is -tilde_m^2*beta/rel_p^3
+      return phi3 / beta - z0*tilde_m*tilde_m*beta/rel_p^3
+    end
   end 
 
   # Else use the approximation of Etienne
