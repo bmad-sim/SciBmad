@@ -491,8 +491,14 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   if periodic
     v0 .= v0_and_coast[1]
   else
-    n = NNF.nvars(a_initial) # (the orbit at the start is the constant part of a)
-    v0[1,1:n] .= a_initial.v0 .+ scalar.(view(a_initial.v, 1:n))
+    # The orbit at the start is the constant part of a. (Also that of a map that has it in v0)
+    n = NNF.nvars(a_initial)
+    if !all(iszero, a_initial.v0)
+      a_initial = DAMap(v0=zero(a_initial.v0), v=[copy(t) for t in a_initial.v], q=a_initial.q, s=a_initial.s, nv=n, np=NNF.nparams(a_initial))
+      foreach(i -> TI.seti!(a_initial.v[i], scalar(a_initial.v[i]) + v0_and_coast[1][1,i], 0), 1:n)
+    end
+    v0[1,1:n] .= scalar.(view(a_initial.v, 1:n))
+    coast && _check_coasting(a_initial, coast_tol)
   end
   eye = _twiss_make_identity(v0, tpsa, Val{coast}(), Val{spin}())
   one_order = _order_of_vars(tpsa, coast) == TI.totalord(tpsa) # (of all variables and in total)
@@ -613,9 +619,12 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       _twiss_push_a(maps, a_right, canonise, phase, damp, coast, turns, orbit_only, transfer,
                     no_summary)
   end
-  _twiss_reference!(beta_gamma_ref, t_ref, tr,
-                    !isnothing(tr_rows) ? tr_rows : tr === tr_steps ? step_save .+ 1 : axes(tr.data.v, 3))
-  isnothing(tr_rows) || (t_ref .+= t_changes)
+  if isnothing(tr_rows)
+    _twiss_reference!(beta_gamma_ref, t_ref, tr, tr === tr_steps ? step_save .+ 1 : axes(tr.data.v, 3))
+  else
+    beta_gamma_ref .= view(tr.data.beta_gamma_ref, tr_rows, 2)
+    t_ref .= t_changes .+ view(tr.data.t_ref, tr_rows, 2)
+  end
 
   twi = TwissInternal(s, names, kinds, idxs, beta_gamma_ref, t_ref, fac, a0s, transfers, phi1,
                       phi2, phi3_or_slip, damp1, damp2, damp3, r_and_tunes, delta_orbit, z_start, spin_phase)
@@ -872,9 +881,9 @@ end
 # saved by track
 function _twiss_map(template, v, q)
   map = zero(template)
-  NNF.setray!(map.v, v=v)
-  if NNF.nvars(map) == 5 # coasting: δ is a parameter of the map, without the value of the orbit
-    TI.seti!(map.v[6], 0, 0)
+  # (of a coasting beam not v[6]: δ is a parameter, which maps share. With radiation the tracked pz is another one)
+  for i in 1:NNF.nvars(map)
+    TI.copy_tps!(map.v[i], v[i])
   end
   if !isnothing(map.q)
     NNF.setquat!(map.q, q=q)
@@ -960,8 +969,10 @@ function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_o
     entrance = row[begins[i]]
     inside = filter(step -> begins[i] < step <= begins[i+1], steps)
     x = [_redescribe(t, zero_k) for t in saved(tr, entrance)]
+    # (the reference momentum at the entrance: a ramp or an element before can have changed it)
+    reference = p_over_q_ref*(tr.data.beta_gamma_ref[entrance,2]/tr.data.beta_gamma_ref[1,2])
     out = _twiss_track(reshape(x[1:6], 1, 6), spin ? reshape(x[7:10], 1, 4) : nothing, bl, rf_on, batch_index,
-                       tr.data.t_ref[entrance,2] + t0, no_locations, inside, false, p_over_q_ref; chains=chain)
+                       tr.data.t_ref[entrance,2] + t0, no_locations, inside, false, reference; chains=chain)
     before, t_before = sums, t_change
     for (l, step) in enumerate(inside)
       f, changed = saved(tr, row[step]), saved(out, l)
@@ -994,7 +1005,8 @@ function _elements_with_parameters(bl, eye, rf_on, batch_index, t0, p_over_q_ref
   used(kc) = (kc.chain, kc.transforms_in, kc.transforms_out, kc.ref.L, kc.ref.g, kc.ref.ds_step)
   at = Int[]
   for (a, b) in zip(chains, chains_scalar)
-    b.kc isa BeamTracking.KernelChain && !_time_dependent(b.kc, bunch(0.0)) || return nothing
+    # (the last: a number that is not one without the parameters, e.g. the frequency of a cavity with `harmon` and lengths)
+    b.kc isa BeamTracking.KernelChain && !_time_dependent(b.kc, bunch(0.0)) && !_has_series(typeof(used(b.kc))) || return nothing
     typeof(used(a.kc)) === typeof(used(b.kc)) || push!(at, searchsortedfirst(begins, a.step_exit) - 1)
   end
   unique!(at)
@@ -1002,6 +1014,9 @@ function _elements_with_parameters(bl, eye, rf_on, batch_index, t0, p_over_q_ref
   own = [chains[searchsortedlast(exits, begins[i])+1:searchsortedlast(exits, begins[i+1])] for i in at]
   return at, own, chains_scalar
 end
+
+# Whether the type is or contains a Taylor series
+_has_series(::Type{T}) where {T} = T <: TI.AbstractTPS || T isa DataType && any(p -> p isa Type && _has_series(p), T.parameters)
 
 # A x of a matrix A (numbers or Taylor series, 6 columns) and the first 6 of the Taylor series x
 _times(A, x) = [sum(A[l,k]*x[k] for k in 1:6) for l in axes(A, 1)]
