@@ -2024,6 +2024,42 @@ using Test
     @test x(damping=true) ≈ x(damping=true, order=2) ≈ x()
   end
 
+  @testset "Knobs whose derivatives would be wrong are errors" begin
+    e = Species("electron")
+    cell() = Beamline([Quadrupole(L=0.5, Kn1=0.36), Drift(L=1.2), Quadrupole(L=0.5, Kn1=-0.33), Drift(L=1.0), SBend(L=1.0, angle=0.05)];
+                      species_ref=e, E_ref=5e9)
+    jac(bl, ks, x...; kw...) = SciBmad.value_and_jacobian([lz_twiss(bl; rf_on=false, kw...).q1], ks, x...)
+    h = 1e-5
+      # Two knobs that set the same parameter (the first one had the derivative 0)
+    for (p, q) in ((:Kn1, :Kn1L), (:Kn1L, :Kn1))
+      bl = cell(); qf = bl.line[1]
+      @test_throws "sets the same parameter" jac(bl, [Knob(qf, p), Knob(qf, q)])
+      @test qf.Kn1 == 0.36
+    end
+    bl = cell(); qf, qd = bl.line[1], bl.line[3]
+    c = Controller((qf, :Kn1) => (ele; d) -> 0.36 + d, (qd, :Kn1) => (ele; d) -> -0.33 - 2d; vars=(; d=0.0))
+    @test_throws "sets the same parameter" jac(bl, [@knob(c.d), @knob(qd.Kn1)])
+      # (not an error: the length and the integrated strength)
+    qf.Kn1L = 0.18
+    J = jac(bl, [@knob(qf.L), @knob(qf.Kn1L)])[2]
+    q1(l, k) = (b = cell(); b.line[1].Kn1L = 0.18 + k; b.line[1].L = 0.5 + l; twiss(b; rf_on=false).q1)
+    @test J ≈ [(q1(h, 0) - q1(-h, 0))/2h (q1(0, h) - q1(0, -h))/2h] rtol=1e-6
+      # Controllers: of absolute values as before, of the present values an error (they were set three times)
+    f(d) = (b = cell(); b.line[1].Kn1 = 0.36 + d; b.line[3].Kn1 = -0.33 - 2d; twiss(b; rf_on=false).q1)
+    v, J = jac(bl, [@knob(c.d)], [0.01])
+    @test v[1] ≈ f(0.01) && J[1] ≈ (f(0.01+h) - f(0.01-h))/2h
+    bl = cell(); r = Controller((bl.line[1], :Kn1) => (ele; d) -> ele.Kn1 + d; vars=(; d=0.0))
+    @test_throws "how often it is set" jac(bl, [@knob(r.d)])
+    @test bl.line[1].Kn1 == 0.36 && r.d == 0
+      # The reference energy, a keyword that is read again in every evaluation, δ of initial (its derivative was 0)
+    @test_throws "reference energy" jac(bl, [@knob(bl.E_ref)])
+    c, i = Context(d=1e-3), Context(beta1=10.0, beta2=8.0, pz=0.0)
+    @test_throws "keyword `delta0`" jac(bl, [@knob(c.d)]; delta0=lazy(() -> c.d))
+    w = lz_twiss(bl; rf_on=false, initial=i)
+    @test_throws "`pz` of `initial`" SciBmad.value_and_jacobian([w.beta1[end]], [@knob(i.pz)])
+    @test i.pz == 0 && c.d == 1e-3 && bl.E_ref ≈ 5e9
+  end
+
   @testset "Driving terms with spin" begin
       # h is a function of the orbit alone. (With spin it ended the Julia process, with GTPSA 2 it was an error)
     cell(k=0.0) = [Quadrupole(L=0.5, Kn1=0.36 + k), Sextupole(L=0.2, Kn2=3.0, tilt2=0.1), Drift(L=1.2), Quadrupole(L=0.5, Kn1=-0.33),
