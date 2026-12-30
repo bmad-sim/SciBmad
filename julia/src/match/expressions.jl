@@ -171,7 +171,7 @@ only when they are needed (by [`value`](@ref), [`SciBmad.value_and_jacobian`](@r
 [`optimize!`](@ref)), and then only at the locations used. Returns a `SciBmad.TwissExpr`.
 `kwargs` are those of `twiss` (`rf_on`, `a_initial`, `spin`, `delta0`, ...) except `at`, `cols`,
 `base_cols`, `as_taylor_series` and `tpsa`, which are set from the expressions. The
-truncation orders are chosen from the quantities used (`order` and `chrom` are ignored).
+truncation orders are chosen from the quantities used (`order` and `chrom` are errors).
 
 `a_initial` may be the `a` of another lazy twiss, e.g. `lz_twiss(line; a_initial=tw.a[end])`,
 to continue the lattice functions of another beamline. `initial` may be a `Context`, whose variables
@@ -206,7 +206,7 @@ with `sum`, `mean`, `maximum`, `minimum` and `norm`.
 """
 function lz_twiss(bl::Beamline; order=nothing, chrom=nothing, kwargs...)
   isnothing(order) && isnothing(chrom) ||
-    @info "`lz_twiss` chooses the truncation orders from the quantities used: `order` and `chrom` are ignored" maxlog=1
+    error("lz_twiss chooses the truncation orders from the quantities used: leave out `order` and `chrom`")
   for k in (:at, :cols, :base_cols, :as_taylor_series, :tpsa)
     haskey(kwargs, k) && error(lazy"lz_twiss sets `$k` itself from the expressions used")
   end
@@ -312,7 +312,7 @@ function _col_orders(col)
       end
     end
   end
-  error(lazy"A lazy twiss has no quantity `$col`. See the `twiss` docstring for the columns.")
+  error(lazy"There is no quantity `$col`: see the `twiss` docstring for the columns")
 end
 
 # The total order a column needs, of the columns that expressions support

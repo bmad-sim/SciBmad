@@ -295,7 +295,7 @@ measure the amplitudes of modes 1 and 2. Indexing gives a derivative:
 $\partial^2 q_1/\partial\delta^2$, which can also be written `tw3.dq1_2`. For the coefficient of
 δ² as it is printed, i.e. the derivative divided by 2!, use `getterm(tw3.q1, delta=2)`.
 
-Derivatives with respect to the actions need `order`, 1 plus 2 for each of them:
+Derivatives with respect to the actions need `order`. For the tunes it is 1 plus 2 for each of them:
 
 ```{code-cell} julia
 twiss(fodo, order=3).q1[J1=1] # 0.6817, ∂q1/∂J1
@@ -313,6 +313,8 @@ What some summary values need:
 | `dq1_2` ({jl}`q1[delta=2]`{py}`q1(delta=2)`) | `chrom=2` |
 | {jl}`q1[J1=1]`{py}`q1(J1=1)` | `order=3` |
 | {jl}`q1[delta=1, J1=1]`{py}`q1(delta=1, J1=1)` | `order=3, chrom=1` |
+| {jl}`qspin[J1=1]`{py}`qspin(J1=1)` | `order=2` |
+| {jl}`etac[J1=1]`{py}`etac(J1=1)` | `order=2, chrom=1` |
 
 Asking for a derivative that the truncation does not resolve is an error that says what is needed.
 

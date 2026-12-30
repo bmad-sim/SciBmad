@@ -4,7 +4,8 @@ function _twiss_df(colnames, twi, include_start, include_end, ::Val{as_taylor_se
   # They are wrong, and not returned
   t = first(twi.a0[1].v)
   v = _order_of_vars(_tpsa(t), iscoasting(twi))
-  if v < TI.totalord(t) && TI.isvalidm(t, [k == 1 ? v : k == 2 ? 1 : 0 for k in 1:TI.ndiffs(t)])
+  n = iscoasting(twi) ? 4 : 6
+  if v < TI.totalord(t) && any(TI.isvalidm(t, [(k == i)*v + (k == j) for k in 1:TI.ndiffs(t)]) for i in 1:n, j in 1:n)
     cols = [(args...) -> _cut_vars(col(args...), v, iscoasting(twi)) for col in cols]
   end
   ncols = length(cols)

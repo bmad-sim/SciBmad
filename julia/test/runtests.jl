@@ -2118,7 +2118,26 @@ using Test
       @test err(tw, ref, cols) < 1e-8
       @test GTPSA.scalar(tw.z[1]) == 0 # (it started at the change over a turn)
     end
-      # The terms that must be there
+      # The terms that must be there: chrom derivatives in δ of every quantity, asked for alone
+    d(t, n) = t isa GTPSA.TPS ? t[[0, 0, 0, 0, 0, n]] : 0.0
+    for c in [cols; "h3000"], n in 1:2
+      full = twiss(ring(); kw..., tpsa=Descriptor(6, 5), cols=[c]).df[2,c]
+      @test d(twiss(ring(); kw..., chrom=n, cols=[c]).df[2,c], startswith(c, "d") && c != "dx" ? 0 : n) ≈ d(full, startswith(c, "d") && c != "dx" ? 0 : n) rtol=1e-8 atol=1e-9
+    end
+      # TPSAs of the user with synchrotron motion, or with a low order in δ: what they give is right
+    rfline = Beamline([[deepcopy_no_beamline(x) for x in ring().line]; RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)];
+                      species_ref=e, E_ref=5e9)
+    for (bl, k, Ds) in ((rfline, (;), (Descriptor(6, 3; no=[1, 1, 1, 1, 1, 3]), Descriptor(5, 1; np=1, po=3), Descriptor(6, 2; no=[2, 2, 2, 2, 1, 2]))),
+                        (ring(), (; rf_on=false), (Descriptor(6, 3; no=[1, 1, 1, 1, 1, 1]), Descriptor(6, 3; no=[2, 1, 3, 3, 1, 1]))))
+      full = twiss(bl; k..., cols=["beta1", "x"]).df
+      for D in Ds
+        @test twiss(bl; k..., tpsa=D, cols=["beta1", "x"]).df.beta1 ≈ full.beta1 rtol=1e-10
+      end
+    end
+      # (with parameters of the lattice, δ needs the orders of x then: it was wrong in the second order terms)
+    D = Descriptor(5, 1; np=3, po=2, ko=2, to=3)
+    bl = Beamline([[deepcopy_no_beamline(x) for x in ring(prms(D)[2]).line]; deepcopy_no_beamline(rfline.line[end])]; species_ref=e, E_ref=5e9)
+    @test_throws "same orders" twiss(bl; tpsa=D)
     @test abs(twiss(ring(); rf_on=false, order=3, at=[]).q1[J1=1]) > 1
     @test abs(twiss(ring(); rf_on=false, order=2, chrom=1, at=[]).etac[J1=1]) > 0
     @test_throws "not resolved" twiss(ring(); rf_on=false, order=2, at=[]).etac[J1=1]

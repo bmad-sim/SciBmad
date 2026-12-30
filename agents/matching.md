@@ -452,7 +452,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   231/315/587 ms, now cost nothing extra: see "Tunes and phases");
   the same Jacobian by forward differences would take 3/11/41 × 60 ms. A tune match with 4
   quadrupoles: 4 iterations, 1.6 s.
-- `_check_cachable` (twiss): the single-tracking path (track the identity once, compose the maps
+- `_order_of_vars(tpsa) == totalord` (twiss; `_check_cachable` before): the single-tracking path (track the identity once, compose the maps
   with `a`) is now also used when the six variables have the maximum order and parameters lower
   ones (it required all orders equal). The composition loses nothing then, because `a` has no
   constant part. Agrees with the previous path (tracking `a`) to round-off (1e-13 relative on

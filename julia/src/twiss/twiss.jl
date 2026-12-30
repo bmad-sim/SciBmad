@@ -362,15 +362,14 @@ function twiss(
   transfer = any(c -> occursin(r"^d?[rm][1-6][1-6](?:_[1-9])?$", c),
                  Iterators.flatten((base_cols, cols)))
 
-  # Without `order` and `chrom`, the truncation orders are those the columns need (as TwissExpr
-  # chooses them); with synchrotron motion both are the same
-  orders = _twiss_auto_orders(cols)
+  # The truncation orders are those that the columns need, and with `order` and `chrom` the summary values
   explicit_orders = !isnothing(order) || !isnothing(chrom)
   if explicit_orders
     order = something(order, 1)
     chrom = something(chrom, 0)
-    orders = max.(orders, _explicit_orders(order, chrom))
   end
+  orders = _twiss_auto_orders(cols, something(chrom, 0))
+  explicit_orders && (orders = max.(orders, _explicit_orders(order, chrom)))
 
   if !isnothing(a_initial)
     if !isnothing(tpsa) && _tpsa(first(a_initial.v)) != tpsa
@@ -459,8 +458,10 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   a0_rows = nothing
   if isnothing(a_initial)
     eye = _twiss_make_identity(v0_and_coast[1], tpsa, Val{coast}(), Val{spin}())
-    if _order_of_vars(tpsa, coast) == TI.totalord(tpsa)
-      # A term of order n of maps ∘ a only needs terms of the maps up to order n, as a has no constant part
+    coast || _check_tpsa_rf(tpsa)
+    if _order_of_vars(tpsa, coast) == TI.totalord(tpsa) || NNF.nparams(eye) == 0
+      # A term of order n of maps ∘ a only needs terms of the maps up to order n, as a has no constant part. (And without
+      # parameters nothing moves the orbit: whatever the orders, the terms up to that of all variables are right)
       if sparse && !spin && TI.ndiffs(tpsa) == 6 && TI.totalord(tpsa) == 1
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations,
                           collect(0:n_steps_total), in_body_coordinates, delta_orbit, p_over_q_ref)
@@ -479,7 +480,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       # move the orbit.
       # The linear map (also for the whole turns of the phases) gives a0 to first order. Taylor series of the
       # lattice have the TPSA of the user, which all trackings must have then
-      own = TI.ndiffs(tpsa) > 6
+      own = NNF.nparams(eye) > coast # (parameters besides δ)
       if own
         tr1 = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[], in_body_coordinates,
                            delta_orbit, p_over_q_ref)
@@ -612,12 +613,15 @@ _orbit_col(col, coast) = col in ("index", "name", "kind", "s", "x", "px", "y", "
                                   col in ("z", "a0"))
 
 # The truncation orders (v, d, s) that the columns need (_col_orders): of the phase space variables,
-# of δ, and the total order
-function _twiss_auto_orders(cols)
+# of δ, and the total order. With chrom, for this number of derivatives in δ of each (of beta1 for dbeta1_2,
+# but dx is a quantity of its own)
+function _twiss_auto_orders(cols, chrom=0)
   orders = (1, 1, 1)
   for col in cols
+    m = match(r"^d(.+?)(?:_[1-9])?$", col)
+    quantity = isnothing(m) || haskey(_TWISS_FCN_MAP, col) ? col : m.captures[1]
     orders = max.(orders, try
-      _col_orders(col)
+      max.(_col_orders(col), _col_orders(quantity) .+ (0, chrom, chrom))
     catch # not a column with orders (twiss reports it if it is none)
       (1, 1, 1)
     end)
@@ -639,6 +643,16 @@ function _descriptor(args...; kw...)
   d = Descriptor(args...; kw...)
   GTPSA.desc_current = current
   return d
+end
+
+# With synchrotron motion δ and x turn into each other through z and the dispersion: next to parameters of the lattice they
+# need the same orders. (Without such parameters the terms above the common order are left out)
+function _check_tpsa_rf(tpsa)
+  n = TI.ndiffs(tpsa)
+  has(i, k, l, m) = TI.isvalidm(tpsa, [(j == i) + (j == k)*l + (j == n)*m for j in 1:n])
+  all(has(1, k, l, m) == has(6, k, l, m) for k in 7:n, l in 0:TI.totalord(tpsa)-1, m in 0:1) ||
+    error("With synchrotron motion δ is a variable as x, px, y, py and z: with parameters of the lattice they need the ",
+          "same orders in `tpsa`, e.g. `Descriptor(6, 1; np=2)`, or give `rf_on=false`")
 end
 
 # The highest order up to which the TPSA has all monomials of the oscillating variables (x, px, y, py, and with
@@ -678,7 +692,7 @@ function _twiss_closed_orbit(eye, m1, own, delta_orbit, track_v)
   for i in 1:n
     TI.foreach_term(x[i]) do mono, c
       ords[params] .= view(mono, js)
-      0 < sum(ords) <= p && TI.setm!(a0.v[i], c, ords)
+      0 < sum(ords) <= p && TI.isvalidm(a0.v[i], ords) && TI.setm!(a0.v[i], c, ords)
     end
   end
   for i in eachindex(x0)
