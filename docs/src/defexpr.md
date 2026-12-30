@@ -174,9 +174,10 @@ sb.pop_(sb.DEFAULT_CONTEXT)
 print("After pop_   :", cav.voltage)
 ```
 
-Alternatively, `withvalues` sets the values only for a block of code{pytext}` (a with-block)`. Only this
-block sees them, and whatever the block sets is gone after it, also if the code throws an error.
-{jltext}`So it is thread-safe: several threads can use the same lattice at the same time, each with its own values in its own `{jl}`withvalues`{jltext}` block. `It works with elements too ({jl}`withvalues(qf => (; Kn1=0.4)) do ... end`{py}`with sb.withvalues(qf, Kn1=0.4):`):
+Alternatively, `withvalues` sets the values only for a block of code{pytext}` (a with-block)`. They are
+**scoped**: they hold only inside the block, and the lattice itself never changes. So whatever the block sets
+is gone after it, also if the code throws an error.
+{jltext}`And several threads can use the same lattice at the same time, each with its own values (thread-safe). `It works with elements too ({jl}`withvalues(qf => (; Kn1=0.4)) do ... end`{py}`with sb.withvalues(qf, Kn1=0.4):`):
 
 ```{code-cell} julia
 withvalues(DEFAULT_CONTEXT; vrf=2.0e6) do
