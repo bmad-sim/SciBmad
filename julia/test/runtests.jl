@@ -2024,6 +2024,21 @@ using Test
     @test x(damping=true) ≈ x(damping=true, order=2) ≈ x()
   end
 
+  @testset "Driving terms with spin" begin
+      # h is a function of the orbit alone. (With spin it ended the Julia process, with GTPSA 2 it was an error)
+    cell(k=0.0) = [Quadrupole(L=0.5, Kn1=0.36 + k), Sextupole(L=0.2, Kn2=3.0, tilt2=0.1), Drift(L=1.2), Quadrupole(L=0.5, Kn1=-0.33),
+                   Drift(L=1.0), SBend(L=1.0, angle=0.05), Multipole(Kn3L=30.0)]
+    ring(k=0.0) = Beamline(cell(k); species_ref=Species("electron"), E_ref=5e9)
+    cols = ["h3000", "h1020", "h2100", "h2200", "dh2000"]
+    f(spin) = twiss(ring(); rf_on=false, order=3, spin, cols, at=[1, 4]).df
+    @test all(isapprox(f(true)[i,c], f(false)[i,c]; rtol=1e-12) for c in cols, i in 1:2)
+    D = Descriptor(6, 3; np=1, to=3)
+    g(spin) = twiss(ring(prms(D)[1]); rf_on=false, tpsa=D, spin, cols=["h3000"], at=[1]).df.h3000[1]
+    k = [0, 0, 0, 0, 0, 0, 1]
+    @test abs(g(false)[k]) > 1
+    @test g(true)[k] ≈ g(false)[k] rtol=1e-12
+  end
+
   @testset "Slip against tracking" begin
       # Δz/β after a turn on the closed orbit of δ, differentiated numerically. At 30 MeV the velocity depends on δ
       # enough to see the term of the z of the orbit itself (1.5e-5 of the slip, with a kick)
