@@ -2012,6 +2012,18 @@ using Test
     end
   end
 
+  @testset "z and damping without synchrotron motion" begin
+    bl = Beamline([Quadrupole(L=0.5, Kn1=0.36), Kicker(Kn0L=1e-4), Drift(L=1.2), Quadrupole(L=0.5, Kn1=-0.33), Drift(L=1.0),
+                   SBend(L=1.0, angle=0.05)]; species_ref=Species("electron"), E_ref=5e9)
+      # The derivatives of z in knobs would be 0 (its value is right)
+    z = lz_twiss(bl; rf_on=false).z[end]
+    @test value(z) ≈ twiss(bl; rf_on=false).df.z[end]
+    @test_throws "Derivatives of `z`" SciBmad.value_and_jacobian(z, [@knob(bl.line[1].Kn1)])
+      # With damping only the orbit is known (at any order)
+    x(; kw...) = twiss(bl; rf_on=false, base_cols=String[], cols=["x"], kw...).df.x
+    @test x(damping=true) ≈ x(damping=true, order=2) ≈ x()
+  end
+
   @testset "Rows where n0 points down" begin
       # Between two full snakes around x, n0 points exactly down, where the canonisation of the spin of
       # NonlinearNormalForm is not defined (an error). n does not need it: the derivatives in δ there must be the limit

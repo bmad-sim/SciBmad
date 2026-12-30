@@ -520,7 +520,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   # (the canonizing map has no constant part). Only the summary values (tunes, damping) need it, so
   # with only the orbit asked for and a coasting beam with damping (whose canonization is not in
   # NNF), they are left out
-  no_summary = orbit_only && !isnothing(damp) && coast && canonise > 0
+  no_summary = orbit_only && !isnothing(damp) && coast
   if !no_summary
     a_initial = _canonise(a_initial; canonise=canonise, damping=isnothing(damp) ? false : true).a
   end

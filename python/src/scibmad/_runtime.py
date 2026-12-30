@@ -39,7 +39,7 @@ SCIBMAD_VERSION = "0.10.0"
 # a rebuild (a higher conda build number) changes the distribution, not SciBmad (e.g. build 1
 # makes packages added to it, such as Metal.jl, work with the bundled ones).
 SCIBMAD_BUILD = 0
-SUPPORTED = ((0, 9), (0, 10))  # [lower, upper) as (major, minor)
+SUPPORTED = ((0, 10), (0, 11))  # [lower, upper) as (major, minor)
 
 _GLUE = Path(__file__).with_name("_glue.jl")
 
