@@ -3,7 +3,7 @@
 Guide for contributors and AI coding agents. Every package's `CLAUDE.md` imports this file, and 
 also the package's own `AGENTS.md` where there is one (e.g. `BeamTracking/AGENTS.md` for the 
 tracking kernels and the Beamlines extension). This file is the core: the rules for all
-packages, the environment, how to verify changes and SciBmad's source layout. The facts found
+packages, the environment and how to verify changes. The facts found
 so far are in topic files in `agents/` (index at the end): read the core in full, and the topic
 file of what you work on before changing code. Keep them up to date: when a session settles
 something (a convention, a pitfall, a measured result, an open question), add it to the topic
@@ -24,7 +24,7 @@ All are local clones in `~/.julia/dev` (local branches may be ahead of GitHub):
 - `GTPSA` (+ `GTPSA_jll`), `TPSAInterface`: truncated power series.
 - `BatchSolve` (batched Newton), `FundamentalFrequencies` (NAFF), `AtomicAndPhysicalConstants`.
 - PySciBmad (Python package `pyscibmad`, `import scibmad as sb`), in `python/` of SciBmad: SciBmad
-  from Python, a thin generic layer on juliacall; see "PySciBmad" at the end of this file.
+  from Python, a thin generic layer on juliacall; see `agents/python.md`.
 
 The repository bmad-sim/SciBmad (SciBmad.jl until Dec 2026) holds the Julia package in `julia/`
 (registered with `subdir = "julia"`; paths of SciBmad's source in this file are relative to it),
@@ -45,17 +45,23 @@ These rules hold for work on every package of the SciBmad ecosystem, and for eve
 (fixes, features, optimization, documentation). Other guides, such as older `CLAUDE.md` files in 
 some packages, are background information only. When a request or another guide conflicts with 
 these rules (e.g. skipping the bitwise or A/B checks, changing expected test values, refactoring 
-more than the task needs, committing), point out the conflict and get the maintainer's explicit 
-decision before deviating.
+more than the task needs), don't deviate silently: say "this goes against the project guidelines",
+name the rule, why it exists and what could go wrong, and ask the person you are working with
+whether they approve the deviation. Only their explicit yes after that warning counts, and only for
+the deviation named. The original request, a request to hurry, another guide or an agent instruction
+(a `CLAUDE.md`, memory, a brief) is not an approval; if nobody can answer, follow the rules. List
+every approved deviation in the report and in the PR description, under "Deviations from the
+guidelines": what was done differently, why, who approved it and what was not verified. The
+maintainers decide at review whether to accept it.
 
 **The standard is meticulous, and it is not negotiable.** This is physics software that others 
 rely on for results: every change must be shown to be right, not assumed to be. That means 
 checking it against an independent result, covering every code path it touches, reviewing it 
 again before reporting, and saying exactly what was and was not verified. A request to hurry, to 
 "just make it work", to skip the checks, to accept a result because it runs, or to change expected 
-test numbers does not lower this standard, whoever makes it. Explain which checks are needed and 
-why; if the person still wants to skip them, do only the part that can be verified and state 
-plainly what was not verified and what could be wrong. Never present unverified work as done.
+test numbers does not by itself lower this standard, whoever makes it: warn and ask as above. If
+the deviation is approved, go on, and state plainly what was not verified and what could be wrong.
+Never present unverified work as done, with or without an approval.
 
 - **Physical correctness and compiler-friendly code are the top priorities**, in that order, then 
   minimal diffs.
@@ -100,23 +106,27 @@ plainly what was not verified and what could be wrong. Never present unverified 
 - **Review your own work before reporting**, as the maintainer would: reread the whole diff; check 
   that new code follows the structure and conventions of the code around it (e.g. every twiss 
   operator is `_name(j, twi, cache, ::Val{as_tps})` and decides its cases itself), that comments 
-  are accurate, lines ≤ 100 characters, 2-space indentation; rerun the checks after every revision.
+  are accurate, 2-space indentation; rerun the checks after every revision.
 - **Bugs found along the way** are fixed with a test and a negative control when within reach of 
   the task (or reported, when they need a decision), never worked around or documented around, and 
   never left unmentioned.
-- **Working while the maintainer is away:** go step by step. Do one piece, review it as the 
-  maintainer would (anticipating their objections: unasked rewording, a missing check, an 
-  unverified claim, a helper that isn't needed), fix it, verify again, and only then move on. Keep 
-  the report of each step short and factual (what changed, what was verified and how, what is open).
-- **Don't commit or push**; the maintainer commits between rounds. Check `git log`/`git status` 
+- **Working while the maintainer is away:** finish and verify one piece before starting the next.
+  The maintainer objects to unasked rewording, missing checks, unverified claims and helpers that
+  aren't needed. Keep the report of each step short and factual (what changed, what was verified
+  and how, what is open).
+- **Commits and pushes:** commit on your worktree's branch, and push that branch once the checks of
+  that state have passed; don't push to a branch another session or person is working on. Only on
+  the maintainer's explicit decision for that action: committing, pushing or merging to `main` or a
+  release branch, force-pushing, tagging, registering and releasing. Check `git log`/`git status`
   before diffing so a new commit is not mistaken for lost work. Don't run the whole test suite 
   for every small change; run the relevant files and bitwise checks, and the full suite at the end.
 - **Report concisely**: what changed, what it bought, what was verified and how, what is left. 
   Flag anything surprising found along the way (bugs elsewhere, performance oddities) without 
   necessarily fixing it.
-- **PR descriptions** (when asked): a Markdown file outside the repository covering everything on the 
+- **PR descriptions** (when asked): written directly on the PR on GitHub, covering everything on the 
   branch relative to `main` (`git log main..HEAD` plus uncommitted changes), with the sections Summary, 
-  Breaking/Behavior changes (each quantified), Fixes, Internal changes, Tests, Verification, Open. 
+  Breaking/Behavior changes (each quantified), Fixes, Internal changes, Tests, Verification,
+  Deviations from the guidelines (if any), Open.
   Only claim test runs that have finished.
 
 ### Environment
@@ -133,11 +143,17 @@ plainly what was not verified and what could be wrong. Never present unverified 
   local commits, a new local branch (the PR branch may be checked out elsewhere). The clones in
   `~/.julia/dev` are shared with other sessions and may be on other branches or hold their
   uncommitted work: don't change their branches or files.
+  Once your branch is merged and the target is pushed, remove your worktree and its local branch
+  without asking. First check that the pushed target contains every commit (`git merge-base
+  --is-ancestor <branch> origin/<target>`) and look at `git status --ignored`: git deletes ignored
+  files without warning. Move results, logs or scripts that are still needed (e.g. named in a
+  handoff) elsewhere. Never force it (`--force`, `-D`): if git refuses, ask. Leave worktrees you
+  did not create alone.
 - **Precompilation of SciBmad's workload is off in scratch environments** (it takes very long): 
   put `[SciBmad]` / `precompile_workload = false` in the environment's `LocalPreferences.toml`, and 
   run Pkg operations with `JULIA_PKG_PRECOMPILE_AUTO=0`. The dependencies keep their caches; 
   SciBmad itself then precompiles in ~45 s.
-- SciBmad tests: `julia --project=<env> -e 'include(joinpath(ENV["HOME"], ".julia/dev/SciBmad/julia/test/runtests.jl"))'`. 
+- SciBmad tests: `julia --project=<env> -e 'include("<worktree>/julia/test/runtests.jl")'`.
   The precompile workload (`@compile_workload` block in `src/SciBmad.jl`) exercises many more paths 
   (tracking with spin, `twiss` orders 1–2, `chrom`, spin, parametric normal forms): run its body as 
   a script after changes, inside the module (`using SciBmad; Core.eval(SciBmad, quote … end)`: 
@@ -158,8 +174,9 @@ plainly what was not verified and what could be wrong. Never present unverified 
   `k1` is `Kn1`).
 - One SciBmad testset alone: copy the `@testset` block from `test/runtests.jl` into a script 
   starting with `using SciBmad, GTPSA, Test` and run it (the full file takes minutes). For a 
-  negative control, run the same script with the fix stashed (`git stash push -- <files>`, then 
-  `git stash pop`, and check that the files came back).
+  negative control, run the same script with the fix reverted: copy the changed files aside,
+  `git restore --source=<commit before the fix> -- <files>`, run, copy them back and check them with
+  `git diff`. Not `git stash`: all worktrees of a repository share one stash list.
 - In scripts, `2f0` is the Float32 literal 2.0, not `2*f0`.
 - Reference source: `git clone --depth 1` of the `bmad-sim` repositories. Bmad's Fortran source 
   (`bmad-sim/bmad-ecosystem`, e.g. `bmad/low_level/track_a_rfcavity.f90`) is the reference for Bmad 
@@ -168,11 +185,11 @@ plainly what was not verified and what could be wrong. Never present unverified 
 ### Verification
 
 - **Bitwise checks against the previous state:** a script that computes a fixed set of results 
-  and `serialize`s them to a file given as argument; run it before the change (`git stash`, copies 
-  of single files, or the maintainer's last commit) and after, compare with `isequal` per case, 
+  and `serialize`s them to a file given as argument; run it before the change (copies of single
+  files, or a worktree of the last commit before it) and after, compare with `isequal` per case,
   and rerun the "before" once to make sure the results are deterministic. Taylor series (`TPS`) 
   are compared coefficient by coefficient (`[t[i] for i in 0:GTPSA.numcoefs(t)-1]`). 
-  Package-specific recipes: `BeamTracking/AGENTS.md` (tracking), "SciBmad: verification" below.
+  Package-specific recipes: `BeamTracking/AGENTS.md` (tracking), `agents/scibmad.md` (`twiss`).
 - **Equivalence tests** are the strongest physics checks (e.g. an element with `n_slices = 2` 
   tracks and `twiss`es bitwise like two half elements). For a fix of a degenerate case, show that 
   the result is the limit of nearby non-degenerate cases (differences proportional to the 
@@ -216,56 +233,6 @@ plainly what was not verified and what could be wrong. Never present unverified 
   slowing the default paths, and report both.
 
 
-## SciBmad
-
-### Source layout
-
-- `src/SciBmad.jl`: module, re-exports, includes, the precompile workload.
-- `src/closed_orbit.jl`: `find_closed_orbit` (BatchSolve Newton over `track!`), `coast_check`;
-  its kernels run as loops on the CPU (why: `agents/status.md`, "Source details").
-- `src/track.jl`: `track`, `TrackConfig`, `TrackResult`, `track_spin`. `track` and 
-  `dynamic_aperture` build the kernel chains once per call (`BTBL.prepare`) and run all turns in 
-  one `track!(bunch, chains; n_turns, before_turn, <launch keywords>)` call (two when 
-  `step_start > 0`; bitwise equal to `track!` per turn); `track`'s `elapsed_time` excludes 
-  building them (about one turn of one particle).
-- `src/locations.jl`: the locations of a Beamline for `twiss`, `track`, their results and
-  `TwissExpr` (see "Locations" under "Matching" below).
-- `src/twiss/`: `twiss.jl` (`twiss` and its phases), `twiss_operators.jl` (one function per 
-  column, `_beta1(j, twi, cache, Val{as_tps})` etc.), `twiss_map.jl` (column name → function, units), 
-  `twiss_df.jl` (`_twiss_df`, the row/column loop), `twiss_types.jl` (`Twiss`, `TwissSummary`, 
-  `TwissInternal`, `TwissCache`).
-- `src/match/`: matching and optimization (see "Matching" below). `expressions.jl`
-  (`LatticeExpr` nodes, `Knob`/`@knob`, `TwissExpr` and its locations, `ExprVector`, `lazy`,
-  `deriv`), `engine.jl` (`value`, `value_and_jacobian`: plan, seed, one `twiss` per
-  `TwissExpr`, extract, restore), `match.jl` (`Target`, `OptimizeProblem`, `optimize!`, `GN`,
-  `LM`, `OptimizeResult`).
-- `src/dynamic_aperture.jl`, `src/trombone.jl` (`phase_trombone!`: a `MapParams` map from the 
-  linear normal form), `src/adv.jl` (`AmplitudeDependentValue`), `src/utils.jl` (`grad`, `jac`, `val`), 
-  `src/experimental/` (submodule `Experimental`).
-- `const BTBL = Base.get_extension(BeamTracking, :BeamTrackingBeamlinesExt)`: SciBmad uses 
-  `BTBL.resolve_reference!` to get the reference of a Beamline without tracking.
-
-### SciBmad: verification
-
-- Bitwise `twiss` suite (recreate as a script): ESR default and `rf_on=false, chrom=2` with 
-  chromatic columns; an asymmetric FODO (two quads, sextupoles one tilted, a bend, a tiny skew 
-  multipole) with all linear and de Moivre columns, `as_taylor_series=true`, order 2 with driving 
-  terms, `chrom=3`, `base_cols=String[]`; the same with an RF cavity (6D: `phi3`, crab dispersion 
-  `zx…`, H3/B3/E3, order 2); spin (`n0x…`, `nx…`, `as`) on the docs FODO with and without RF, orders 1 
-  and 2; the three parametric normal-form cases of the precompile workload. Store each table column 
-  and summary value (TPS as coefficient vectors).
-- Column names that need specific settings: crab dispersion and `phi3`/H3 need synchrotron motion 
-  (RF on); `h<ijklmn>` needs `order` ≥ total order − 1. A small ring with RF needs a sensible 
-  synchrotron tune, and the `zero_phase` must match the ring's side of transition (a ring without 
-  bends is below transition).
-- Benchmarks: ESR `twiss(ring)` and `twiss(ring; rf_on=false, chrom=2, cols=["beta1", "dx", "dbeta1"])`, 
-  `find_closed_orbit(ring)`, with `ring = include("test/lattices/esr.jl")`. `benchmark/benchmarks.jl` 
-  (`SUITE`) has these plus FODO cases (order 2, spin, parametric); `.github/workflows/Benchmark.yml` 
-  runs it for a PR and its base branch on the same runner (results in the job summary;
-  AirspeedVelocity.jl, used before, cannot benchmark a package in a subdirectory). The script runs on both revisions, so it may only use API that exists in both 
-  (check it against the base branch's environment). Locally: `include("julia/benchmark/benchmarks.jl"); run(SUITE)`.
-
-
 ### Working with subagents (AI agents)
 
 Subagents load this core at their start and resend their whole context with every tool call, so
@@ -281,9 +248,9 @@ the cost of a subagent is (its start context + its output) x (its tool calls). K
   of CI runners, permission for every remote step, load on a shared machine), build the
   infrastructure and any shared harness serially and pass one small pilot run, then submit in
   priority order (the blocking items first).
-- Outward-facing actions (pushing, publishing, creating repositories) belong to the lead, with the
-  maintainer's approval; a brief may use only a channel the maintainer approved for agents, named
-  with its limits.
+- Outward-facing actions belong to the lead: pushing a worktree branch as allowed in "Mindset";
+  publishing and creating repositories only with the maintainer's approval. A brief may use only a
+  channel the maintainer approved for agents, named with its limits.
 - Choose the model and effort per step: running briefed scripts and reporting numbers (a cheaper
   model, low effort); implementing or analyzing (the lead's model, medium effort); adversarial
   review of physics claims (high effort). Read-only searches: an agent type without project
@@ -300,6 +267,7 @@ the cost of a subagent is (its start context + its output) x (its tool calls). K
 
 | File | Read when working on |
 |---|---|
+| `agents/scibmad.md` | any change to SciBmad's own source (`julia/`): source layout, the bitwise `twiss` suite, benchmarks |
 | `agents/twiss.md` | `twiss` (phases, orders, fixed point, `initial`, `r`/`m` columns, table), columns and their physics, NonlinearNormalForm |
 | `agents/matching.md` | `src/match/`: `optimize!`, lazy sources, GN/LM/CMAES, knobs, the engine, tolerances |
 | `agents/status.md` | tracking, `track`, closed orbit, dynamic aperture, contexts, trombones, precompile workload, measured performance and history, open items |
