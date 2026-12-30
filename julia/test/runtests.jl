@@ -2540,7 +2540,7 @@ using Test
 
   @testset "Radiation in an open line without synchrotron motion" begin
       # The maps are functions of δ at the start, also where radiation changes pz. (The tracked pz was written over δ, which
-      # the maps share: beta1 was off by 4e-4 here, and dbeta1 by 10%, by another amount at each order)
+      # the maps share: beta1 was off by 4e-4 here, and dbeta1 by 4%, by another amount at each order)
     line = Beamline([Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
                      Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=-1.5, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
                      Kicker(Kn0L=1e-4, L=0.1)]; species_ref=Species("electron"), E_ref=18e9)
