@@ -2488,11 +2488,40 @@ using Test
       @test worst < 1e-10
       @test all(isapprox(numbers(once.summ.sdict[k]), numbers(all_.summ.sdict[k]); rtol=1e-9) for k in keys(once.summ.sdict))
     end
+      # Elements whose kernels depend on the whole line (the frequency of a cavity with `harmon` on the circumference), and
+      # parameters of other kinds: alignment, bend geometry, patch, solenoid, a deferred expression
+    function line(x; cavity=(;), by_parameters=false)
+      c = Context(k=0.36 + x[1])
+      eles = [Quadrupole(Kn1=DefExpr(c -> c.k), L=0.5), Drift(L=1.0), SBend(L=1.2, angle=pi/24, e1=0.02 + x[2]), Quadrupole(Kn1=-0.34, L=0.5, x_offset=1e-4 + x[1], tilt=x[2]),
+                  Solenoid(L=0.2, Ksol=0.01 + x[1]), Drift(L=1.0), SBend(L=1.2, angle=pi/24, Kn1=x[2]), Patch(dx=1e-5 + x[1], dy_rot=1e-5 + x[2]),
+                  RFCavity(; L=0.2, voltage=1e6*(1 + x[1]), phi0=x[2], zero_phase=PhaseRef.AboveTransition, cavity...)]
+      by_parameters && push!(eles, Marker(transport_map=(v, q, p=nothing) -> (v, q)))
+      return Beamline(eles; species_ref=e, E_ref=5e9, context=c)
+    end
+    D = first_order(3, 2)
+    for cavity in ((; harmon=10), (; rf_frequency=5e8), (; harmon=10, tracking_method=SaganCavity(n_cells=1)))
+      cols = ["beta1", "alpha2", "phi3", "x", "c12"]
+      a, b = [twiss(line(prms(D); cavity, by_parameters); tpsa=D, cols, at=[1, 4, 6, 9]) for by_parameters in (false, true)]
+      @test maximum(c -> maximum(maximum(abs, numbers(x) - numbers(y)) for (x, y) in zip(a.df[!, c], b.df[!, c]))/maximum(maximum(abs, numbers(y)) for y in b.df[!, c]), cols) < 1e-10
+      @test numbers(a.q3) ≈ numbers(b.q3) rtol=1e-10
+    end
+    bl = line(zeros(2); cavity=(; harmon=10))
+    voltage(v) = (b = line(zeros(2); cavity=(; harmon=10)); b.line[9].voltage += v; twiss(b; at=[]).q3)
+    @test SciBmad.value_and_jacobian(lz_twiss(bl).q3, [@knob(bl.line[9].voltage)])[2][1] ≈ (voltage(1e3) - voltage(-1e3))/2e3 rtol=1e-6
+      # A TPSA of total order 1: the orbit and its derivative
+    D = first_order(1, 2)
+    a, b = [twiss(line(prms(D); by_parameters, cavity=(; harmon=10)); tpsa=D, cols=["x", "py"], at=[4, 8]).df for by_parameters in (false, true)]
+    @test all(isapprox(numbers(a[r, c]), numbers(b[r, c]); rtol=1e-8, atol=1e-10) for r in 1:2, c in ("x", "py"))
+
       # It is taken when it should be. (Not with lengths, products of parameters, or a function of the user)
-    eye(D) = SciBmad._twiss_make_identity(zeros(1, 6), D, Val(true), Val(false))
-    elements(bl, D) = SciBmad._elements_with_parameters(bl, eye(D), false, 1, bl.p_over_q_ref)
+    function elements(bl, D; rf=false)
+      eye = SciBmad._twiss_make_identity(zeros(1, 6), D, Val(!rf), Val(false))
+      found = SciBmad._elements_with_parameters(bl, eye, rf, 1, bl.p_over_q_ref)
+      return isnothing(found) ? nothing : found[1]
+    end
     D = first_order(2)
     @test elements(ring(prms(D)), D) == [1, 2, 5, 9, 11] && elements(ring(zeros(4)), D) == Int[]
+    @test elements(line(prms(first_order(2, 2)); cavity=(; harmon=10)), first_order(2, 2); rf=true) == [1, 3, 4, 5, 7, 8, 9]
     @test isnothing(elements(ring(prms(D); by_parameters=true), D))
     @test SciBmad._parameters_once(D) && !SciBmad._parameters_once(Descriptor(6, 2; np=2, po=2)) && !SciBmad._parameters_once(Descriptor(6, 2))
     bl = ring(zeros(4))
