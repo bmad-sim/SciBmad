@@ -445,8 +445,7 @@ twl = sb.twiss(fodo, spin=True, spin_phase=shortest)
 print(min(twl.lx[:]), max(twl.lx[:]))        # 1.0 1.0
 ```
 
-`phispin` has derivatives with respect to δ and the amplitudes, as the
-[phase advances](#twiss.advances).
+`phispin` has derivatives with respect to δ, e.g. `dphispin`, as the phase advances.
 
 (twiss.open)=
 ## Open lines
