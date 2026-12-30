@@ -2268,6 +2268,14 @@ using Test
     @test slope(0.0)[1] ≈ tw.phi1[8, J1=1] rtol=1e-4
     @test (slope(5e-5) - slope(-5e-5))[2]/1e-4 ≈ tw.slip[8, J1=1] rtol=5e-4
 
+      # The derivatives in δ against finite differences, and as the terms of the Taylor series
+    terms, dterms = ["phi1[J1=1]", "slip[J2=1]", "phispin[J1=1]"], ["phi1[delta=1, J1=1]", "slip[delta=1, J2=1]", "phispin[delta=1, J1=1]"]
+    diff = [Vector(twiss(cell(); nf..., spin=true, delta0, cols=terms, at=[8], base_cols=String[]).df[1, :]) for delta0 in (1e-5, -1e-5)]
+    exact = Vector(twiss(cell(); nf..., spin=true, cols=dterms, at=[8], base_cols=String[]).df[1, :])
+    @test all(isapprox.((diff[1] - diff[2])/2e-5, exact, rtol=1e-5))
+    series = twiss(cell(); nf..., spin=true, chrom=1, as_taylor_series=true, cols=terms, at=[8], base_cols=String[]).df[1, :]
+    @test all(isapprox.([t[[0, 0, 0, 0, 0, 1]] for t in series], exact, rtol=1e-8))
+
       # With synchrotron motion, damping, and parameters of the lattice
     rf = twiss(cell(rf=true); cols=["phi1[J3=1]", "phi3[J1=1]"])
     @test rf.phi1[end, J3=1] ≈ rf.q1[J3=1] && rf.phi3[end, J1=1] ≈ rf.q3[J1=1]
@@ -2282,13 +2290,18 @@ using Test
     x, J = SciBmad.value_and_jacobian(exprs, [@knob(bl.line[1].Kn1)])
     num(k) = (t = twiss(cell(; k); nf..., cols=["phi1[J1=1]", "slip[J2=1,delta=1]", "dbeta1"], at=[8, 11]); 
               [t.phi1[8, J1=1], t.df[end, "slip[delta=1, J2=1]"], t.dbeta1[8]])
-    @test string(exprs[1]) == "phi1[J1=1][8]" && x[[1, 3]] ≈ num(0.0)[[1, 3]]
-    @test J[[1, 3], 1] ≈ ((8*(num(1e-5) - num(-1e-5)) - (num(2e-5) - num(-2e-5)))/12e-5)[[1, 3]] rtol=1e-5
+    @test string(exprs[1]) == "phi1[J1=1][8]" && x ≈ num(0.0)
+    @test all(isapprox.(J[:, 1], (8*(num(1e-5) - num(-1e-5)) - (num(2e-5) - num(-2e-5)))/12e-5, rtol=1e-5))
 
       # Errors
     @test_throws "add it to `cols`" full.phi1[3, J1=3]
     @test_throws "add it to `cols`" full.phi1[3]
     @test_throws "no derivatives in the amplitudes" twiss(cell(); nf..., cols=["beta1[J1=1]"])
+    @test_throws "add it to `cols`" sum(twiss(cell(); nf..., cols=["phi1[J1=1]"]).phi1)
+    @test twiss(cell(); nf..., cols=["dbeta1"]).beta1[3, delta=1] isa Float64
+    @test_throws "J3" twiss(cell(); nf..., cols=["dampdec1[J3=1]"])
+    @test_throws "delta" twiss(cell(rf=true); cols=["dampdec1[delta=1, J1=1]"])
+    @test_throws "twice" twiss(cell(); nf..., cols=["phi1[J1=1, J1=1]"])
     @test_throws "expected e.g." twiss(cell(); nf..., cols=["phi1[J4=1]"])
     @test_throws "no derivatives in the amplitudes" twiss(cell(rf=true); cols=["slip[J1=1]"])
     @test_throws "order" twiss(cell(); nf..., tpsa=Descriptor(6, 2), cols=["phi1[J1=1]"])

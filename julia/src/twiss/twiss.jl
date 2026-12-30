@@ -368,7 +368,7 @@ function twiss(
     end
   end
 
-  cols = [_normalize_col(c) for c in cols]
+  cols, base_cols = [_normalize_col(c) for c in cols], [_normalize_col(c) for c in base_cols]
   isnothing(spin_phase) || spin && isnothing(a_initial) ||
     error("`spin_phase` is for the spin directions l and m of a periodic table: it needs `spin=true`, and no `a_initial`")
   if spin

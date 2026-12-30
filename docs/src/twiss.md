@@ -346,14 +346,14 @@ In `cols` they are written as text (a mixed derivative as `"phi1[delta=1, J1=1]"
 orders by themselves. The phase advances, the slip, the spin phase `phispin` and the damping decrements
 (`dampdec1`, ...) have such derivatives.
 
-`slip` is the change of z with δ. `slip[J1=1]` is its dependence on the amplitude of mode 1: the average
+`slip` is the derivative of Δz/β₀, the change of z from the start, with δ. `slip[J1=1]` is its dependence on the amplitude of mode 1: the average
 over the phases of the oscillations. At a location within the beamline, a periodic part of z is left out, as
 for the phase advances.
 
 The change of z with the amplitude and the change of the phase advance with δ are the same quantity,
 up to the units of 2π of the phase advance:
-$\partial\Delta z/\partial J_1 = 2\pi\,\partial\varphi_1/\partial\delta$. So `slip[J1=1]`, the derivative of the
-first in δ, is given by the second derivative of the phase advance:
+$\partial\Delta z/\partial J_1 = 2\pi\,\partial\varphi_1/\partial\delta$. So `slip[J1=1]` is given by the
+second derivative of the phase advance (for β₀ = 1, as at 18 GeV):
 
 ```{code-cell} julia
 twz = twiss(fodo, cols=["slip[J1=1]", "phi1", "dphi1_2"])

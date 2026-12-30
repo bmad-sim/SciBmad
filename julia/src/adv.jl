@@ -44,12 +44,15 @@ function getterm(x::Real; delta::Integer=0, J1::Integer=0, J2::Integer=0, J3::In
   error("This value is a number, computed without derivatives in δ and in the amplitudes: they need ",
         "`chrom` (δ) of at least 1 or `order` (the amplitudes) of at least 2")
 end
-function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylor_series}
-  if a.coast && J3 != 0
+function _check_amplitudes(coast, delta, J3)
+  if coast && J3 != 0
     error("`J3` is NOT an amplitude in this value (beam is coasting), use `delta` instead")
-  elseif !a.coast && delta != 0
+  elseif !coast && delta != 0
     error("`delta` is NOT an amplitude in this value (beam is not coasting), use `J3` instead")
   end
+end
+function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylor_series}
+  _check_amplitudes(a.coast, delta, J3)
 
   tps = a.taylor_series
   nn = TI.ndiffs(tps)
@@ -123,6 +126,7 @@ function _parse_term(col)
   isnothing(m) && return nothing
   terms = [match(r"^\s*(delta|J[123])\s*=\s*([0-9]+)\s*$", t) for t in split(m.captures[2], ',')]
   any(isnothing, terms) && error(lazy"Column `$col`: expected e.g. `$(m.captures[1])[delta=1, J1=1]`")
+  allunique(t.captures[1] for t in terms) || error(lazy"Column `$col`: a variable is given twice")
   return String(m.captures[1]), (; (Symbol(t.captures[1]) => parse(Int, t.captures[2]) for t in terms)...)
 end
 # The names as the user gives them, in the form of _term_col

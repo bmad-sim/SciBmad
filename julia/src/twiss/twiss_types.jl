@@ -46,8 +46,8 @@ function Base.getproperty(tw::Twiss, s::Symbol)
       return summ.sdict[s]
     elseif hasproperty(df, s)
       return TwissColumn(getproperty(df, s), tw, String(s))
-    elseif any(startswith("$s["), names(df)) # (only derivatives of it in the table)
-      return TwissColumn(Float64[], tw, String(s))
+    elseif any(n -> startswith(n, "$s[") || occursin(r"^(?:_[1-9])?$", chopprefix(n, "d$s")), names(df))
+      return TwissColumn(_NoColumn(String(s)), tw, String(s)) # (only derivatives of it in the table)
     elseif (m = match(r"^dq([12])(?:_([1-9]))?$", String(s))) !== nothing
       # The chromaticities dq1, dq2 and their derivatives dq1_n = ∂ⁿq1/∂δⁿ
       q = summ.sdict[m.captures[1] == "1" ? :q1 : :q2]
@@ -107,6 +107,12 @@ struct TwissColumn{T,V<:AbstractVector{T}}
   tw::Twiss
   name::String
 end
+# The rows of a column that is not in the table
+struct _NoColumn <: AbstractVector{Float64}
+  name::String
+end
+Base.size(c::_NoColumn) = error(lazy"The Twiss table has no column `$(c.name)`: add it to `cols`")
+
 Base.length(c::TwissColumn) = length(c.v)
 Base.size(c::TwissColumn) = size(c.v)
 Base.eltype(::Type{<:TwissColumn{T}}) where {T} = T
@@ -138,8 +144,8 @@ function Base.getindex(c::TwissColumn, args...; kw...)
                          "(collect(column) is the vector of all rows)")
   locs, one = _column_locations(getfield(tw, :bl), _part(tw), args...)
   col = _term_col(c.name; kw...)
-  hasproperty(tw.df, col) || error(lazy"The Twiss table has no column `$col`: add it to `cols`")
-  v = col == c.name ? c.v : tw.df[!, col]
+  v = col == c.name ? c.v : hasproperty(tw.df, col) ? tw.df[!, col] : _NoColumn(col)
+  size(v) # (an error if the table does not have it)
   vals = [v[_twiss_row(tw, l)] for l in locs]
   return one ? only(vals) : vals
 end
