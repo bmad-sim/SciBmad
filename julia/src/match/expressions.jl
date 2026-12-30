@@ -226,7 +226,7 @@ const _TWISS_SUMMARY = (:q1, :q2, :q3, :etac, :alphac, :qspin, :damp1, :damp2, :
 
 # A quantity of a source (a lazily computed result, such as a TwissExpr). A source has
 # _source(leaf), _source_inputs (its keyword arguments that are expressions, computed first),
-# _source_order (the phase space order it needs), _source_beamlines, _leaf_vector and
+# _source_orders (the orders it needs, see _col_orders), _source_beamlines, _leaf_vector and
 # _run_group! (engine.jl)
 abstract type _Leaf <: LatticeExpr end
 
@@ -262,7 +262,7 @@ function Base.getproperty(tw::TwissExpr, key::Symbol)
     return _TwissLeaf(tw, "q" * m.captures[1], 0, 0, (n, 0, 0, 0))
   end
   col = String(key)
-  _col_order(col) # errors for an unknown column
+  _expr_orders(col) # errors for an unknown column
   return _TwissExprColumn(tw, col)
 end
 
@@ -321,22 +321,18 @@ function _col_orders(col)
   error(lazy"There is no quantity `$col`: see the `twiss` docstring for the columns")
 end
 
-# The total order a column needs, of the columns that expressions support
-function _col_order(col)
+# The orders of the columns that expressions support
+function _expr_orders(col)
   col in _MATRIX_COLS && error(lazy"Matrix column `$col` is not supported in expressions yet")
-  return last(_col_orders(col))
+  return _col_orders(col)
 end
 
-_source_order(tw::TwissExpr, leaves) = maximum(_leaf_order, leaves)
-function _leaf_order(l::_TwissLeaf)
-  if l.index == 0
-    # (the degree of the map terms that give the term, as in _adv_get: the spin tune comes from the
-    # constant part of the spin map, one order less than the orbital tunes)
-    delta, J1, J2, J3 = l.mono
-    degree0 = l.col == "qspin" ? 0 : 1
-    return l.mono == (0, 0, 0, 0) ? 1 : max(1, degree0 + delta + 2*(J1 + J2 + J3))
-  end
-  return _col_order(l.col)
+_source_orders(tw::TwissExpr, leaves) = mapreduce(_leaf_orders, (a, b) -> max.(a, b), leaves)
+function _leaf_orders(l::_TwissLeaf)
+  l.index == 0 || return _expr_orders(l.col)
+  delta, J1, J2, J3 = l.mono
+  degree0, delta0 = l.col == "qspin" ? (0, 0) : l.col in ("etac", "alphac") ? (0, 1) : (1, 0) # (see AmplitudeDependentValue)
+  return max.(_term_orders(degree0, delta0, delta, J1 + J2 + J3), 1)
 end
 
 # Term selection of a summary value, as getterm
@@ -381,7 +377,7 @@ function Base.getindex(c::_TwissExprColumn, args...; kw...)
   isempty(args) && error("Index the column with a location, e.g. [qd], [5] or [end]")
   locs, one = _column_locations(getfield(c.tw, :bl), _part(c), args...)
   col = _term_col(c.col; kw...)
-  _col_order(col) # errors for an unknown column
+  _expr_orders(col) # errors for an unknown column
   leaves = LatticeExpr[_TwissLeaf(c.tw, col, l[1], l[2], (0, 0, 0, 0)) for l in locs]
   return one ? only(leaves) : ExprVector(leaves)
 end

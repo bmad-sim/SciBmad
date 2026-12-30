@@ -69,7 +69,7 @@ function _resolution(l::_DALeaf, fid)
   return nothing
 end
 _source_inputs(::DAExpr) = ()
-_source_order(::DAExpr, leaves) = 1
+_source_orders(::DAExpr, leaves) = (1, 1, 1)
 _source_beamlines(da::DAExpr) = (getfield(da, :bl),)
 _leaf_vector(::DAExpr) = _DALeaf[]
 
@@ -126,7 +126,7 @@ function Base.show(io::IO, l::_DALeaf)
 end
 
 # One dynamic_aperture call for all quantities used of a DAExpr
-function _run_group!(st::_EvalState, da::DAExpr, leaves, D, dzero, pzero)
+function _run_group!(st::_EvalState, da::DAExpr, leaves, D, pzero)
   isnothing(pzero) || error(LazyString(
     "The dynamic aperture has no derivatives (a Jacobian, deriv, or the solvers GN and LM): ",
     first(leaves)))
