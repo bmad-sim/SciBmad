@@ -2531,6 +2531,26 @@ using Test
     @test J[:, 2] ≈ (8*(g(1e-4) - g(-1e-4)) - (g(2e-4) - g(-2e-4)))/12e-4 rtol=1e-7
   end
 
+  @testset "Radiation in an open line without synchrotron motion" begin
+      # The maps are functions of δ at the start, also where radiation changes pz. (The tracked pz was written over δ, which
+      # the maps share: beta1 was off by 4e-4 here, and dbeta1 by 10%, by another amount at each order)
+    line = Beamline([Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+                     Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=-1.5, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+                     Kicker(Kn0L=1e-4, L=0.1)]; species_ref=Species("electron"), E_ref=18e9)
+    foreach(ele -> ele.rad_damping = true, line.line)
+    start(delta) = (beta1=10.0, beta2=8.0, x=1e-3 + 0.1*delta, dx=0.1)
+    f(; delta0=0.0, kw...) = twiss(line; rf_on=false, damping=false, delta0, initial=start(delta0), kw...).df
+    beta1 = f(cols=["beta1"]).beta1
+    @test beta1[1] ≈ 10
+      # beta1 = (∂x/∂x₀)² β₀ + (∂x/∂px₀)²/β₀ of tracked particles
+    x(dx, dpx) = track(line; v0=[1e-3+dx dpx 0 0 0 0], rf_on=false, at=[10]).data.v[1, 1, end, end]
+    h = 1e-5
+    @test beta1[end] ≈ 10*((x(h, 0) - x(-h, 0))/2h)^2 + ((x(0, h) - x(0, -h))/2h)^2/10 rtol=1e-6
+    dbeta1 = f(cols=["dbeta1"]).dbeta1[end]
+    @test dbeta1 ≈ f(cols=["dbeta1"], order=4, chrom=2).dbeta1[end] rtol=1e-9
+    @test dbeta1 ≈ (f(delta0=1e-4, cols=["beta1"]).beta1[end] - f(delta0=-1e-4, cols=["beta1"]).beta1[end])/2e-4 rtol=1e-4
+  end
+
   @testset "z without synchrotron motion" begin
     e = Species("electron")
     cell(; k=0.0, q=0.0, l=0.0) = [Quadrupole(Kn1=0.36 + k, L=0.5), Kicker(Kn0L=1e-3 + q, L=0.1), SBend(L=1.2, angle=pi/24), Drift(L=0.4 + l),
