@@ -194,8 +194,6 @@ These follow from Python and Julia themselves, and are not expected to change:
   [Deferred expressions](#developers.defexpr)); time-dependent parameters built from `sb.Time()`
   with operators and NumPy functions are Julia code.
 - **Interrupting**: Ctrl-C stops a long Julia computation only when it returns to Python.
-- **Mixing Taylor series of two GTPSA Descriptors** aborts Julia, and with it Python (see
-  [Parametric Normal Form](parametric-nf.md)).
 - **Julia values cannot be pickled** (e.g. for `multiprocessing`); save results as NumPy arrays.
 - **Static tools** (type checkers, IDE completion before running) do not know SciBmad's names,
   which come from Julia when the program runs; `dir(sb)` and completion in IPython and Jupyter

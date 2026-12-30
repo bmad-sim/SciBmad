@@ -38,6 +38,9 @@ each entry. `index` (or `@knob obj.property[index]`) is one entry alone.
 
 A `Knob` is also a [`LatticeExpr`](@ref), so it can be used in expressions and targets.
 
+A `Controller` must set its parameters to functions of its variables alone: one that changes their present
+values, e.g. `(ele; d) -> ele.Kn1 + d`, cannot be a knob.
+
 Making a property a knob sets it, as `obj.property = value` does: if it was set to a deferred
 expression, that dependence is replaced by the value.
 
@@ -99,12 +102,13 @@ function _setknob!(k::Knob, v)
     setproperty!(k.obj, k.prop, v)
   else
     # An entry of a vector: in place if the vector can hold v, else in a copy that can
+    # (a Controller must set its parameters)
     a = getproperty(k.obj, k.prop)
     T = promote_type(eltype(a), typeof(v))
-    if T === eltype(a)
+    if T === eltype(a) && !(k.obj isa Controller)
       a[k.index] = v
     else
-      b = copyto!(similar(a, T), a)
+      b = map!(x -> TI.like(x, v), similar(a, T), a)
       b[k.index] = v
       setproperty!(k.obj, k.prop, b)
     end
@@ -166,9 +170,10 @@ end
 The quantities of `twiss(bl; kwargs...)` as expressions ([`SciBmad.LatticeExpr`](@ref)), computed
 only when they are needed (by [`value`](@ref), [`SciBmad.value_and_jacobian`](@ref) or
 [`optimize!`](@ref)), and then only at the locations used. Returns a `SciBmad.TwissExpr`.
-`kwargs` are those of `twiss` (`rf_on`, `a_initial`, `spin`, `delta0`, ...) except `at`, `cols`,
-`base_cols`, `as_taylor_series` and `GTPSA_descriptor`, which are set from the expressions. The
-truncation orders are chosen from the quantities used; `order` can be given to use a higher one.
+`kwargs` are those of `twiss` (`rf_on`, `a_initial`, `delta0`, ...) except `at`, `cols`,
+`base_cols`, `spin`, `as_taylor_series` and `tpsa`, which are set from the expressions: e.g. spin is
+tracked if a quantity needs it. The truncation orders are also chosen from the quantities used (`order`
+and `chrom` are ignored).
 
 `a_initial` may be the `a` of another lazy twiss, e.g. `lz_twiss(line; a_initial=tw.a[end])`,
 to continue the lattice functions of another beamline. `initial` may be a `Context`, whose variables
@@ -181,7 +186,9 @@ can then be knobs, e.g. to match the Twiss parameters at the start of a line:
   `tw.q1[delta=2]` (∂²q1/∂δ²) or `tw.q1[J1=1]`; `tw.dq1` and `tw.dq2` are short for the
   chromaticities `tw.q1[delta=1]` and `tw.q2[delta=1]`, `tw.dq1_n` for `tw.q1[delta=n]`.
 - Columns: `tw.<column>[location]` for every scalar column of `twiss`, including chromatic
-  derivatives (`tw.dbeta1`, `tw.dx_2`) and `tw.h<ijkl>`.
+  derivatives (`tw.dbeta1`, `tw.dx_2`) and `tw.h<ijkl>`. The advances of the phases, of the spin
+  phase and of z also have derivatives in the amplitudes, e.g. `tw.phi1[location, J1=1]` or
+  `tw.slip[location, delta=1, J2=1]`.
 
 ## Locations
 The same as for the columns of the result of `twiss` (see [`TwissColumn`](@ref)):
@@ -201,20 +208,21 @@ The same as for the columns of the result of `twiss` (see [`TwissColumn`](@ref))
 Vectors are elementwise: `tw.beta1["q*"]^2`, `tw.beta1["q*"] <= 30` (one target per element),
 with `sum`, `mean`, `maximum`, `minimum` and `norm`.
 """
-function lz_twiss(bl::Beamline; order::Integer=0, chrom::Integer=0, kwargs...)
-  for k in (:at, :cols, :base_cols, :as_taylor_series, :GTPSA_descriptor)
+function lz_twiss(bl::Beamline; order=nothing, chrom=nothing, kwargs...)
+  isnothing(order) && isnothing(chrom) ||
+    @info "`lz_twiss` chooses the truncation orders from the quantities used: `order` and `chrom` are ignored" maxlog=1
+  for k in (:at, :cols, :base_cols, :spin, :as_taylor_series, :tpsa, :GTPSA_descriptor)
     haskey(kwargs, k) && error(lazy"lz_twiss sets `$k` itself from the expressions used")
   end
-  return TwissExpr(bl, Dict{Symbol,Any}(kwargs), max(order, chrom))
+  return TwissExpr(bl, Dict{Symbol,Any}(kwargs))
 end
 
-lazy_twiss(bl::Beamline; order::Integer=0, chrom::Integer=0, kwargs...) = lz_twiss(bl; order, chrom, kwargs...)
+lazy_twiss(bl::Beamline; kwargs...) = lz_twiss(bl; kwargs...)
 
 # The result of lz_twiss
 struct TwissExpr
   bl::Beamline
   kwargs::Dict{Symbol,Any}
-  order::Int
 end
 
 const _TWISS_SUMMARY = (:q1, :q2, :q3, :etac, :alphac, :qspin, :damp1, :damp2, :damp3)
@@ -257,7 +265,7 @@ function Base.getproperty(tw::TwissExpr, key::Symbol)
     return _TwissLeaf(tw, "q" * m.captures[1], 0, 0, (n, 0, 0, 0))
   end
   col = String(key)
-  _col_order(col) # errors for an unknown column
+  _check_col(col)
   return _TwissExprColumn(tw, col)
 end
 
@@ -270,18 +278,71 @@ Base.show(io::IO, c::_TwissExprColumn) = print(io, "TwissExpr column ", c.col,
                                           " (index it with a location, e.g. [ele] or [end])")
 
 const _MATRIX_COLS = ("N", "Vi", "H1", "H2", "H3", "B1", "B2", "B3", "E1", "E2", "E3")
+const _W_COLS = ("w1", "w2", "w1a", "w1b", "w2a", "w2b")
 const _MAP_COLS = ("a", "a0", "a1", "a2", "as")
 
-# Phase space order a column needs without parameters (as checked in _twiss_map_fcn)
-function _col_order(col)
+# The columns that are functions of the amplitudes (and of δ): the advances of the phases, of z and of the
+# spin phase, and their kind (see AmplitudeDependentValue)
+const _ADVANCES = Dict("phi1" => :phase, "phi2" => :phase, "phi3" => :phase, "dampdec1" => :phase,
+                       "dampdec2" => :phase, "dampdec3" => :phase, "phispin" => :spin,
+                       "slip" => :slip, "zadv" => :z)
+
+# The column of a derivative of a column in δ and in the amplitudes: the usual name for one in δ
+# alone (d<name>_n), else e.g. "phi1[delta=1, J1=2]" (as it is read)
+function _term_col(name, delta, J1, J2, J3)
+  delta == J1 == J2 == J3 == 0 && return name
+  m = match(r"^d(.+?)(?:_([1-9]))?$", name) # (dphi1[J1=1] is phi1[delta=1, J1=1], dbeta1[delta=1] dbeta1_2)
+  if !isnothing(m) && !haskey(_TWISS_FCN_MAP, name) && haskey(_TWISS_FCN_MAP, m.captures[1])
+    return _term_col(m.captures[1], delta + (isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])), J1, J2, J3)
+  end
+  J1 == J2 == J3 == 0 && return delta == 1 ? "d$name" : "d$(name)_$delta"
+  Symbol(name) in _TWISS_SUMMARY &&
+    error(lazy"`$name` is not a column but a summary value: read its derivatives from the result, e.g. tw.q1[J1=1]")
+  haskey(_ADVANCES, name) || error(lazy"`$name` has no derivatives in the amplitudes J1, J2, J3: ",
+                                   "those that have are ", join(sort(collect(keys(_ADVANCES))), ", "))
+  return string(name, "[", join(("$k=$v" for (k, v) in (("delta", delta), ("J1", J1), ("J2", J2), ("J3", J3))
+                                 if v != 0), ", "), "]")
+end
+
+# (name, delta, J1, J2, J3) of a column written as "name[delta=..., J1=...]", nothing for another one
+function _parse_term(col)
+  endswith(col, "]") || return nothing
+  m = match(r"^(\w+)\[([^\]]*)\]$", col)
+  isnothing(m) && return nothing
+  orders = Dict("delta" => 0, "J1" => 0, "J2" => 0, "J3" => 0)
+  for part in split(m.captures[2], ',')
+    t = match(r"^\s*(delta|J1|J2|J3)\s*=\s*([0-9]+)\s*$", part)
+    isnothing(t) && error(lazy"Column `$col`: expected e.g. `$(m.captures[1])[delta=1, J1=1]`")
+    orders[t.captures[1]] = parse(Int, t.captures[2])
+  end
+  return (String(m.captures[1]), orders["delta"], orders["J1"], orders["J2"], orders["J3"])
+end
+
+# A column as the user writes it ("phi1[J1=1,delta=1]", "beta1[delta=1]") in the form above
+_normalize_col(col) = (term = _parse_term(col); isnothing(term) ? String(col) : _term_col(term...))
+
+# The truncation orders a column needs without parameters (as checked in _twiss_map_fcn): (v, d, s),
+# for terms of the map of order v in the phase space variables and d in δ, of total order s. The
+# functions of the linear part of the map (β, α, phases, coupling, r_ik) need one variable, their
+# n-th derivative in δ also δ^n; the orbit, n0 and the change of z (slip, r_i6) are terms in δ alone
+function _col_orders(col)
+  term = _parse_term(col)
+  if !isnothing(term)
+    name, delta, J1, J2, J3 = term
+    reduced = J3 == 0 ? _term_reduced(term...) : nothing
+    v, d, s = isnothing(reduced) ? _term_orders(_ADVANCES[name], delta, J1 + J2 + J3) :
+                                   _term_orders(reduced[1], delta, J1 + J2 - 1)
+    # (total order 2 at least: at 1 they are numbers, and not canonised for all δ)
+    return (max(v, 1), max(d, 1), max(s, 2))
+  end
   if haskey(_TWISS_FCN_MAP, col)
     col in ("index", "name", "kind") && error(lazy"`$col` is not a number")
-    col in _MATRIX_COLS && error(lazy"Matrix column `$col` is not supported in expressions yet")
-    return col in ("w1", "w2", "w1a", "w1b", "w2a", "w2b") ? 2 : 1
+    return col in _W_COLS ? (1, 1, 2) : (1, 1, 1)
   end
   m = match(r"^h([0-9]{4,6})$", col)
   if !isnothing(m)
-    return max(1, sum(parse(Int, c) for c in m.captures[1]) - 1)
+    v = max(1, sum(parse(Int, c) for c in m.captures[1]) - 1)
+    return (v, 1, v)
   end
   m = match(r"^d(.+?)(?:_([1-9]))?$", col)
   if !isnothing(m)
@@ -289,32 +350,52 @@ function _col_order(col)
     n = isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])
     mh = match(r"^h([0-9]{4,6})$", ccol)
     if !isnothing(mh)
-      return sum(parse(Int, c) for c in mh.captures[1]) - 1 + n
+      v = max(1, sum(parse(Int, c) for c in mh.captures[1]) - 1)
+      return (v, n, v + n)
     elseif haskey(_TWISS_FCN_MAP, ccol) && !(ccol in ("index", "name", "kind", "s")) &&
            !(ccol in _MATRIX_COLS) && !(ccol in _MAP_COLS)
       if ccol in ("x", "px", "y", "py", "n0x", "n0y", "n0z", "nx", "ny", "nz")
-        return n
-      elseif ccol in ("w1", "w2", "w1a", "w1b", "w2a", "w2b")
-        return n + 2
+        return (1, n, n)
+      elseif occursin(r"^(?:[lm]0?[xyz]|phispin|zadv|z)$", ccol)
+        return (1, n, max(n, 2)) # (numbers, not canonised for all δ, at the total order 1)
+      elseif ccol in _W_COLS
+        return (1, n + 1, n + 2)
+      elseif ccol in ("dx", "dpx", "dy", "dpy", "slip") || occursin(r"^[rm][1-6]6$", ccol)
+        return (1, n + 1, n + 1) # (derivatives in δ themselves)
       else
-        return n + 1
+        return (1, n, n + 1)
       end
     end
   end
   error(lazy"A lazy twiss has no quantity `$col`. See the `twiss` docstring for the columns.")
 end
 
-_source_order(tw::TwissExpr, leaves) = max(getfield(tw, :order), maximum(_leaf_order, leaves))
-function _leaf_order(l::_TwissLeaf)
-  if l.index == 0
-    # (the degree of the map terms that give the term, as in _adv_get: the spin tune comes from the
-    # constant part of the spin map, one order less than the orbital tunes)
-    delta, J1, J2, J3 = l.mono
-    degree0 = l.col == "qspin" ? 0 : 1
-    return l.mono == (0, 0, 0, 0) ? 1 : max(1, degree0 + delta + 2*(J1 + J2 + J3))
-  end
-  return _col_order(l.col)
+# An error for a column that expressions do not have
+function _check_col(col)
+  col in _MATRIX_COLS && error(lazy"Matrix column `$col` is not supported in expressions yet")
+  _col_orders(col)
+  return
 end
+
+# The truncation orders (v, d, s) of a quantity (see _col_orders), and whether it is a term with δ
+_leaf_orders(l::_TwissLeaf) = l.index != 0 ? _col_orders(l.col) :
+  l.mono == (0, 0, 0, 0) ? (1, 1, 1) :
+  max.(_term_orders(_summary_quantity(l), l.mono[1], sum(l.mono[2:4])), 1)
+# Whether a quantity needs spin
+_leaf_spin(l::_TwissLeaf) = l.index == 0 ? l.col == "qspin" : occursin(r"^(?:d?(?:[lnm]0?[xyz]|phispin)(?:_[1-9])?|phispin\[.*|as)$", l.col)
+_summary_quantity(l) = l.col == "qspin" ? :spin : l.col in ("etac", "alphac") ? :slip : :phase
+function _leaf_delta(l::_TwissLeaf)
+  return l.index == 0 ? l.mono[1] > 0 || l.col in ("etac", "alphac") : _col_delta(l.col)
+end
+# Whether a column is a derivative in δ (of the map without synchrotron motion)
+function _col_delta(col)
+  (col in _W_COLS || col == "slip" || occursin(r"^[rm][1-6]6$", col)) && return true
+  term = _parse_term(col)
+  isnothing(term) || return term[2] > 0 || term[1] in ("slip", "zadv")
+  return startswith(col, "d") && !startswith(col, "dampdec")
+end
+
+_source_order(tw::TwissExpr, leaves) = maximum(l -> last(_leaf_orders(l)), leaves)
 
 # Term selection of a summary value, as getterm
 function Base.getindex(l::_TwissLeaf; delta::Integer=0, J1::Integer=0, J2::Integer=0,
@@ -354,10 +435,13 @@ Base.getindex(a::ExprVector, i::AbstractVector{<:Integer}) = ExprVector(a.v[i])
 Base.getindex(a::ExprVector, ::Colon) = a
 Base.IndexStyle(::Type{ExprVector}) = IndexLinear()
 
-function Base.getindex(c::_TwissExprColumn, args...)
+function Base.getindex(c::_TwissExprColumn, args...; delta::Integer=0, J1::Integer=0, J2::Integer=0,
+                       J3::Integer=0)
   isempty(args) && error("Index the column with a location, e.g. [qd], [5] or [end]")
   locs, one = _column_locations(getfield(c.tw, :bl), _part(c), args...)
-  leaves = LatticeExpr[_TwissLeaf(c.tw, c.col, l[1], l[2], (0, 0, 0, 0)) for l in locs]
+  col = _term_col(c.col, delta, J1, J2, J3)
+  _check_col(col)
+  leaves = LatticeExpr[_TwissLeaf(c.tw, col, l[1], l[2], (0, 0, 0, 0)) for l in locs]
   return one ? only(leaves) : ExprVector(leaves)
 end
 
@@ -369,7 +453,7 @@ An expression ([`LatticeExpr`](@ref)) from a Julia function.
 
 `lazy(f)` is `f()`, a number computed from the lattice itself, e.g. `lazy(() -> qf.Bn1)` for the
 field gradient of `qf`. It is evaluated with the knobs in place, so its derivatives in the knobs
-are exact.
+are exact. What `f` changes in the lattice is only seen in `f` (see `withvalues`).
 
 `lazy(f, args...)` is `f` of the values of the expressions (or numbers) `args`. `f` must compute
 its result from these arguments only.

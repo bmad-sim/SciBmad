@@ -107,9 +107,8 @@ prob
 - {jl}`setknobs!(prob, x)`{py}`sb.setknobs(prob, x)`: sets the knobs
 
 The residuals and the penalty need a problem that `GN` and `LM` can solve: targets, and at most
-one sum of squares to minimize. These functions set the knobs to `x`, so the lattice is
-left at the last `x` an optimizer tried. Finish with {jl}`setknobs!`{py}`sb.setknobs` at the
-solution, as below.
+one sum of squares to minimize. These functions do not change the lattice. Finish with
+{jl}`setknobs!`{py}`sb.setknobs` at the solution, as below.
 
 :::{only} julia
 For example, with `NewtonRaphson` of
@@ -273,15 +272,38 @@ knobs are wrapped by `value` itself, so any value within their bounds is valid.
 
 The knobs are made parameters of the truncated power series that `twiss` computes with (see
 [Parametric Normal Form](parametric-nf.md)), with the truncation orders that the quantities and
-their derivatives need. One `twiss` calculation per lazy twiss then gives the values and all
-derivatives, and the lattice is restored afterwards. While this runs, the lattice holds these
-parameters, so {jl}`optimize!`, `value` and `value_and_jacobian`{py}`sb.optimize`, `sb.value` and
-`sb.value_and_jacobian` must not be used from several threads
-at once on the same lattice.
+their derivatives need. For each lazy twiss, the quantities and the knobs are divided into one or several
+`twiss` calculations, whichever is estimated to be faster. With
+many knobs, the beamline is tracked once without them, and only the elements they change are tracked
+again for each knob, so that the time hardly depends on the number of knobs. If
+Julia has several threads, these calculations run in parallel ({jl}`julia --threads=8`{py}`sb.init(threads=8)`);
+with many knobs, also giving the garbage collector threads can help
+({jl}`julia --threads=8 --gcthreads=8`{py}the environment variable `JULIA_NUM_GC_THREADS=8`).
 
-Making a parameter a knob sets it, as `qf.Kn1 = 0.38` does. If the parameter was set to a deferred
-expression, that dependence is then broken, also by {jl}`value`{py}`sb.value` and
-{jl}`value_and_jacobian`{py}`sb.value_and_jacobian`. To keep it,
+The lattice is not changed by these calculations: the values of the knobs are private to each of them (see
+`withvalues`). Only {jl}`optimize!`{py}`sb.optimize` sets the knobs, once, at its end.
+
+:::{only} julia
+So any number of evaluations and optimizations can run at the same time on the same lattice, in different tasks.
+Optimizations then need `set_knobs=false`, else each would change the lattice under the others. For example, from
+several starting points:
+
+```julia
+starts = [0.34, 0.36, 0.38]
+tasks = [Threads.@spawn withvalues(qf => (; Kn1=k)) do
+           optimize!(prob; set_knobs=false)
+         end for k in starts]
+results = fetch.(tasks)
+setknobs!(prob, results[1].x) # the one chosen
+```
+
+The lattice must not be changed meanwhile. A knob that is a pair of functions, or a property of an object of your
+own, cannot be private: everything sees what it sets. An evaluation with one runs alone and in one thread, while
+others wait. Several simultaneous evaluations whose getters each start one with such a knob are an error. Direct calls of `twiss`, `track` and `dynamic_aperture` in other tasks do not wait: do not mix them with such knobs.
+:::
+
+Setting a knob sets the parameter, as `qf.Kn1 = 0.38` does. If the parameter was set to a deferred
+expression, that dependence is then broken. To keep it,
 vary the variable the expression depends on. Deferred expressions and contexts that knobs act
 through must not be restricted to a number type such as `DefExpr{Float64}` or
 `Context{Float64}`.

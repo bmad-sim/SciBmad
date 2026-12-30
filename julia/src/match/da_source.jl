@@ -57,6 +57,9 @@ _fidelity_keys(::DAExpr) = (:n_turns, :n_r, :max_sig_x, :max_sig_y, :emit_1, :em
                             :sig_pz, :backend, :coordinates_number_type, :delta_dependent_orbits,
                             :min_area)
 
+_at_level(da::DAExpr, fidelity) = isnothing(fidelity) ? da :
+  DAExpr(getfield(da, :bl), merge(getfield(da, :kwargs), Dict{Symbol,Any}(pairs(fidelity))))
+
 # The resolution of the quantity of a leaf (its grid step), with the keyword arguments of the
 # fidelity level fid (nothing for the reach)
 function _resolution(l::_DALeaf, fid)

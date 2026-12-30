@@ -88,7 +88,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
 - **Julia 1.13.3 bug:** a `while` loop inside a `finally` block segfaults when the `try` block
   throws (plain Julia: `try return f() finally while length(v) > n; pop!(v) end end` with
   `f() = error()`; also without `return`; 1.10 is fine). A function called from `finally` that
-  runs the loop works: `withvalues` uses `_pop_to!`. Don't write loops in `finally` blocks.
+  runs the loop works. Don't write loops in `finally` blocks.
 
 ### ESR tracking time
 
@@ -198,8 +198,7 @@ Dec 2026 (BeamTracking 0.10.6, its own vector math `VecMath` instead of SIMDMath
 Linux); on x86 with Julia 1.13, 4 `ibs_gauss` cases differ by ~5e-20 (open).
 
 Open items:
-- GTPSA aborts the Julia process (no exception) when two Descriptors are mixed or an invalid
-  monomial is indexed. A Float64 stored next to a TPS in a parameter group is converted with
+- GTPSA 2 throws `GTPSAError` when two Descriptors are mixed (GTPSA 1 ended the Julia process). A Float64 stored next to a TPS in a parameter group is converted with
   `GTPSA.desc_current`, so the Descriptor used for parameters must be the current one when they
   are set (creating another Descriptor in between changes it). Setting a number back into a
   parameter group that held a TPS keeps the TPS type: `scalarize!(ele)` (20 µs) is needed.
@@ -398,7 +397,10 @@ Open items:
   equal on the testset's ring (coasting and 6D, a setting without closed orbit), all entries
   equal to Float64. Needs BatchSolve 0.1.10 (PR #42, not released); no Metal test on
   CI. Speed against the CPU closed orbit not measured yet.
-- `twiss` without `order` and `chrom` takes the orders the columns need (`_twiss_auto_orders`,
+- (Until 0.9; since 0.10 the columns always set the lowest orders, `order` is the power of the phase
+  space variables, `chrom` the number of δ-derivatives, and an m-th amplitude derivative needs
+  `order` = 2m+1: `agents/twiss.md`, `_col_orders`, `_term_orders`.)
+  `twiss` without `order` and `chrom` takes the orders the columns need (`_twiss_auto_orders`,
   from `_col_order` as `TwissExpr`): driving terms raise `order`, the other columns `chrom`; with
   synchrotron motion both. Default columns: order 1 (bitwise unchanged). Summary values (e.g. the
   chromaticities) still need `chrom` given. A term of an amplitude-dependent value that the
@@ -411,7 +413,7 @@ Open items:
   (`degree0` = 0 in `AmplitudeDependentValue`, 1 otherwise): measured on a coasting and a 6D ring
   (11 terms, 14 settings), the rule accepts only exact values and rejects every wrong one; with
   the orbital rule `getterm(qspin, delta=1, J1=1)` at order 3 was rejected (nonlinear-twiss
-  notebook). Damping has no amplitude terms (no nonlinear normal form with damping).
+  notebook). With damping there are amplitude terms since 0.10.
   `TwissExpr` takes the same order (`_leaf_order`; tested, one order lower fails 2 checks).
   Terms (maintainer, Nov 2026): indexing an amplitude-dependent value gives a derivative,
   `q1[delta=2]` = ∂²q1/∂δ² (the coefficient times the factorials; first-order terms are
@@ -423,8 +425,7 @@ Open items:
   `minimize` expression into its real and imaginary parts automatically (smooth residuals; `abs`
   has a kink at 0) — measure against `abs` on a sextupole match first. The table column type
   is `TwissColumn` (was `TwissColumnVector`; `TwissExpr`'s internal one is `_TwissExprColumn`),
-  and the tracking types are `TrackResult`, `TrackConfig`, `TrackColumn` (Nov 2026). `Experimental` (`one-torus.jl`, `coord == 0`
-  with `ais`) uses `tw.table.a[1]`, which does not exist (`tw.df`). `max_one_torus(…;
+  and the tracking types are `TrackResult`, `TrackConfig`, `TrackColumn` (Nov 2026). `max_one_torus(…;
   verbose=false)` still prints every turn.
 - Precompile workload and MatrixKick's two paths (Nov 30 2026): an upright quadrupole (also
   Kn1 < 0) compiles the plane-by-plane kernel (`ks1 = nothing`), a skew or tilted one the coupled
