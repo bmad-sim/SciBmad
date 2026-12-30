@@ -76,12 +76,12 @@ cells.context.ksd2 = 0.0
 Only the sextupoles of the first cell are on. They make the chromaticities positive:
 
 ```{code-cell} julia
-tw0 = twiss(cells; chrom=2, at=[])
+tw0 = twiss(cells; chrom=1, at=[])
 tw0.dq1, tw0.dq2
 ```
 
 ```{code-cell} python
-tw0 = sb.twiss(cells, chrom=2, at=[])
+tw0 = sb.twiss(cells, chrom=1, at=[])
 tw0.dq1, tw0.dq2
 ```
 

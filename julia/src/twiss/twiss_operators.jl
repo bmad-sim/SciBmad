@@ -820,7 +820,7 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   if iscoasting(twi)
     z0 = scalar(twi.a0[j].v[5]) - scalar(twi.a0[1].v[5]) # Δz of the orbit, which phi3 does not contain
     if TI.is_tps(phi3) isa TI.IsTPS
-      return TI.deriv((z0 + phi3) / beta, 6)
+      return TI.deriv(_cut_slip((z0 + phi3) / beta), 6)
     else # phi3 is the derivative of Δz, and that of 1/β is -tilde_m^2*beta/rel_p^3
       return phi3 / beta - z0*tilde_m*tilde_m*beta/rel_p^3
     end

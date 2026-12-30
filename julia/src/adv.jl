@@ -16,9 +16,14 @@ struct AmplitudeDependentValue
   coast::Bool
   # Degree in the phase space variables of the map terms that give the value without amplitudes:
   # 1 for the orbital tunes and the slip (from the linear part of the map), 0 for the spin tune
+  # (0 too for the slip of a coasting beam, from the part of z without the variables)
   degree0::Int
+  # Derivatives in δ already taken: 1 for the slip factor and the momentum compaction of a coasting
+  # beam (of the change of z in a turn)
+  delta0::Int
 end
-AmplitudeDependentValue(taylor_series, coast) = AmplitudeDependentValue(taylor_series, coast, 1)
+AmplitudeDependentValue(taylor_series, coast, degree0=1) =
+  AmplitudeDependentValue(taylor_series, coast, degree0, 0)
 
 Base.getindex(a::AmplitudeDependentValue; delta::Integer=0, J1::Integer=0, J2::Integer=0,
               J3::Integer=0, as_taylor_series::Bool=false) =
@@ -36,8 +41,8 @@ getterm(a::AmplitudeDependentValue; delta::Integer=0, J1::Integer=0, J2::Integer
 function getterm(x::Real; delta::Integer=0, J1::Integer=0, J2::Integer=0, J3::Integer=0,
                  as_taylor_series::Bool=false)
   delta == J1 == J2 == J3 == 0 && return x
-  error("This value is a number, computed at the truncation order 1: its terms in δ and in the ",
-        "amplitudes need `chrom` (δ) or `order` (the amplitudes) of at least 2")
+  error("This value is a number, computed without derivatives in δ and in the amplitudes: they need ",
+        "`chrom` (δ) of at least 1 or `order` (the amplitudes) of at least 2")
 end
 function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylor_series}
   if a.coast && J3 != 0
@@ -62,18 +67,19 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   if !TI.isvalidm(tps, mono)
     error(lazy"Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): GTPSA truncation order(s) must be higher")
   end
-  # The term comes from terms of the map of degree n = degree0 + delta + 2(J1 + J2 + J3) (the
-  # tunes are cut below the maximum order): a term in δ alone needs the maximum order n and δ to
-  # the power delta, a term in the amplitudes all phase space variables to order n (with lower
-  # orders of some variables it is inexact). With lower truncation orders it would be zero or
-  # wrong, silently
-  n = a.degree0 + delta + 2*(J1 + J2 + J3)
-  if TI.totalord(tps) < n || (a.coast && !_has_power(tps, 6, delta)) ||
-     (J1 + J2 + J3 > 0 && !all(i -> _has_power(tps, i, n), 1:(a.coast ? 4 : 6)))
+  # The term comes from terms of the map of order v = degree0 + 2(J1 + J2 + J3) in the phase space
+  # variables and d = delta (+ delta0) in δ. With lower truncation orders it would be zero or wrong,
+  # silently
+  v = a.degree0 + 2*(J1 + J2 + J3)
+  d = delta + a.delta0
+  s = v + d
+  if a.delta0 == 1 && J1 + J2 > 0
+    d += 1 # (canonise finds the change of z with J from that of the phase with δ: ∂²φ/∂δ² for the slip)
+  end
+  if !_has_orders(tps, a.coast, v, d, s)
     error(LazyString(
       lazy"The term (delta=$delta, J1=$J1, J2=$J2, J3=$J3) is not resolved by the truncation: ",
-      J1 + J2 + J3 == 0 ? lazy"it needs `chrom` (or `order`) of at least $n" :
-                          lazy"it needs `order` of at least $n"))
+      _orders_needed(a.coast, v, d, s)))
   end
 
   if !as_taylor_series
@@ -102,6 +108,28 @@ _tpsa_value(::Val{tpsa}) where {tpsa} = tpsa
 
 # Whether the TPSA (of the TPS t, or defined by t) has the n-th power of the i-th differential
 _has_power(t, i, n) = TI.isvalidm(t, [k == i ? n : 0 for k in 1:TI.ndiffs(t)])
+
+# Whether the TPSA (as in _has_power) resolves a quantity from terms of the map of order v in the
+# phase space variables (without δ if coast) and d in δ, of total order s: for a coasting beam each
+# variable but z (on which only z itself depends) to the power v, times δ^(s-v), and δ^d
+function _has_orders(t, coast, v, d, s)
+  coast || return all(i -> _has_power(t, i, max(v, s)), 1:6)
+  n = TI.ndiffs(t)
+  return _has_power(t, 6, d) && all(1:4) do i
+    TI.isvalidm(t, [k == i ? v : k == 6 ? max(s - v, 0) : 0 for k in 1:n])
+  end
+end
+function _orders_needed(coast, v, d, s)
+  coast || return lazy"it needs `order` of at least $(max(v, s))"
+  chrom = max(d - 1, s - max(v, 1)) # (_explicit_orders)
+  return v <= 1 ? lazy"it needs `chrom` of at least $chrom" :
+         chrom <= 0 ? lazy"it needs `order` of at least $v" :
+                      lazy"it needs `order` of at least $v and `chrom` of at least $chrom"
+end
+# The orders (v, d, s) (as _col_orders) of the keywords order and chrom: every quantity with chrom
+# derivatives in δ. The dispersion, the slip and r_i6 are derivatives in δ themselves (of the orbit and of
+# z): δ to one order more
+_explicit_orders(order, chrom) = (order, chrom + 1, order + chrom)
 
 subscript(i) = join(Char(0x2080 + d) for d in reverse!(digits(i)))
 
