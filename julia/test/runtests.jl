@@ -2513,10 +2513,10 @@ using Test
     a, b = [twiss(mixed(prms(D); by_parameters, cavity=(; harmon=10)); tpsa=D, cols=["x", "py"], at=[4, 8]).df for by_parameters in (false, true)]
     @test all(isapprox(numbers(a[r, c]), numbers(b[r, c]); rtol=1e-8, atol=1e-10) for r in 1:2, c in ("x", "py"))
 
-      # It is taken when it should be. (Not with lengths, products of parameters, or a function of the user)
+      # It is taken when it should be. (Not with products of parameters, or a function of the user)
     function elements(bl, D; rf=false)
       eye = SciBmad._twiss_make_identity(zeros(1, 6), D, Val(!rf), Val(false))
-      found = SciBmad._elements_with_parameters(bl, eye, rf, 1, bl.p_over_q_ref)
+      found = SciBmad._elements_with_parameters(bl, eye, rf, 1, 0.0, bl.p_over_q_ref)
       return isnothing(found) ? nothing : found[1]
     end
     D = first_order(2)
@@ -2563,6 +2563,40 @@ using Test
     l = cells()
     tw = lz_twiss(l; rf_on=false, initial=start)
     @test SciBmad.value_and_jacobian([tw.beta1[5], tw.z[9]], [@knob(l.line[2].Kn2)])[2][:, 1] ≈ (f(1e-3) - f(-1e-3))/2e-3 rtol=1e-6
+  end
+
+  @testset "Lattice parameters to first order from one tracking, lengths" begin
+      # The position s and the reference time behind the element change too (at 50 MeV without synchrotron motion, where the
+      # slip needs them). Against tracking the parameters, and finite differences
+    function ring(x; by_parameters=false, rf=false)
+      line = [Quadrupole(Kn1=0.36 + x[1], L=0.5, n_steps=2), Drift(L=0.7 + x[2]), Sextupole(Kn2=1.2, L=0.2),
+              SBend(L=1.2 + x[3], g_ref=pi/24/1.2, Kn0=pi/24/1.2), Drift(L=0.4 + x[2]), Quadrupole(Kn1=-0.34, L=0.5 + x[4], n_steps=2),
+              Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.7), Kicker(Kn0L=1e-4, L=0.1)]
+      rf && push!(line, RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition))
+      by_parameters && push!(line, Marker(transport_map=(v, q, p=nothing) -> (v, q)))
+      return Beamline(line; species_ref=Species("electron"), E_ref=rf ? 5e9 : 5e7)
+    end
+    numbers(x) = x isa GTPSA.TPS ? [x[i] for i in 0:numcoefs(x)-1] : [x]
+    numbers(x::AmplitudeDependentValue) = numbers(x.taylor_series)
+    for rf in (false, true), o in (2, 3)
+      D = Descriptor(6, o; np=4, po=1, ko=1, to=o, no=[fill(o, 6); fill(1, 4)])
+      cols = [["beta1", "alpha2", "phi1", "x", "c12", "r12", "n0x", "lx", "phispin"]; rf ? ["phi3"] : ["dx", "slip", "z"];
+              o == 3 && !rf ? ["dbeta1", "slip[J1=1]"] : String[]]
+      a, b = [twiss(ring(prms(D); by_parameters, rf); rf_on=rf, spin=true, tpsa=D, cols, at=[1, 3, (1.0, 5.0), 8]) for by_parameters in (false, true)]
+      worst(c) = maximum(maximum(abs, numbers(x) - numbers(y)) for (x, y) in zip(a.df[!, c], b.df[!, c]))/maximum(maximum(abs, numbers(y)) for y in b.df[!, c])
+      @test maximum(worst, [cols; "s"]) < 1e-10
+      @test all(isapprox(numbers(a.summ.sdict[k]), numbers(b.summ.sdict[k]); rtol=1e-10) for k in keys(a.summ.sdict))
+    end
+      # The elements behind a changed length are not among those that have a parameter
+    D = Descriptor(6, 2; np=4, po=1, ko=1, to=2, no=[fill(2, 6); fill(1, 4)])
+    bl = ring(prms(D))
+    eye = SciBmad._twiss_make_identity(zeros(1, 6), D, Val(true), Val(false))
+    @test SciBmad._elements_with_parameters(bl, eye, false, 1, zero(prms(D)[1]), bl.p_over_q_ref)[1] == [1, 2, 4, 5, 6]
+    bl = ring(zeros(4))
+    tw = lz_twiss(bl; rf_on=false)
+    f(x) = (t = twiss(ring([0, 0, 0, x]); rf_on=false, cols=["beta1", "slip", "s"], at=[9], base_cols=String[]); [t.q1, t.df.beta1[1], t.df.slip[1], t.etac, t.df.s[1]])
+    @test SciBmad.value_and_jacobian([tw.q1, tw.beta1[9], tw.slip[9], tw.etac, tw.s[9]], [@knob(bl.line[6].L)])[2][:, 1] ≈
+          (8*(f(1e-4) - f(-1e-4)) - (f(2e-4) - f(-2e-4)))/12e-4 rtol=1e-7
   end
 
   @testset "z without synchrotron motion" begin
