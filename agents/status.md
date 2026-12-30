@@ -88,7 +88,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
 - **Julia 1.13.3 bug:** a `while` loop inside a `finally` block segfaults when the `try` block
   throws (plain Julia: `try return f() finally while length(v) > n; pop!(v) end end` with
   `f() = error()`; also without `return`; 1.10 is fine). A function called from `finally` that
-  runs the loop works: `withvalues` uses `_pop_to!`. Don't write loops in `finally` blocks.
+  runs the loop works. Don't write loops in `finally` blocks.
 
 ### ESR tracking time
 
