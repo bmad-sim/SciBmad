@@ -435,6 +435,16 @@ twl = twiss(fodo, spin=true, spin_phase=shortest)
 extrema(twl.lx[:])                           # (1, 1)
 ```
 
+```{code-cell} python
+def shortest(p):
+    n0, l0, m0 = (np.array([v[0], v[1], v[2]]) for v in (p.n0, p.l0, p.m0))
+    l = np.array([1, 0, 0]) - n0[0]/(1 + n0[1])*(n0 + np.array([0, 1, 0]))
+    return np.arctan2(-l @ m0, l @ l0)/(2*np.pi)
+
+twl = sb.twiss(fodo, spin=True, spin_phase=shortest)
+print(min(twl.lx[:]), max(twl.lx[:]))        # 1.0 1.0
+```
+
 `phispin` has derivatives with respect to δ and the amplitudes, as the
 [phase advances](#twiss.advances).
 

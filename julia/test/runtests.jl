@@ -398,7 +398,8 @@ using Test
       to = twiss(ring; rf_on, a_initial=a)
       @test isodd(SciBmad.NonlinearNormalForm.nvars(a)) == !rf_on
       @test isnothing(a.q) == !spin
-      for c in names(tw.df) # (the summary values, e.g. the spin tune, are one-turn quantities)
+      # (the summary values, e.g. the spin tune, are one-turn quantities, and so are the spin directions l and m)
+      for c in filter(!in(("lx", "ly", "lz", "mx", "my", "mz")), names(tw.df))
         x = tw.df[!, c]
         x isa AbstractVector{<:Real} || continue
         @test to.df[!, c] ≈ x atol=1e-11
@@ -2157,9 +2158,12 @@ using Test
       df = twiss(mk(cell()); rf_on=false, spin=true, as_taylor_series=true, cols=lnm, at, kw...).df
       worst = 0.0
       for c in lnm, i in 1:4
-        SciBmad.TI.foreach_term(df[i, c]) do mono, v
-          y = full[i, c][Int.(mono)]
-          worst = max(worst, abs(v - y)/max(1, abs(y)))
+        v = get(kw, :order, 1)
+        for m in Iterators.product(0:v, 0:v, 0:v, 0:v, 0:get(kw, :chrom, 0)) # (also the terms that are 0)
+          sum(m[1:4]) <= v || continue
+          mono = [m[1:4]..., 0, m[5]]
+          y = full[i, c][mono]
+          worst = max(worst, abs(df[i, c][mono] - y)/max(1, abs(y)))
         end
       end
       @test worst < 1e-7
@@ -2187,6 +2191,9 @@ using Test
     @test_throws "spin=true" twiss(ring; rf_on=false, cols=["phispin"])
     @test_throws "spin=true" twiss(ring; rf_on=false, spin_phase=wave)
     @test_throws "spin tune" twiss(ring; rf_on=false, spin=true, spin_phase=p -> 0.3*p.s/p.C)
+    @test_throws "[0, 0, 0, 0, 0, 1]" twiss(ring; rf_on=false, spin=true, chrom=1, spin_phase=p -> scalar(p.qspin)*p.s/p.C)
+      # (at a high order in δ the terms are large, and their rounding errors too)
+    @test twiss(ring; rf_on=false, spin=true, tpsa=Descriptor(5, 1; np=1, po=8, to=8), cols=["phispin"], spin_phase=shortest) isa Twiss
   end
 
   @testset "z without synchrotron motion" begin

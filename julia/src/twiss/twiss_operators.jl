@@ -1034,14 +1034,20 @@ function _phispin(j, twi, cache, ::Val{as_tps}) where {as_tps}
   return as_tps ? psi : scalar(psi)
 end
 
-# l and m are periodic if ψ changes by the spin tune from the start to the end, up to whole turns
+# l and m are periodic if ψ changes by the spin tune from the start to the end, up to whole turns: every term of it, up
+# to rounding errors (relative, as the terms grow with the order)
 function _check_spin_phase(twi)
-  psi = [_phispin(j, twi, (; tps=Dict{Symbol,Any}()), Val{true}()) for j in (1, length(twi.s))]
-  d = psi[2] - psi[1] - twi.r_and_tunes[2][end]
+  psi1, psi2 = [_phispin(j, twi, (; tps=Dict{Symbol,Any}()), Val{true}()) for j in (1, length(twi.s))]
+  tune = twi.r_and_tunes[2][end]
+  d = psi2 - psi1 - tune
   d -= round(scalar(d))
-  TI.norm_tps(d) < 1e-6 || error(LazyString("`spin_phase` changes by ", scalar(psi[2] - psi[1]), " from the start to the ",
-    "end of the table. It must be the spin tune ", scalar(twi.r_and_tunes[2][end]), " up to a whole number, also as a ",
-    "function of δ and the parameters: else l and m are not periodic"))
+  TI.foreach_term(d) do mono, v
+    scale = maximum(t -> abs(TI.getm(t, mono)), (psi1, psi2, tune))
+    abs(v) <= 1e-8*max(scale, all(iszero, mono) ? 1 : 0) || error(LazyString("`spin_phase` must change by the spin tune ",
+      "from the start to the end of the table, up to a whole number, also as a function of δ and the parameters: else l ",
+      "and m are not periodic. The term ", Int.(mono), " (the powers of the differentials) changes by ",
+      TI.getm(psi2, mono) - TI.getm(psi1, mono), ", that of the spin tune is ", TI.getm(tune, mono)))
+  end
 end
 
 @inline _n0x(j, twi, cache, ::Val{as_tps}) where {as_tps} = _n0k(j, twi, cache, Val{as_tps}(), 1)

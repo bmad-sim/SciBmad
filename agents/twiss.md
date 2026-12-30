@@ -221,6 +221,17 @@ values kept alive for the save). With it off the kernels' native code is identic
   order above 1) lacked the sine: -0.666 instead of 0.0205 on a small ring. Fixed; values and
   derivatives in quadrupole strengths, a length and the RF voltage agree with differences.
 
+### Spin directions (Dec 2026)
+
+- At the rows only the orbital part of `a` is canonised (`_canonise_orbit`): NNF's rule for the spin is not defined
+  where n0 = -ŷ (between two snakes). So the spin part of `a` at a row turns x̂, ŷ, ẑ to the frame transported from the
+  start: `l0`, `n0`, `m0` on the closed orbit. `l` and `m` are these turned back by ψ (`_phispin`).
+- In a ring the spin is canonised once, at the start, with `canonise` at least 1: else the derivatives of l and m in δ
+  and in parameters are wrong. With it they need no higher orders than those of n0.
+- With damping: ψ is a function of the amplitudes at the start, `a` at the row one of the smaller amplitudes there
+  (`damped` in `_lm`). And the canonisation, a rotation by K(J), changes the amplitude part of the spin tune, as J is
+  smaller after a turn: the tunes are read from the canonised `a` (`_r_tunes`).
+
 ### NonlinearNormalForm facts
 
 - `factorise_a0(a)` (Nov 2026, NNF after 0.5.5, exported): `factorise`'s first factor `a0` alone
