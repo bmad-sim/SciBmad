@@ -957,76 +957,92 @@ end
 @inline _zy( j, twi, cache, ::Val{as_tps}) where {as_tps} = _zeta(j, twi, cache, Val{as_tps}(), 3)
 @inline _zpy(j, twi, cache, ::Val{as_tps}) where {as_tps} = _zeta(j, twi, cache, Val{as_tps}(), 4)
 
+# The spin part of a at the row, as a function of the coordinates around the closed orbit: the quaternion that turns
+# x̂, ŷ, ẑ to l, n, m, but for the spin phase, which is still in it (_canonise). So on the closed orbit it turns them to
+# l0, n0, m0, transported by the spin from the start.
+function _spin_frame(j, twi, cache)
+  isnothing(twi.fac[j].a.q) && error("Unable to compute the spin directions: please set `spin=true`")
+  if !haskey(cache.tps, :spin0)
+    b = inv(twi.a0[j]) ∘ twi.fac[j].a
+    q = one(b).q
+    TI.compose!(q, b.q, inv(b).v)
+    cache.tps[:spin0], cache.tps[:spin1], cache.tps[:spin2], cache.tps[:spin3] = q.q0, q.q1, q.q2, q.q3
+  end
+  return cache.tps[:spin0], cache.tps[:spin1], cache.tps[:spin2], cache.tps[:spin3]
+end
+
+# The component k of x̂ (axis 1), ŷ (2) or ẑ (3) turned by the quaternion
+function _turned_axis((q0, q1, q2, q3), axis, k)
+  axis == k && return axis == 1 ? 1 - 2*(q2*q2 + q3*q3) : axis == 2 ? 1 - 2*(q1*q1 + q3*q3) : 1 - 2*(q1*q1 + q2*q2)
+  a, b = (q1, q2, q3)[axis], (q1, q2, q3)[k]
+  c = (q1, q2, q3)[6-axis-k]
+  return mod(k - axis, 3) == 1 ? 2*(a*b + q0*c) : 2*(a*b - q0*c)
+end
+
 function _nk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
-  if k == 1
-    sym = :nx
-  elseif k == 2
-    sym = :ny
-  elseif k == 3
-    sym = :nz
-  else
-    error("ISF index must be between 1 and 3")
-  end
+  n = _turned_axis(_spin_frame(j, twi, cache), 2, k)
+  return as_tps ? n : scalar(n)
+end
 
-  if isnothing(twi.fac[j].a.q)
-    error("Unable to compute the invariant spin field n: please set `spin=true`")
-  end
+# l0, n0, m0: on the closed orbit (a function of δ and the parameters)
+function _frame0(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
+  u = _turned_axis(_spin_frame(j, twi, cache), axis, k)
+  return as_tps ? _linear_coefficient(u, 0, nvars(twi)) : scalar(u)
+end
+_n0k(j, twi, cache, vas_tps, k) = _frame0(j, twi, cache, vas_tps, 2, k)
 
-  if !haskey(cache.tps, sym)
-    if !haskey(cache.persistent_map, :i2)
-      i2 = zero(twi.fac[j].a)
-      NNF.setray!(i2.v; v_matrix=I)
-      TI.seti!(i2.q.q2, 1, 0)
-      cache.persistent_map[:i2] = i2
-    else
-      i2 = cache.persistent_map[:i2]
+# l and m: the spin phase ψ turned back. It is a function of the amplitudes (in phasors) at the start, as the phases. With
+# damping those at the row are smaller: ζ exp(-damp)
+function _lm(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
+  q = _spin_frame(j, twi, cache)
+  l, m = _turned_axis(q, 1, k), _turned_axis(q, 3, k)
+  if as_tps && !haskey(cache.tps, :cos_spin)
+    b = inv(twi.a0[j]) ∘ twi.fac[j].a
+    to_start = ci_map(b)
+    if !isnothing(twi.damp1)
+      damped = one(to_start)
+      for (k, damp) in enumerate((twi.damp1[j], twi.damp2[j], twi.damp3[j])), i in (2k-1, 2k)
+        damped.v[i] *= exp(-damp)
+      end
+      to_start = inv(damped) ∘ to_start
     end
-
-    a = twi.fac[j].a
-    a0 = twi.a0[j]
-    a_isf = inv(a0) ∘ a
-    ai_isf = inv(a_isf)
-
-    n = a_isf ∘ i2 ∘ ai_isf
-    cache.tps[:nx] = n.q.q1
-    cache.tps[:ny] = n.q.q2
-    cache.tps[:nz] = n.q.q3
+    psi = 2*pi*(real(_phispin(j, twi, cache, Val{true}()) ∘ to_start) ∘ inv(b))
+    cache.tps[:cos_spin], cache.tps[:sin_spin] = cos(psi), sin(psi)
   end
-
-  return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+  c, s = as_tps ? (cache.tps[:cos_spin], cache.tps[:sin_spin]) :
+                  reverse(sincospi(2*_phispin(j, twi, cache, Val{false}())))
+  l, m = as_tps ? (l, m) : (scalar(l), scalar(m))
+  return axis == 1 ? c*l - s*m : s*l + c*m
 end
 
-function _n0k(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
-  if k == 1
-    osym = :nx
-  elseif k == 2
-    osym = :ny
-  elseif k == 3
-    osym = :nz
+# The spin phase ψ: that of the keyword on the closed orbit, and the part of the spin tune with the amplitudes in
+# proportion to s. (So l and m are periodic in all of phase space)
+function _phispin(j, twi, cache, ::Val{as_tps}) where {as_tps}
+  isnothing(twi.fac[j].a.q) && error("Unable to compute the spin phase: please set `spin=true`")
+  isnothing(twi.r_and_tunes) && error("The spin directions l and m and `phispin` need a periodic table, as an open line ",
+                                      "has no spin tune: use l0 and m0")
+  tune = twi.r_and_tunes[2][end]
+  C, s = twi.s[end] - twi.s[1], twi.s[j] - twi.s[1]
+  fraction = scalar(C) == 0 ? zero(C) : s/C # (a line without length: l0 and m0)
+  if isnothing(twi.spin_phase)
+    psi = tune*fraction
   else
-    error("ISF index must be between 1 and 3")
+    qspin = _linear_coefficient(tune, 0, nvars(twi))
+    l0, n0, m0 = ntuple(axis -> SVector(ntuple(k -> _frame0(j, twi, cache, Val{true}(), axis, k), 3)), 3)
+    psi = twi.spin_phase((; s, C, qspin, l0, n0, m0)) + (tune - qspin)*fraction
   end
-
-  if !haskey(cache.tps, osym)
-    n0k = _nk(j, twi, cache, Val{as_tps}(), k)
-  else
-    n0k = cache.tps[osym]
-  end
-
-  if !as_tps
-    return scalar(n0k)
-  end
-
-  # Get parameter-dependent part only
-  if !haskey(cache.persistent_map, :tmp1)
-    cache.persistent_map[:tmp1] = zero(twi.fac[j].a)
-  end
-  tmp1 = cache.persistent_map[:tmp1]
-  NNF.clear!(tmp1)
-  TI.seti!(tmp1.q.q0, 1, 0)
-  return n0k ∘ tmp1
+  return as_tps ? psi : scalar(psi)
 end
-  
+
+# l and m are periodic if ψ changes by the spin tune from the start to the end, up to whole turns
+function _check_spin_phase(twi)
+  psi = [_phispin(j, twi, (; tps=Dict{Symbol,Any}()), Val{true}()) for j in (1, length(twi.s))]
+  d = psi[2] - psi[1] - twi.r_and_tunes[2][end]
+  d -= round(scalar(d))
+  TI.norm_tps(d) < 1e-6 || error(LazyString("`spin_phase` changes by ", scalar(psi[2] - psi[1]), " from the start to the ",
+    "end of the table. It must be the spin tune ", scalar(twi.r_and_tunes[2][end]), " up to a whole number, also as a ",
+    "function of δ and the parameters: else l and m are not periodic"))
+end
 
 @inline _n0x(j, twi, cache, ::Val{as_tps}) where {as_tps} = _n0k(j, twi, cache, Val{as_tps}(), 1)
 @inline _n0y(j, twi, cache, ::Val{as_tps}) where {as_tps} = _n0k(j, twi, cache, Val{as_tps}(), 2)
@@ -1035,6 +1051,19 @@ end
 @inline _nx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 1)
 @inline _ny(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 2)
 @inline _nz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 3)
+
+@inline _lx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 1, 1)
+@inline _ly(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 1, 2)
+@inline _lz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 1, 3)
+@inline _mx(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 3, 1)
+@inline _my(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 3, 2)
+@inline _mz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _lm(j, twi, cache, Val{as_tps}(), 3, 3)
+@inline _l0x(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame0(j, twi, cache, Val{as_tps}(), 1, 1)
+@inline _l0y(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame0(j, twi, cache, Val{as_tps}(), 1, 2)
+@inline _l0z(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame0(j, twi, cache, Val{as_tps}(), 1, 3)
+@inline _m0x(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame0(j, twi, cache, Val{as_tps}(), 3, 1)
+@inline _m0y(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame0(j, twi, cache, Val{as_tps}(), 3, 2)
+@inline _m0z(j, twi, cache, ::Val{as_tps}) where {as_tps} = _frame0(j, twi, cache, Val{as_tps}(), 3, 3)
 
 # Without the terms that the Montague functions lack: β and α are known where the product with the
 # variable 2k-1 is in the TPSA, their derivatives in δ where that with δ and the variable 2k-1 is

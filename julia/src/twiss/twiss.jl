@@ -148,8 +148,15 @@ keyword arguments:
 - `v0`: Initial guess for the closed orbit finder if `a_initial` is not provided, else setting this 
     will override the orbit expansion origin coordinates in `a_initial.v0`. Not with `initial`,
     which gives the orbit.
-- `spin::Bool`: If `true`, spin is included in the Twiss calculation. Default is `false`, or `true` if 
+- `spin::Bool`: If `true`, spin is included in the Twiss calculation: the spin tune, and `n0x` ... `n0z`, `dnx` ... `dnz`,
+    `lx` ... `mz` in the default table (`lx` ... `mz` not for an open line). Default is `false`, or `true` if 
     `a_initial` includes spin.
+- `spin_phase`: The spin phase `phispin`, which chooses the periodic spin directions l and m: a function of `p`, with
+    the fields `p.s` (from the start of the table), `p.C` (the length of the table, for a ring the circumference),
+    `p.qspin` (the spin tune) and the vectors `p.n0`, `p.l0`, `p.m0`, that returns the phase on the closed orbit in
+    units of 2π. From the start to the end it must change by `p.qspin`, up to a whole number. (They can be Taylor
+    series in δ and parameters. The part of the spin tune that depends on the amplitudes is added in proportion to
+    `p.s`.) Default is `p.qspin*p.s/p.C`. See the columns `lx` and `phispin` in the extended help.
 - `base_cols`: A vector of "base columns", that will always be included in the Twiss dataframe regardless 
     of what is specified in `cols`. Defaults to the global variable `SciBmad.base_cols`, which defaults 
     to `["index", "name", "kind", "s"]`.
@@ -209,6 +216,15 @@ linear dispersion).
 - `n0x`    : Closed orbit periodic spin direction x-component
 - `n0y`    : Closed orbit periodic spin direction y-component
 - `n0z`    : Closed orbit periodic spin direction z-component
+- `l0x`, `l0y`, `l0z`, `m0x`, `m0y`, `m0z`: Two spin directions on the closed orbit orthogonal to n0 and to each
+    other, transported by the spin from the start of the table (not periodic)
+- `lx`, `ly`, `lz`, `mx`, `my`, `mz`: The two directions orthogonal to the invariant spin field n that complete the
+    invariant frame field (l, n, m): one-turn periodic functions of phase space. On the closed orbit they are l0 and m0
+    turned back by the spin phase: l = cos(2πψ) l0 - sin(2πψ) m0 and m = sin(2πψ) l0 + cos(2πψ) m0, with ψ = `phispin`.
+    By default ψ = qspin⋅s/C, so that a spin precesses at a constant rate around n0 with respect to l and m
+    (Hoffstaetter, _High-Energy Polarized Proton Beams_, Eq. (2.50)). Another choice of ψ (`spin_phase`) gives other
+    l and m, but the same n, l0, m0 and spin tune
+- `phispin`: The spin phase ψ in units of [2π] (periodic tables only, see `lx`)
 - `N`      : N matrix of the Sagan-Rubin coupling formalism
 - `Vi`     : V⁻¹ matrix of the Sagan-Rubin coupling formalism
 - `c11`    : [1,1] component of the Sagan-Rubin coupling matrix C
@@ -268,6 +284,7 @@ function twiss(
 
   # The lattice functions to compute
   spin::Bool      = isnothing(a_initial) ? false : !isnothing(a_initial.q),
+  spin_phase      = nothing, # (nothing: qspin*s/C)
   base_cols       = SciBmad.base_cols,
   cols            = nothing, # (de_moivre ? DE_MOIVRE : TENG_EDWARDS)..., (spin ? SPIN : Function[])...],\
   as_taylor_series::Union{Nothing,Bool} = nothing, # nothing = auto-select (if nn > 6, true, else false)
@@ -293,7 +310,7 @@ function twiss(
     at_part = _Locations([i == -1 || i == i_stop ? (-1, 0) : (i - i_start + 1, k)
                           for (i, k) in locs])
     tw = twiss(part; at=at_part, in_body_coordinates, rf_on, order, chrom, tpsa,
-               initial, a_initial, damping, delta0, v0, spin, base_cols, cols, as_taylor_series,
+               initial, a_initial, damping, delta0, v0, spin, spin_phase, base_cols, cols, as_taylor_series,
                coast_tol, symplectic_tol, batch_index)
     return _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
   end
@@ -347,11 +364,14 @@ function twiss(
     end
   end
 
+  isnothing(spin_phase) || spin && isnothing(a_initial) ||
+    error("`spin_phase` is for the spin directions l and m of a periodic table: it needs `spin=true`, and no `a_initial`")
   if spin
-    spinregex = r"^(?:nx|ny|nz|n0x|n0y|n0z|d(?:nx|ny|nz|n0x|n0y|n0z)(?:_[1-9])?)$"
+    spinregex = r"^(?:phispin|[lmn]0?[xyz]|d(?:phispin|[lmn]0?[xyz])(?:_[1-9])?)$"
     if !any(x->occursin(spinregex, x), cols)
       # Then add default cols:
-      cols = vcat(cols, ["n0x", "n0y", "n0z", "dnx", "dny", "dnz"])
+      cols = vcat(cols, ["n0x", "n0y", "n0z", "dnx", "dny", "dnz"],
+                  isnothing(a_initial) ? ["lx", "ly", "lz", "mx", "my", "mz"] : String[]) # (l and m are periodic)
     end
   end
 
@@ -428,7 +448,7 @@ function twiss(
   return Base.invokelatest(_twiss_core, Val(coast), Val(spin), Val(as_taylor_series),
     (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
        ele_steps, rows, include_start, include_end, a_initial, tpsa,
-       v0_and_coast, delta_orbit, coast_tol, damping, symplectic_tol, base_cols, cols, orbit_only,
+       v0_and_coast, delta_orbit, coast_tol, spin_phase, damping, symplectic_tol, base_cols, cols, orbit_only,
        transfer))::Twiss
 end
 
@@ -436,7 +456,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                      setup) where {coast, spin, as_taylor_series}
   (; bl, p_over_q_ref, rf_on, batch_index, in_body_coordinates, s, idxs, names, kinds, step_save,
      ele_steps, rows, include_start, include_end, a_initial, tpsa, v0_and_coast,
-     delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer, coast_tol) = setup
+     delta_orbit, damping, symplectic_tol, base_cols, cols, orbit_only, transfer, coast_tol, spin_phase) = setup
   beta_gamma_ref = Vector{Float64}(undef, length(s)) # Store the reference energy at each step
   t_ref = Vector{eltype(s)}(undef, length(s)) # Store the reference time at each step (type of the lengths, e.g. TPS for parametric lengths)
 
@@ -475,7 +495,8 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
         maps = _twiss_maps(eye, tr, axes(tr.data.v, 3))
       end
       coast && _check_coasting(maps[end], coast_tol)
-      a, r, tunes = _a_r_tunes(maps[end])
+      m_turn = maps[end]
+      a_initial = normal(m_turn)
     else
       # The closed orbit moves with the parameters (δ without synchrotron motion, those of the lattice): x = x_β + η δ. The x²
       # of a sextupole then gives 2η δ x_β, but the maps of the identity lack x² if x has a lower order than x δ. The
@@ -501,12 +522,10 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       tr = _twiss_track(a0_rows, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
                         in_body_coordinates, delta_orbit, p_over_q_ref)
       maps = _twiss_maps(a0_rows, tr, axes(tr.data.v, 3))
-      m0 = inv(a0_rows) ∘ _twiss_map(a0_rows, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
-      coast && _check_coasting(m0, coast_tol)
-      b, r, tunes = _a_r_tunes(m0)
-      a = a0_rows ∘ b
+      m_turn = inv(a0_rows) ∘ _twiss_map(a0_rows, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
+      coast && _check_coasting(m_turn, coast_tol)
+      a_initial = a0_rows ∘ normal(m_turn)
     end
-    a_initial, r_and_tunes = a, (r, tunes)
   end
 
   if isnothing(damping)
@@ -530,8 +549,15 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   # NNF), they are left out
   no_summary = orbit_only && !isnothing(damp) && coast
   if !no_summary
-    a_initial = _canonise(a_initial; canonise=canonise, damping=isnothing(damp) ? false : true).a
+    # In a ring also the spin, which chooses l and m at the start as functions of δ and the parameters (these from 1 on)
+    a_initial = periodic && spin ?
+      factorise(a_initial; canonise=max(canonise, 1), damping=!isnothing(damp), compute_r=Val{false}()).a :
+      _canonise(a_initial; canonise=canonise, damping=!isnothing(damp)).a
   end
+
+  # (a without the orbit a0_rows. With damping the canonization changes how the tunes depend on the amplitudes)
+  a_right = isnothing(a0_rows) ? a_initial : inv(a0_rows) ∘ a_initial
+  periodic && (r_and_tunes = _r_tunes(m_turn, a_right))
 
   turns = nothing
   if (sparse || orbit_only) && !no_summary
@@ -557,7 +583,6 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                     no_summary)
     coast && _check_coasting(_twiss_map(a_initial, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q)), coast_tol)
   else
-    a_right = isnothing(a0_rows) ? a_initial : inv(a0_rows) ∘ a_initial
     fac, a0s, transfers, phi1, phi2, phi3_or_slip, damp1, damp2, damp3 =
       _twiss_push_a(maps, a_right, canonise, phase, damp, coast, turns, orbit_only, transfer,
                     no_summary)
@@ -566,7 +591,8 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                     tr === tr_steps ? step_save .+ 1 : axes(tr.data.v, 3))
 
   twi = TwissInternal(s, names, kinds, idxs, beta_gamma_ref, t_ref, fac, a0s, transfers, phi1,
-                      phi2, phi3_or_slip, damp1, damp2, damp3, r_and_tunes, delta_orbit, z_start)
+                      phi2, phi3_or_slip, damp1, damp2, damp3, r_and_tunes, delta_orbit, z_start, spin_phase)
+  isnothing(spin_phase) || _check_spin_phase(twi)
 
   # Finally, construct the summ and the dataframe (with provided columns)
   # And post-process with the provided columns
@@ -955,8 +981,8 @@ function _twiss_track(v::Matrix, q, bl, rf_on, batch_index, t_ref0, locations, s
   return _track(bl, b0, config, nothing, 0, locations, step_save, n_steps_turn, Val(true); time_dependence)
 end
 
-function _a_r_tunes(m::DAMap)
-  a = normal(m)
+# r = inv(a) ∘ m ∘ a in phasors, and the tunes
+function _r_tunes(m::DAMap, a)
   c = c_map(m) # Transform to phasor basis
   r = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
   # (without the terms lost in the division by the variable)
@@ -969,10 +995,10 @@ function _a_r_tunes(m::DAMap)
     Q_s = -TI.cutdiff(angle(TI.divdiff(r.v[5], 5))/(2*pi), 5)
   end
   if isnothing(m.q)
-    return a, r, SA[Q_x, Q_y, Q_s]
+    return r, SA[Q_x, Q_y, Q_s]
   else
     Q_spin = -atan(real(r.q.q2), real(r.q.q0))/pi # not two pi bc quaternion
-    return a, r, SA[Q_x, Q_y, Q_s, Q_spin]
+    return r, SA[Q_x, Q_y, Q_s, Q_spin]
   end
 end
 

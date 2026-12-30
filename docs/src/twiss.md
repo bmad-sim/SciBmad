@@ -222,6 +222,7 @@ this page):
 | `m11` … `m66` | The transfer matrix once through a periodic beamline, from the row back to it |
 | `zx`, `zpx`, `zy`, `zpy` | The crab dispersion (with synchrotron motion) |
 | `n0x`, `n0y`, `n0z`, `nx`, `ny`, `nz` | The spin direction on the closed orbit, and the invariant spin field (with `spin=true`) |
+| `lx` … `lz`, `mx` … `mz`, `l0x` … `l0z`, `m0x` … `m0z`, `phispin` | The directions orthogonal to the spin field, and the spin phase (with `spin=true`, see [Spin](#twiss.spin)) |
 | `h<ijkl>`, `h<ijklmn>` | Resonance driving terms and detuning, see [below](#twiss.h) |
 | `N`, `Vi`, `H1` … `E3`, `a`, `a0`, `a1`, `a2`, `as` | Matrices and maps of the normal form |
 
@@ -374,15 +375,68 @@ twsp.qspin
 ```
 
 The spin tune `qspin` is a Taylor series in δ here. With only horizontal bends, it is
-$-a\gamma\,\theta/2\pi$ up to a whole number, where θ = π/10 is the total bending angle and
+$a\gamma\,\theta/2\pi$ up to a whole number, where θ = π/10 is the total bending angle and
 aγ = 40.85 for 18 GeV electrons ($a$ is the anomalous magnetic moment). It changes with δ as aγ
 does.
 
 The table now also has `n0x`, `n0y`, `n0z`: the spin direction on the closed orbit that repeats
-itself after each pass (here vertical: `twsp.n0y[qd]` is −1). The invariant spin field extends
+itself after each pass (here vertical: `twsp.n0y[qd]` is 1). The invariant spin field extends
 this direction to the phase space around the closed orbit: a spin along the field stays along the
 field, at the particle's new position, after each pass. The columns `dnx`, `dny`, `dnz` are its
 derivatives with respect to δ.
+
+All other spins rotate around the spin field n (on the closed orbit, around `n0`). Two pairs of
+directions, orthogonal to it and to each other, describe this rotation:
+
+- `l0x`, `l0y`, `l0z` and `m0x`, `m0y`, `m0z` follow the motion of the spins on the closed orbit, from the start of
+  the table. They do not repeat themselves: after one pass they are turned around `n0` by the spin tune.
+- `lx`, `ly`, `lz` and `mx`, `my`, `mz` (also in the table) repeat themselves after each pass. As n,
+  they are functions of the phase space coordinates (with `as_taylor_series`); the table has their
+  values on the closed orbit. There they are the first pair turned back by the spin phase ψ (`phispin`, in units of 2π):
+
+$$
+\mathbf{l} = \cos(2\pi\psi)\,\mathbf{l}_0 - \sin(2\pi\psi)\,\mathbf{m}_0, \qquad
+\mathbf{m} = \sin(2\pi\psi)\,\mathbf{l}_0 + \cos(2\pi\psi)\,\mathbf{m}_0
+$$
+
+Any function ψ(s) that grows by the spin tune in one pass (up to a whole number) gives an l and an m
+that repeat themselves: this is a choice, as is the direction of `l0` at the start. n, `l0`, `m0` and the spin tune do
+not depend on it. By default, ψ = `qspin`⋅s/C with the circumference C: spins then rotate at a constant rate with
+respect to l and m (G. H. Hoffstaetter, *High-Energy Polarized Proton Beams*, Springer, 2006, Eq. (2.50)). At the end
+of the table ψ is the spin tune:
+
+```{code-cell} julia
+twf = twiss(fodo, spin=true, cols=["lx", "lz", "l0x", "l0z", "phispin"])
+twf.phispin[end]                             # 0.04244, the spin tune
+twf.lx[end], twf.lz[end]                     # (1, 0) at the end, as at the start
+twf.l0x[end], twf.l0z[end]                   # (0.9646, 0.2635)
+cospi(2twf.phispin[end]), sinpi(2twf.phispin[end]) # the same
+```
+
+```{code-cell} python
+twf = sb.twiss(fodo, spin=True, cols=["lx", "lz", "l0x", "l0z", "phispin"])
+φs = 2*np.pi*twf.phispin[-1]
+print(twf.phispin[-1])           # 0.04244, the spin tune
+print(twf.lx[-1], twf.lz[-1])    # (1, 0) at the end, as at the start
+print(twf.l0x[-1], twf.l0z[-1])  # (0.9646, 0.2635)
+print(np.cos(φs), np.sin(φs))    # the same
+```
+
+The keyword `spin_phase` sets another ψ: a function of `p`, with the position `p.s`, the circumference `p.C`, the
+spin tune `p.qspin`, and `p.n0`, `p.l0`, `p.m0` as vectors. E.g. l as x rotated by the shortest rotation that takes
+the vertical to `n0` (x itself in a flat ring; not defined where `n0` points down, as behind a Siberian snake):
+
+```{code-cell} julia
+function shortest(p)
+  l = [1, 0, 0] .- p.n0[1]/(1 + p.n0[2]) .* (p.n0 .+ [0, 1, 0])
+  return atan(-sum(l .* p.m0), sum(l .* p.l0))/2π
+end
+twl = twiss(fodo, spin=true, spin_phase=shortest)
+extrema(twl.lx[:])                           # (1, 1)
+```
+
+`phispin` has derivatives with respect to δ and the amplitudes, as the
+[phase advances](#twiss.advances).
 
 (twiss.open)=
 ## Open lines
