@@ -187,6 +187,9 @@ The tunes and the beta functions come from the first-order terms of the map in t
 variables. Their first-order dependence on a parameter is therefore in terms of total order 2:
 one variable times one parameter. Higher orders work too, but take longer to compute.
 
+If the Descriptor does not have the terms that the derivative of a column in a parameter needs, this derivative
+would be 0. For a column in `cols` this is an error that names the terms; the default columns do not check it.
+
 The parameters are then added to the strengths:
 
 ```{code-cell} julia

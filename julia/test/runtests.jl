@@ -1173,7 +1173,7 @@ using Test
     flat(x) = x
     function same(bl; cols, kw...)
       to = twiss(bl; cols, kw...)
-      tf = twiss(bl; cols=vcat(cols, ["beta1"]), kw...)
+      tf = twiss(bl; cols=vcat(cols, ["a1"]), kw...)
       return all(isequal(flat(collect(to.df[!, c])), flat(collect(tf.df[!, c]))) for c in cols) &&
              all(isequal(flat(to.summ.sdict[k]), flat(v)) for (k, v) in tf.summ.sdict)
     end
@@ -2649,6 +2649,43 @@ using Test
     dbeta1 = f(cols=["dbeta1"]).dbeta1[end]
     @test dbeta1 ≈ f(cols=["dbeta1"], order=4, chrom=2).dbeta1[end] rtol=1e-9
     @test dbeta1 ≈ (f(delta0=1e-4, cols=["beta1"]).beta1[end] - f(delta0=-1e-4, cols=["beta1"]).beta1[end])/2e-4 rtol=1e-4
+  end
+
+  @testset "Derivatives in parameters that the TPSA does not have" begin
+    e = Species("electron")
+    cell(; k=0.0) =
+      Beamline([Quadrupole(Kn1=0.36 + k, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+        Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+        Kicker(Kn0L=1e-4, L=0.1)]; species_ref=e, E_ref=5e9)
+      # The first derivative in a parameter is right (finite differences), or the column is an error if it is
+      # asked for by name. (ko=1: no δ times a parameter of the lattice, so no derivative of the dispersion. It was 0)
+    cols = ["beta1", "phi1", "x", "z", "dx", "slip", "r12", "h3000", "dbeta1", "dx_2", "phi1[J1=1]", "n0x"]
+    f(k) = twiss(cell(; k); rf_on=false, spin=true, cols, at=[4]).df[1, 5:end]
+    h = 1e-5
+    diffs = Dict(c => abs((f(h)[c] - f(-h)[c])/2h) for c in cols)
+    ok(D, c) = try
+      t = twiss(cell(k=prms(D)[end]); rf_on=false, spin=c == "n0x", tpsa=D, cols=[c], at=[4], as_taylor_series=true).df[1, c]
+      m = zeros(Int, SciBmad.TI.ndiffs(t))
+      m[end] = 1
+      isapprox(abs(t[m]), diffs[c]; rtol=1e-4, atol=1e-6)
+    catch err
+      occursin("so it would be 0", sprint(showerror, err)) || rethrow()
+      nothing
+    end
+    result(D, cs) = [ok(D, c) for c in cs]
+    @test isequal(result(Descriptor(5, 1; np=2, po=2), ["beta1", "phi1", "x", "z", "dx", "r12", "dbeta1", "n0x"]),
+                  [true, true, true, true, nothing, true, nothing, true])
+    @test all(result(Descriptor(5, 1; np=2, po=2, ko=2), ["beta1", "phi1", "x", "z", "dx", "r12", "dbeta1", "n0x"]))
+    @test all(result(Descriptor(6, 1; np=1), ["beta1", "phi1", "x", "z", "dx", "r12", "n0x"]))
+    @test isequal(result(Descriptor(6, 1; np=1, to=1), ["beta1", "x", "n0x"]), [nothing, true, true])
+    @test all(result(Descriptor(5, 3; np=2, po=3, ko=3), cols))
+    D = Descriptor(5, 1; np=2, po=2)
+    bl = cell(k=prms(D)[2])
+    @test_throws "derivative of `dx` in the parameter 1 of the lattice comes from terms δ times" twiss(bl; rf_on=false, tpsa=D, cols=["beta1", "dx"])
+      # Not for the default columns: beta1 is right
+    df = twiss(bl; rf_on=false, tpsa=D, at=[4]).df
+    @test "dx" in names(df)
+    @test abs(df.beta1[1][[0, 0, 0, 0, 0, 0, 1]]) ≈ diffs["beta1"] rtol=1e-4
   end
 
   @testset "z without synchrotron motion" begin
