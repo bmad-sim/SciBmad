@@ -6,10 +6,10 @@
 # lattice is always restored.
 #
 # Truncation orders: without derivatives in knobs, those that the quantities need (_col_orders). For a
-# quantity that needs the total order v and derivatives of total order n in the knobs, all six variables get
-# order v+n. (Lower orders of the variables were slower: twiss then tracks several times.) The one-turn map then has every term that the
-# parameter dependent closed orbit turns into a term of lower order in x (e.g. x^2), and twiss
-# tracks only once (see `_order_of_vars`).
+# quantity that needs the total order v and derivatives of total order n in the knobs, all six
+# variables get order v+n. The one-turn map then has every term that the parameter dependent closed
+# orbit turns into a term of lower order in x (e.g. x^2), and twiss tracks only once (see
+# `_order_of_vars`). With lower orders of the variables it tracks several times, which was slower.
 
 # The leaves of one source (e.g. a TwissExpr), all computed by one _run_group!
 struct _Group

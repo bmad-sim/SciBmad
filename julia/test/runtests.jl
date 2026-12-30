@@ -1701,9 +1701,9 @@ using Test
       # TwissExpr takes the order a term needs, for the spin tune one less than for the tunes
     tes = lz_twiss(fodo; spin=true)
     t6s = twiss(fodo; tpsa=Descriptor(6, 6), at=[], spin=true)
-    @test SciBmad._leaf_order(tes.qspin[delta=1, J1=1]) == 3 &&
-          SciBmad._leaf_order(tes.q1[delta=1, J1=1]) == 4 &&
-          SciBmad._leaf_order(tes.qspin[delta=1]) == 1
+    @test last(SciBmad._leaf_orders(tes.qspin[delta=1, J1=1])) == 3 &&
+          last(SciBmad._leaf_orders(tes.q1[delta=1, J1=1])) == 4 &&
+          last(SciBmad._leaf_orders(tes.qspin[delta=1])) == 1
     @test value([tes.qspin[delta=1], tes.qspin[delta=2], tes.qspin[J1=1],
                  tes.qspin[delta=1, J1=1]]) ≈
           [t6s.qspin[delta=1], t6s.qspin[delta=2], t6s.qspin[J1=1],
