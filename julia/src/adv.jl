@@ -59,7 +59,7 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
     mono[5:6] .= J3
   end
 
-  if !GTPSA.mad_desc_isvalidm(GTPSA.getdesc(tps).desc, Cint(nn), mono)
+  if !TI.isvalidm(tps, mono)
     error(lazy"Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): GTPSA truncation order(s) must be higher")
   end
   # The term comes from terms of the map of degree n = degree0 + delta + 2(J1 + J2 + J3) (the
@@ -67,11 +67,9 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   # the power delta, a term in the amplitudes all phase space variables to order n (with lower
   # orders of some variables it is inexact). With lower truncation orders it would be zero or
   # wrong, silently
-  desc = unsafe_load(GTPSA.getdesc(tps).desc)
-  no = unsafe_wrap(Vector{UInt8}, desc.no, 6)
   n = a.degree0 + delta + 2*(J1 + J2 + J3)
-  if desc.mo < n || (a.coast && no[6] < delta) ||
-     (J1 + J2 + J3 > 0 && minimum(view(no, 1:(a.coast ? 4 : 6))) < n)
+  if TI.totalord(tps) < n || (a.coast && !_has_power(tps, 6, delta)) ||
+     (J1 + J2 + J3 > 0 && !all(i -> _has_power(tps, i, n), 1:(a.coast ? 4 : 6)))
     error(LazyString(
       lazy"The term (delta=$delta, J1=$J1, J2=$J2, J3=$J3) is not resolved by the truncation: ",
       J1 + J2 + J3 == 0 ? lazy"it needs `chrom` (or `order`) of at least $n" :
@@ -96,6 +94,14 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
     return out
   end
 end
+
+# The definition of the TPSA of the TPS t (e.g. the GTPSA Descriptor), also if it is in the type of t
+_tpsa(t) = _tpsa_value(TI.getinit(t))
+_tpsa_value(tpsa) = tpsa
+_tpsa_value(::Val{tpsa}) where {tpsa} = tpsa
+
+# Whether the TPSA (of the TPS t, or defined by t) has the n-th power of the i-th differential
+_has_power(t, i, n) = TI.isvalidm(t, [k == i ? n : 0 for k in 1:TI.ndiffs(t)])
 
 subscript(i) = join(Char(0x2080 + d) for d in reverse!(digits(i)))
 

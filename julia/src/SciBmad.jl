@@ -11,7 +11,7 @@ using BatchSolve: Constant, Cache, ConstantOrCache, AutoBatch,
 using KernelAbstractions: KernelAbstractions as KA
 using KernelAbstractions: @index, @kernel, @Const
 using NonlinearNormalForm: NonlinearNormalForm as NNF
-using TPSAInterface: TPSAInterface as TI
+using TPSAInterface: TPSAInterface as TI, @FastTPSA
 using DifferentiationInterface: DifferentiationInterface as DI
 using Statistics: Statistics, mean
 using Random: Random, AbstractRNG
@@ -193,11 +193,11 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     fodo.context.kqd = -0.36
     fodo.context.ksf = 1.2
     fodo.context.ksd = -1.2
-    dnf = Descriptor([1, 1, 1, 1, 1, 1], 2, [1, 1], 1)
-    dk = params(dnf)
+    dnf = Descriptor(6, 2; np=2, to=2, no=[1, 1, 1, 1, 1, 1, 1, 1])
+    dk = prms(dnf)
     fodo.context.kqf += dk[1]
     fodo.context.kqd += dk[2]
-    tw = twiss(fodo, GTPSA_descriptor=dnf)
+    tw = twiss(fodo, tpsa=dnf)
 
     grad(tw.q1) # [dq1/dkqf, dq1/dkqd]
     grad(tw.q2) # [dq2/dkqf, dq2/dkqd]
@@ -205,22 +205,22 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     grad(tw.beta2[1]) # [dbeta2/dkf, dbeta2/dkd]
 
     scalarize!(fodo)
-    dnf2 = Descriptor([1, 1, 1, 1, 1, 2], 3, [1, 1], 1)
-    dk = params(dnf2)
+    dnf2 = Descriptor(6, 3; np=2, to=3, no=[1, 1, 1, 1, 1, 2, 1, 1])
+    dk = prms(dnf2)
     fodo.context.ksf += dk[1]
     fodo.context.ksd += dk[2]
 
-    tw = twiss(fodo, GTPSA_descriptor=dnf2)
+    tw = twiss(fodo, tpsa=dnf2)
     chromx = getterm(tw.q1, delta=1, as_taylor_series=true)
     chromy = getterm(tw.q2, delta=1, as_taylor_series=true)
 
     scalarize!(fodo)
 
-    dnf3 = Descriptor([2, 2, 2, 2, 2, 2], 3, [1], 1)
-    dk = params(dnf3)
+    dnf3 = Descriptor(6, 3; np=1, to=3, no=[2, 2, 2, 2, 2, 2, 1])
+    dk = prms(dnf3)
     fodo.context.ksf += dk[1]
 
-    tw = twiss(fodo, GTPSA_descriptor=dnf3, cols=["dh2000"])
+    tw = twiss(fodo, tpsa=dnf3, cols=["dh2000"])
     grad(tw.dh2000[1])
 
     # Matching: tunes and a beta function with the quadrupoles, chromaticities with the sextupoles
@@ -254,7 +254,7 @@ if Base.JLOptions().code_coverage == 0 && get(ENV, "JULIA_REGISTRYCI_AUTOMERGE",
     fodo[qf]; fodo[[d]]; fodo[1]; fodo[x -> x.kind == "Quadrupole"]; fodo["Quadrupole::*"]
     fodo[r"q.*"]
     precompile(Beamlines._macro_elements, (Expr,))
-    precompile(GTPSA.var"@FastGTPSA", (LineNumberNode, Module, Expr))
+    precompile(TI.var"@FastTPSA", (LineNumberNode, Module, Expr))
     naff(cis.(2pi*0.3125 .* (0:64)') .* [1.0, 0.5]) # (two signals, 20 periods in 64 turns)
   end
 end

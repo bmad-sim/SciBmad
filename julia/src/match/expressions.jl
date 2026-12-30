@@ -167,7 +167,7 @@ The quantities of `twiss(bl; kwargs...)` as expressions ([`SciBmad.LatticeExpr`]
 only when they are needed (by [`value`](@ref), [`SciBmad.value_and_jacobian`](@ref) or
 [`optimize!`](@ref)), and then only at the locations used. Returns a `SciBmad.TwissExpr`.
 `kwargs` are those of `twiss` (`rf_on`, `a_initial`, `spin`, `delta0`, ...) except `at`, `cols`,
-`base_cols`, `as_taylor_series` and `GTPSA_descriptor`, which are set from the expressions. The
+`base_cols`, `as_taylor_series` and `tpsa`, which are set from the expressions. The
 truncation orders are chosen from the quantities used; `order` can be given to use a higher one.
 
 `a_initial` may be the `a` of another lazy twiss, e.g. `lz_twiss(line; a_initial=tw.a[end])`,
@@ -202,7 +202,7 @@ Vectors are elementwise: `tw.beta1["q*"]^2`, `tw.beta1["q*"] <= 30` (one target 
 with `sum`, `mean`, `maximum`, `minimum` and `norm`.
 """
 function lz_twiss(bl::Beamline; order::Integer=0, chrom::Integer=0, kwargs...)
-  for k in (:at, :cols, :base_cols, :as_taylor_series, :GTPSA_descriptor)
+  for k in (:at, :cols, :base_cols, :as_taylor_series, :tpsa)
     haskey(kwargs, k) && error(lazy"lz_twiss sets `$k` itself from the expressions used")
   end
   return TwissExpr(bl, Dict{Symbol,Any}(kwargs), max(order, chrom))

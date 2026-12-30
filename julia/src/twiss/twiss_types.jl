@@ -194,8 +194,12 @@ nparams(twi::TwissInternal) = NNF.nparams(twi.a0[1])
 nvars(twi::TwissInternal) = NNF.nvars(twi.a0[1])
 nhvars(twi::TwissInternal) = NNF.nhvars(twi.a0[1])
 iscoasting(twi::TwissInternal) = NNF.iscoasting(twi.a0[1])
-maxord(twi::TwissInternal) = NNF.maxord(twi.a0[1])
-noi(twi::TwissInternal, i) = unsafe_load(unsafe_load(GTPSA.getdesc(first(twi.a0[1].v)).desc).no, i)
+totalord(twi::TwissInternal) = NNF.totalord(twi.a0[1])
+# The highest power of the i-th differential in the TPSA
+function noi(twi::TwissInternal, i)
+  t = first(twi.a0[1].v)
+  return findlast(n -> _has_power(t, i, n), 1:TI.totalord(t))
+end
 
 struct TwissCache{M,T,F,A,VF,CM}
  map::M

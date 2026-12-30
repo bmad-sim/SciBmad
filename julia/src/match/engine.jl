@@ -145,7 +145,7 @@ end
 
 # The part of the Taylor series t with the phase space monomial varmono, as a Taylor series in the
 # parameters alone (in the Descriptor of pzero), or a number if there are no parameters
-function _to_p(t::TPS, varmono, pzero)
+function _to_p(t::TI.AbstractTPS, varmono, pzero)
   nn = TI.ndiffs(t)
   ords = zeros(UInt8, nn)
   T = TI.numtype(typeof(t))
@@ -183,28 +183,9 @@ function _to_p(a::AmplitudeDependentValue, mono4, pzero)
 end
 
 # Copy of the Taylor series t in the Descriptor of zer (terms it does not have are dropped)
-function _redescribe(t::TPS, zer)
-  out = zero(zer)
-  nn_old = TI.ndiffs(t)
-  nn = TI.ndiffs(out)
-  ords = zeros(UInt8, nn_old)
-  new = zeros(UInt8, nn)
-  v = Ref{TI.numtype(typeof(t))}()
-  desc = GTPSA.getdesc(out).desc
-  idx = TI.cycle!(t, -1, mono=ords, val=v)
-  while idx > -1
-    new .= 0
-    n = min(nn_old, nn)
-    new[1:n] .= view(ords, 1:n)
-    if all(==(0), view(ords, n+1:nn_old)) && GTPSA.mad_desc_isvalidm(desc, Cint(nn), new)
-      TI.setm!(out, v[], new)
-    end
-    idx = TI.cycle!(t, idx, mono=ords, val=v)
-  end
-  return out
-end
+_redescribe(t::TI.AbstractTPS, zer) = (out = zero(zer); TI.copy_tps!(out, t); out)
 function _redescribe(m::DAMap, zer)
-  GTPSA.getdesc(first(m.v)) == GTPSA.getdesc(zer) && return m
+  _tpsa(first(m.v)) == _tpsa(zer) && return m
   nv = NNF.nvars(m)
   v = [_redescribe(t, zer) for t in m.v]
   q = isnothing(m.q) ? nothing : [_redescribe(m.q.q0, zer), _redescribe(m.q.q1, zer),
@@ -284,7 +265,7 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
   # (invokelatest: the keywords are known only at run time, and inference does not follow it;
   # else twiss inferred for any keywords, invalidated when packages add methods, would be compiled)
   t = Base.invokelatest(twiss, bl; at=at, cols=cols, base_cols=["index", "s"],
-                        GTPSA_descriptor=D, as_taylor_series=(!isnothing(pzero) || needmaps),
+                        tpsa=D, as_taylor_series=(!isnothing(pzero) || needmaps),
                         kw...)::Twiss
   df = t.df
   for l in leaves
@@ -329,7 +310,7 @@ end
 function _peval(e::_Deriv, st)
   haskey(st.vals, e) && return st.vals[e]
   x = _peval(e.arg, st)
-  return st.vals[e] = x isa TPS ? GTPSA.deriv(x, _seed_index(st, e.knob)) : 0.0
+  return st.vals[e] = x isa TI.AbstractTPS ? TI.deriv(x, _seed_index(st, e.knob)) : 0.0
 end
 
 _flatten_exprs(e::Union{LatticeExpr,Real}) = Any[e]
@@ -404,14 +385,15 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
   pzero = nothing
   try
     if n > 0
-      st.pvars = vars(Descriptor(orders, n))
+      st.pvars = vars(Descriptor(length(orders), n; no=orders))
       pzero = zero(st.pvars[1])
-      D = Descriptor(fill(V, 6), V, orders, n)
+      po = max(n, maximum(orders))
+      D = Descriptor(6, V; np=length(orders), po, ko=po, to=V, no=[fill(V, 6); orders])
     else
       D = Descriptor(6, V)
     end
     GTPSA.desc_current = D
-    dk = params(D)
+    dk = prms(D)
     dzero = zero(first(vars(D)))
     # Vectors with varied entries hold the Taylor series in copies, and get the original back
     saved = Tuple{Any,Symbol,Any}[]
@@ -463,10 +445,10 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
   J = jac ? zeros(T, length(exprs), length(vary)) : nothing
   for (i, r) in enumerate(rs)
     vals[i] = scalar(r)
-    if jac && r isa TPS
+    if jac && r isa TI.AbstractTPS
       # (element by element: the type of the gradient is not inferred, and a broadcast with it
       # would be inferred for any array, invalidated when packages add methods)
-      g = GTPSA.gradient(r)
+      g = TI.gradient(r)
       for k in eachindex(vary)
         J[i, k] = g[k]
       end

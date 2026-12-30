@@ -39,7 +39,7 @@ function _Hk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     return as_tps ? cache.map[sym] : NNF.jacobian(cache.map[sym], NNF.HVARS)
   end
   
-  mo = maxord(twi)
+  mo = totalord(twi)
   nn = ndiffs(twi)
   coast = iscoasting(twi)
 
@@ -110,7 +110,7 @@ function _Bk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     return as_tps ? cache.map[sym] : NNF.jacobian(cache.map[sym], NNF.HVARS)
   end
   
-  mo = maxord(twi)
+  mo = totalord(twi)
   nn = ndiffs(twi)
   coast = iscoasting(twi)
   nhv = nhvars(twi)
@@ -246,8 +246,7 @@ function _gammac(j, twi, cache, ::Val{as_tps}) where {as_tps}
     return gammac
   elseif haskey(cache.map, :H1)
     H1 = cache.map[:H1]
-    mo = maxord(twi)
-    gammac = TI.cutord(sqrt(NNF.factor_out(H1.v[1], 1)), mo)
+    gammac = TI.cutdiff(sqrt(TI.divdiff(H1.v[1], 1)), 1)
     cache.tps[:gammac] = gammac
     return as_tps ? gammac : scalar(gammac)
   else
@@ -291,12 +290,12 @@ function _ckl(j, twi, cache, ::Val{as_tps}, kl) where {as_tps}
   elseif haskey(cache.tps, :gammac)
     gammac = cache.tps[:gammac]
     H1 = cache.map[:H1]
-    mo = maxord(twi)
-
-    c11 = TI.cutord(-NNF.factor_out(H1.v[1], 3)/gammac, mo)
-    c12 = TI.cutord(-NNF.factor_out(H1.v[1], 4)/gammac, mo)
-    c21 = TI.cutord(-NNF.factor_out(H1.v[2], 3)/gammac, mo)
-    c22 = TI.cutord(-NNF.factor_out(H1.v[2], 4)/gammac, mo)
+    # (gammac lacks the terms whose product with x is not in the TPSA, too)
+    ckl(row, col) = TI.cutdiff(TI.cutdiff(-TI.divdiff(H1.v[row], col)/gammac, col), 1)
+    c11 = ckl(1, 3)
+    c12 = ckl(1, 4)
+    c21 = ckl(2, 3)
+    c22 = ckl(2, 4)
     cache.tps[:c11] = c11
     cache.tps[:c21] = c21
     cache.tps[:c12] = c12
@@ -345,12 +344,16 @@ function _rik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
       for q in 1:nv
         r -= cache.tps[_R_SYMS[p, q]]*eta0[q]
       end
-      cache.tps[_R_SYMS[p, 6]] = r
+      cache.tps[_R_SYMS[p, 6]] = _cut_ri6(r, nv)
     end
     cache.tps[_R_SYMS[6, 6]] = one(m.v[6])
   end
   return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
 end
+
+# Without the terms that r_i6 lacks: r_iq is known where the product with the variable q is in the
+# TPSA, the derivatives of the fixed point in δ where that with δ is
+_cut_ri6(r, nv) = foldl(TI.cutdiff, 1:nv; init=TI.cutdiff(r, 6))
 
 # The one-turn matrix at row j of a periodic table: M(s) = R(s) R(end) R(s)⁻¹ (R: the r columns,
 # R(end) the one-turn matrix at the start). With parameters (or δ of a coasting beam) from the maps
@@ -394,7 +397,7 @@ function _mik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
       for q in 1:nv
         r -= cache.tps[_M_SYMS[p, q]]*eta[q]
       end
-      cache.tps[_M_SYMS[p, 6]] = r
+      cache.tps[_M_SYMS[p, 6]] = _cut_ri6(r, nv)
     end
     cache.tps[_M_SYMS[6, 6]] = one(m.v[6])
   end
@@ -480,8 +483,7 @@ function _Vi(j, twi, cache, ::Val{as_tps}) where {as_tps}
     end
     for row in 1:4
       for col in 1:4
-        NNF.factor_in!(Vi.v[row], Vi_mat[row,col], col) # this should work + be faster
-        #TI.add!(Vi.v[row], Vi.v[row], NNF.factor_in(Vi_mat[row,col], col))
+        TI.add!(Vi.v[row], Vi.v[row], TI.muldiff(Vi_mat[row,col], col))
       end
     end
     cache.map[:Vi] = Vi
@@ -561,8 +563,7 @@ function _betak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) wher
     return betak
   elseif haskey(cache.map, :N)
     N = cache.map[:N]
-    mo = maxord(twi)
-    betak = TI.cutord(NNF.factor_out(N.v[2*k-1], 2*k-1)^2, mo)
+    betak = TI.cutdiff(TI.divdiff(N.v[2*k-1], 2*k-1)^2, 2*k-1)
     cache.tps[sym] = betak
     return as_tps ? betak : scalar(betak)
   else
@@ -598,8 +599,7 @@ function _alphak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) whe
     return alphak
   elseif haskey(cache.map, :N)
     N = cache.map[:N]
-    mo = maxord(twi)
-    alphak = -TI.cutord(NNF.factor_out(N.v[2*k], 2*k-1)*NNF.factor_out(N.v[2*k-1], 2*k-1), mo)
+    alphak = -TI.cutdiff(TI.divdiff(N.v[2*k], 2*k-1)*TI.divdiff(N.v[2*k-1], 2*k-1), 2*k-1)
     cache.tps[sym] = alphak
     return as_tps ? alphak : scalar(alphak)
   else
@@ -688,7 +688,7 @@ end
   if as_tps
     return phi
   else
-    if k == 3 && iscoasting(twi) && TI.is_tps_type(typeof(phi)) isa TI.IsTPSType
+    if k == 3 && iscoasting(twi) && TI.is_tps(phi) isa TI.IsTPS
       return TI.geti(phi, 6)
     else
       return scalar(phi)
@@ -761,7 +761,7 @@ function _z_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
     return cache.matrix[:B3][5,6]*sin(2*pi*phi3)
   elseif haskey(cache.map, :B3) # Parameter dependence
     B3 = cache.map[:B3]
-    z_slip = NNF.factor_out(B3.v[5], 6)*sin(2*pi*_phi(j, twi, cache, Val{true}(), 3))
+    z_slip = TI.cutdiff(TI.divdiff(B3.v[5], 6)*sin(2*pi*_phi(j, twi, cache, Val{true}(), 3)), 6)
     return as_tps ? z_slip : scalar(z_slip)
   else
     throwunreachable()
@@ -773,7 +773,7 @@ end
 # cached pz column is only the value of δ), or the change per δ, then pz is its value on the orbit
 # (with parameters, the cached pz column is a Taylor series that also contains δ)
 function _slip_rel_p(j, twi, cache, phi3)
-  if iscoasting(twi) && TI.is_tps_type(typeof(phi3)) isa TI.IsTPSType
+  if iscoasting(twi) && TI.is_tps(phi3) isa TI.IsTPS
     return 1 + twi.delta0 + twi.a0[j].v[6]
   end
   if !haskey(cache.float, :pz) && !haskey(cache.tps, :pz)
@@ -798,7 +798,7 @@ function _velocity_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   beta_0 = 1/sqrt(1 + tilde_m*tilde_m)
   phi3 = _phi(j, twi, cache, Val{as_tps}(), 3)
   rel_p = _slip_rel_p(j, twi, cache, phi3)
-  if iscoasting(twi) && TI.is_tps_type(typeof(phi3)) isa TI.IsTPSType
+  if iscoasting(twi) && TI.is_tps(phi3) isa TI.IsTPS
     return rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)/beta_0 - 1
   else
     return tilde_m*tilde_m/sqrt(rel_p*rel_p + tilde_m*tilde_m)^3/beta_0
@@ -829,7 +829,7 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
     return cache.matrix[:B3][5,6]*sin(2*pi*phi3) / beta
   elseif haskey(cache.map, :B3) # Parameter dependence
     B3 = cache.map[:B3]
-    slip = NNF.factor_out(B3.v[5], 6)*sin(2*pi*_phi(j, twi, cache, Val{true}(), 3)) / beta
+    slip = TI.cutdiff(TI.divdiff(B3.v[5], 6)*sin(2*pi*_phi(j, twi, cache, Val{true}(), 3)) / beta, 6)
     return as_tps ? slip : scalar(slip)
   else
     throwunreachable()
@@ -877,7 +877,7 @@ function _linear_dispersion(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     return cache.matrix[:H3][k,6]
   elseif haskey(cache.map, :H3) # Parameter dependence, store in cache.tps
     H3 = cache.map[:H3]
-    dk = NNF.factor_out(H3.v[k], 6)
+    dk = TI.divdiff(H3.v[k], 6)
     cache.tps[sym] = dk
     return as_tps ? dk : scalar(dk)
   else
@@ -921,7 +921,7 @@ function _zeta(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     return cache.matrix[:H3][k,5]
   elseif haskey(cache.map, :H3) # Parameter dependence, store in cache.tps
     H3 = cache.map[:H3]
-    zk = NNF.factor_out(H3.v[k], 5)
+    zk = TI.divdiff(H3.v[k], 5)
     cache.tps[sym] = zk
     return as_tps ? zk : scalar(zk)
   else
@@ -1013,6 +1013,10 @@ end
 @inline _ny(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 2)
 @inline _nz(j, twi, cache, ::Val{as_tps}) where {as_tps} = _nk(j, twi, cache, Val{as_tps}(), 3)
 
+# Without the terms that the Montague functions lack: β and α are known where the product with the
+# variable 2k-1 is in the TPSA, their derivatives in δ where that with δ and the variable 2k-1 is
+_cut_w(w, k) = TI.divdiff(TI.cutdiff(TI.muldiff(w, 6), 2*k-1), 6)
+
 function _wk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if k == 1
     bet = _beta1
@@ -1031,7 +1035,7 @@ function _wk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   wka = dalphak - alphak*wkb
   wk = sqrt(wka^2 + wkb^2)
   if as_tps
-    return TI.cutord(wk, noi(twi, 6)-1) # kill the incorrect feed-down terms from above operations
+    return _cut_w(wk, k)
   else
     return wk
   end
@@ -1053,7 +1057,7 @@ function _wka(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   dalphak = _chrom_derivative(al, 1, j, twi, cache, Val{as_tps}())
   wka = dalphak - alphak/betak*dbetak
   if as_tps
-    return TI.cutord(wka, noi(twi, 6)-1) # kill the incorrect feed-down terms from above operations
+    return _cut_w(wka, k)
   else
     return wka
   end
@@ -1071,7 +1075,7 @@ function _wkb(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   dbetak = _chrom_derivative(bet, 1, j, twi, cache, Val{as_tps}())
   wkb = dbetak/betak
   if as_tps
-    return TI.cutord(wkb, noi(twi, 6)-1) # kill the incorrect feed-down terms from above operations
+    return _cut_w(wkb, k)
   else
     return wkb
   end
