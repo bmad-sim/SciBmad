@@ -2196,6 +2196,26 @@ using Test
     @test twiss(ring; rf_on=false, spin=true, tpsa=Descriptor(5, 1; np=1, po=8, to=8), cols=["phispin"], spin_phase=shortest) isa Twiss
   end
 
+  @testset "Resonance driving terms along a ring with damping" begin
+      # |h| at a row is that at the start of the same ring started there. (With damping the amplitudes change along the ring:
+      # the terms of the detuning were off by up to 1e-4)
+    elements() = [Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+                  Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24),
+                  Drift(L=0.4), Multipole(Kn3L=30.0), Kicker(Kn0L=1e-4, L=0.1),
+                  RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)]
+    cols = ["h220000", "h111100", "h002200", "h300000", "h102000"]
+    for damping in (false, true)
+      function ring(shift)
+        bl = Beamline(circshift(elements(), -shift); species_ref=Species("electron"), E_ref=5e9)
+        foreach(ele -> ele.rad_damping = damping, bl.line)
+        return bl
+      end
+      row = twiss(ring(0); order=3, cols, at=[5]).df
+      start = twiss(ring(4); order=3, cols, at=[1]).df
+      @test all(c -> isapprox(abs(row[1, c]), abs(start[1, c]), rtol=1e-9), cols)
+    end
+  end
+
   @testset "z without synchrotron motion" begin
     e = Species("electron")
     cell(; k=0.0, q=0.0, l=0.0) = [Quadrupole(Kn1=0.36 + k, L=0.5), Kicker(Kn0L=1e-3 + q, L=0.1), SBend(L=1.2, angle=pi/24), Drift(L=0.4 + l),
