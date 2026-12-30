@@ -104,13 +104,9 @@ function _setknob!(k::Knob, v)
     # An entry of a vector: in place if the vector can hold v, else in a copy that can
     a = getproperty(k.obj, k.prop)
     T = promote_type(eltype(a), typeof(v))
-    if T === eltype(a)
-      a[k.index] = v
-    else
-      b = T[x + zero(v) for x in a] # (next to a TPS v: TPSs of its TPSA)
-      b[k.index] = v
-      setproperty!(k.obj, k.prop, b)
-    end
+    b = T === eltype(a) ? a : T[x + zero(v) for x in a] # (next to a TPS v: TPSs of its TPSA)
+    b[k.index] = v
+    setproperty!(k.obj, k.prop, b) # (also if it is a: a Controller then sets its elements)
   end
   return nothing
 end

@@ -114,7 +114,7 @@ these functions are not exported: write them with `SciBmad.`):
   solution (for optimizers that take a scalar and no derivatives)
 - `setknobs!(prob, x)`: sets the knobs
 
-These functions leave the knobs at `x`.
+These functions do not change the lattice, and several tasks can call them at the same time.
 
 A least-squares problem has targets and at most one objective, which is a sum of squares
 `c*sum(abs2, exprs)` (or `c*abs2(expr)`) with a positive number `c` (or none). Its residuals are,
@@ -216,15 +216,14 @@ end
 
 At the knob values `x`, the values `f` of the objectives of `prob`, and for each target `g` = its
 weight times (its distance from its goal minus its tolerance): the target is met where `g <= 0`.
-Where the lattice has no solution (e.g. it is unstable), `f` and `g` are `Inf`. The knobs are
-left at `x`.
+Where the lattice has no solution (e.g. it is unstable), `f` and `g` are `Inf`. The knobs do
+not change.
 """
 function value(prob::OptimizeProblem, x)
-  setknobs!(prob, x)
   nt = length(prob.targets)
   vals = try
-    _evaluate(Any[(t.expr for t in prob.targets)..., prob.minimize...], prob.knobs, false;
-              complex_ok=true)[1]
+    _evaluate_at(Any[(t.expr for t in prob.targets)..., prob.minimize...], prob.knobs, x, false;
+                 complex_ok=true)[1]
   catch err
     err isa InterruptException && rethrow()
     return fill(Inf, length(prob.minimize)), fill(Inf, nt)
@@ -242,8 +241,8 @@ end
 `value(prob, x)` for each row `x = X[c, :]` (a candidate): `F[c, :]` and `G[c, :]`. Sources
 that can compute all candidates at once do so (e.g. a lazy dynamic aperture whose knobs are all
 variables of its ring's context, with [`batch_dynamic_aperture`](@ref)); the others are computed
-once per candidate. A candidate whose values cannot be computed has `Inf` in its rows. Afterwards
-the knobs have their values from before the call.
+once per candidate. A candidate whose values cannot be computed has `Inf` in its rows. The knobs do
+not change.
 
 `fidelity` (a `NamedTuple`) replaces keyword arguments of the sources that take them, for this
 call, e.g. `fidelity=(n_turns=100,)` computes a [`lz_dynamic_aperture`](@ref) with 100 turns.
@@ -280,32 +279,30 @@ end
     SciBmad.residuals(prob::OptimizeProblem, x)
 
 The residual vector of the least-squares problem `prob` at the knob values `x` (see
-[`SciBmad.OptimizeProblem`](@ref)). The knobs are left at `x`.
+[`SciBmad.OptimizeProblem`](@ref)). The knobs do not change.
 """
 function residuals(prob::OptimizeProblem, x)
   exprs, w = _least_squares(prob)
-  setknobs!(prob, x)
-  return _residuals!(prob, _evaluate(exprs, prob.knobs, false)[1], nothing, w)[1]
+  return _residuals!(prob, _evaluate_at(exprs, prob.knobs, x, false)[1], nothing, w)[1]
 end
 
 """
     SciBmad.residuals_and_jacobian(prob::OptimizeProblem, x) -> (r, J)
 
 The residual vector of the least-squares problem `prob` at the knob values `x` (see
-[`SciBmad.OptimizeProblem`](@ref)) and its exact Jacobian in the knobs. The knobs are left at
-`x`.
+[`SciBmad.OptimizeProblem`](@ref)) and its exact Jacobian in the knobs. The knobs do
+not change.
 """
 function residuals_and_jacobian(prob::OptimizeProblem, x)
   exprs, w = _least_squares(prob)
-  setknobs!(prob, x)
-  return _residuals!(prob, _evaluate(exprs, prob.knobs, true)..., w)
+  return _residuals!(prob, _evaluate_at(exprs, prob.knobs, x, true)..., w)
 end
 
 """
     SciBmad.penalty(prob::OptimizeProblem, x)
 
 The sum of the squared residuals of the least-squares problem `prob` at the knob values `x`, or
-`Inf` if the lattice has no solution there (e.g. it is unstable). The knobs are left at `x`.
+`Inf` if the lattice has no solution there (e.g. it is unstable). The knobs do not change.
 """
 function penalty(prob::OptimizeProblem, x)
   _least_squares(prob) # (an error for other problems)
@@ -498,11 +495,11 @@ const _REUSE_RATIO = 0.9
 
 """
     optimize!(; vary, targets=[], minimize=[], solver=GN(), maxiter=50, verbose=false,
-              callback=nothing, state=nothing)
+              callback=nothing, state=nothing, set_knobs=true)
     optimize!(prob::OptimizeProblem; solver=GN(), maxiter=50, verbose=false, callback=nothing,
-              state=nothing)
+              state=nothing, set_knobs=true)
     optimize!(res::OptimizeResult; solver=res.solver, maxiter=res.maxiter, verbose=false,
-              callback=nothing)
+              callback=nothing, set_knobs=true)
 
 Varies the [`Knob`](@ref)s `vary` (also `obj => :property` pairs) so that the [`Target`](@ref)s
 `targets` are met and the objectives `minimize` are as small as possible, and leaves the lattice
@@ -558,41 +555,47 @@ objectives: targets are constraints, and several objectives are minimized togeth
 - `state`: With `CMAES`, the `state` of an earlier result to continue from, e.g. saved to a file
   and loaded in another session: the optimization continues exactly as `optimize!(res)` would,
   for the same knobs, targets, objectives and solver (built again). Default is `nothing`
+- `set_knobs`: If `true` (default), the knobs are set to the result at the end (during the optimization
+  the lattice does not change). With `false` they are not: several optimizations can then run at the same time
+  on one lattice, in different tasks. `setknobs!(res.problem, res.x)` sets them later
 
 Returns an [`OptimizeResult`](@ref). `optimize!(res)` continues from the current lattice, with
 the solver and `maxiter` of the optimization that returned `res` unless given; with `CMAES` it
 continues from the state of the solver in `res`.
 """
 function optimize!(prob::OptimizeProblem; solver=GN(), maxiter::Integer=50,
-                   verbose::Bool=false, callback=nothing, state=nothing)
+                   verbose::Bool=false, callback=nothing, state=nothing, set_knobs::Bool=true)
   isnothing(callback) || solver isa CMAES ||
     error("`callback` is only supported with the solver CMAES")
   isnothing(state) || solver isa CMAES || error("`state` is only supported with the solver CMAES")
-  solver isa CMAES && return _optimize!(prob, solver, Int(maxiter), verbose, callback, state)
-  return _optimize!(prob, solver, Int(maxiter), verbose)
+  # (the solvers do not change the lattice)
+  res = solver isa CMAES ? _optimize!(prob, solver, Int(maxiter), verbose, callback, state) :
+                           _optimize!(prob, solver, Int(maxiter), verbose, set_knobs)
+  set_knobs && setknobs!(prob, res.x)
+  return res
 end
 function optimize!(; vary, targets=Target[], minimize=LatticeExpr[], kwargs...)
   return optimize!(OptimizeProblem(; vary, targets, minimize); kwargs...)
 end
 function optimize!(res::OptimizeResult; solver=res.solver, maxiter::Integer=res.maxiter,
-                   verbose::Bool=false, callback=nothing)
+                   verbose::Bool=false, callback=nothing, set_knobs::Bool=true)
   # (CMAES continues from its state, the other solvers from the lattice as it is)
   solver isa CMAES && solver === res.solver &&
-    return _optimize!(res.problem, solver, Int(maxiter), verbose, callback, res.state)
-  return optimize!(res.problem; solver, maxiter, verbose, callback)
+    return optimize!(res.problem; solver, maxiter, verbose, callback, state=res.state, set_knobs)
+  return optimize!(res.problem; solver, maxiter, verbose, callback, set_knobs)
 end
 
 # The bounds of the knobs for GN and LM: none for a periodic knob, which is wrapped when set
 _solver_bounds(knobs) = (Float64[k.periodic ? -Inf : k.lower for k in knobs],
                          Float64[k.periodic ? Inf : k.upper for k in knobs])
 
-_optimize!(prob, solver, maxiter, verbose) =
+_optimize!(prob, solver, maxiter, verbose, set_knobs) =
   error(lazy"Unknown solver $(repr(solver)): use GN(), LM() or CMAES()")
-_optimize!(prob::OptimizeProblem, solver::LM, maxiter, verbose) =
-  _optimize_levenberg_marquardt!(prob, solver, maxiter, verbose)
+_optimize!(prob::OptimizeProblem, solver::LM, maxiter, verbose, set_knobs) =
+  _optimize_levenberg_marquardt!(prob, solver, maxiter, verbose, set_knobs)
 
 # The Gauss-Newton solver
-function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
+function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose, set_knobs)
   rcond, reuse_jacobian, final_jacobian = solver.rcond, solver.reuse_jacobian,
                                           solver.final_jacobian
   exprs, w = _least_squares(prob)
@@ -607,7 +610,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
   # (with reuse_jacobian, start with the Jacobian of the last optimize! of this problem, if any)
   cached = reuse_jacobian ? getfield(prob, :jacobian)[] : nothing
   vals, J = try
-    _evaluate(exprs, knobs, isnothing(cached))
+    _evaluate_at(exprs, knobs, x, isnothing(cached))
   catch err
     err isa InterruptException && rethrow()
     error("optimize!: the targets cannot be computed at the starting values of the knobs (",
@@ -642,7 +645,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
   while true
     iterations == maxiter && break
     if needjac
-      vals, J = _evaluate(exprs, knobs, true)
+      vals, J = _evaluate_at(exprs, knobs, x, true)
       evaluations += 1
       jacobians += 1
       raw = copy(vals)
@@ -704,17 +707,16 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
       all(abs.(xt .- x) .<= 1e-15 .* (1 .+ abs.(x))) && (isnan(kind) ? continue : break)
       predicted = f - sum(abs2, r .+ J*(xt .- x)) # reduction if the residuals were linear
       try
-        setknobs!(prob, xt)
         # (the first trial is usually accepted: compute its Jacobian with it, unless it is
         # reused)
-        vt, Jt = _evaluate(exprs, knobs, trial == 1 && !reuse_jacobian)
+        vt, Jt = _evaluate_at(exprs, knobs, xt, trial == 1 && !reuse_jacobian)
         evaluations += 1
         isnothing(Jt) || (jacobians += 1)
         rawt = copy(vt)
         rt, Jt = _residuals!(prob, vt, Jt, w)
         ft = sum(abs2, rt)
       catch err
-        err isa InterruptException && (setknobs!(prob, x); rethrow())
+        err isa InterruptException && (set_knobs && setknobs!(prob, x); rethrow())
         ft = Inf
       end
       if ft < f
@@ -745,7 +747,6 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
       end
     end
     if !accepted
-      setknobs!(prob, x)
       # (try again with the Jacobian at x)
       fresh || targets_met(raw) || (needjac = true; continue)
       status = stalled
@@ -759,7 +760,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
       fresh = false
       needjac = rho < _REUSE_RATIO
     elseif isnothing(Jt)
-      vt, Jt = _evaluate(exprs, knobs, true)
+      vt, Jt = _evaluate_at(exprs, knobs, xt, true)
       evaluations += 1
       jacobians += 1
       rawt = copy(vt)
@@ -781,7 +782,7 @@ function _optimize!(prob::OptimizeProblem, solver::GN, maxiter, verbose)
     end
   end
   converged = nt > 0 ? met(raw) : status == "no further improvement possible"
-  getfield(prob, :jacobian)[] = J
+  set_knobs && (getfield(prob, :jacobian)[] = J)
   return OptimizeResult(prob, converged, status, iterations, evaluations, jacobians,
                         time() - t_start, x0, x, _result_values(prob, raw), history, solver,
                         maxiter)
@@ -792,7 +793,7 @@ end
 # reused (reuse_jac: only the residuals at the trial points; the last Jacobian of the problem is
 # the first one, as a kept one); an evaluation that fails (e.g. an unstable lattice) is a
 # non-finite residual, which rejects the step
-function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxiter, verbose)
+function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxiter, verbose, set_knobs)
   reuse_jacobian, final_jacobian = solver.reuse_jacobian, solver.final_jacobian
   exprs, w = _least_squares(prob)
   t_start = time()
@@ -810,8 +811,7 @@ function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxit
     evaluations[] += 1
     isnothing(J) || (jacobians[] += 1)
     try
-      setknobs!(prob, x)
-      vals, Jx = _evaluate(exprs, knobs, !isnothing(J))
+      vals, Jx = _evaluate_at(exprs, knobs, x, !isnothing(J))
       push!(seen_x, copy(x))
       push!(seen_vals, copy(vals))
       length(seen_x) > 4 && (popfirst!(seen_x); popfirst!(seen_vals))
@@ -821,9 +821,8 @@ function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxit
       cost = sum(abs2, vals)
       (isempty(history) || cost < history[end]) && push!(history, cost)
     catch err
-      err isa InterruptException && (setknobs!(prob, x0); rethrow())
+      err isa InterruptException && rethrow()
       if evaluations[] == 1
-        setknobs!(prob, x0)
         error("optimize!: the targets cannot be computed at the starting values of the knobs (",
               sprint(showerror, err), "). Start from a lattice that has a solution.")
       end
@@ -849,9 +848,8 @@ function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxit
           lower=any(isfinite, lower) ? lower : nothing, upper=any(isfinite, upper) ? upper : nothing,
           maxstep=any(isfinite, maxstep) ? maxstep : nothing)
   x = map(_wrap, knobs, sol.u)
-  setknobs!(prob, x)
   k = findlast(==(sol.u), seen_x)
-  raw = isnothing(k) ? _evaluate(exprs, knobs, false)[1] : seen_vals[k]
+  raw = isnothing(k) ? _evaluate_at(exprs, knobs, x, false)[1] : seen_vals[k]
   met = all(abs(raw[i] - clamp(raw[i], t.lower, t.upper)) <= _tol(t, raw[i])
             for (i, t) in enumerate(prob.targets))
   nt = length(prob.targets)
@@ -863,7 +861,7 @@ function _optimize_levenberg_marquardt!(prob::OptimizeProblem, solver::LM, maxit
     status = "no further improvement possible"
   end
   converged = nt > 0 ? met : sol.retcode == RETCODE_SUCCESS
-  all(isfinite, sol.jac) && (getfield(prob, :jacobian)[] = copy(sol.jac))
+  set_knobs && all(isfinite, sol.jac) && (getfield(prob, :jacobian)[] = copy(sol.jac))
   return OptimizeResult(prob, converged, status, sol.iters, evaluations[], jacobians[],
                         time() - t_start, x0, x, _result_values(prob, raw), history, solver,
                         maxiter)
