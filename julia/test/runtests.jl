@@ -2122,6 +2122,19 @@ using Test
     @test v[1] == 0.02 && J[:,1] == [1, 1, 0, 0] && J[1,2:3] == [0, 0]
     f(x, k) = twiss(line(cell(k=k)); rf_on=false, initial=(beta1=10.0, beta2=8.0, x=x, dx=0.2, z=0.02)).df.z[8]
     @test J[2,2:3] ≈ [(f(1e-3+h, 0.0) - f(1e-3-h, 0.0))/2h, (f(1e-3, h) - f(1e-3, -h))/2h] rtol=1e-6
+      # The same with the map of the start, with z as a Taylor series in it, and as a map of numbers in the engine
+    D = Descriptor(6, 2; np=1)
+    p = prms(D)[1]
+    of(; kw...) = twiss(bl; rf_on=false, cols=["z"], kw...).df.z
+    first_order(t) = t[[0, 0, 0, 0, 0, 0, 1]]
+    ini2 = (beta1=10.0, beta2=8.0, x=1e-3, dx=0.2, z=0.02 + 0.5p)
+    @test first_order.(of(initial=ini2)) ≈ fill(0.5, 9) rtol=1e-12
+    a = twiss(bl; rf_on=false, initial=(beta1=10.0, beta2=8.0, x=1e-3, dx=0.2, z=0.02), order=2, cols=["a"], as_taylor_series=true, at=[1]).df.a[1]
+    @test SciBmad.value_and_jacobian([lz_twiss(bl; rf_on=false, a_initial=a).z[8]], [@knob(bl.line[1].Kn1)])[2][1] ≈ J[2,3] rtol=1e-9
+      # With a TPSA of total order 1, which canonises only the part linear in δ, z depends on the knobs all the same
+    D1 = Descriptor(6, 1; np=1, to=1)
+    r1 = line(cell(k=prms(D1)[1]))
+    @test first_order.(twiss(r1; rf_on=false, tpsa=D1, cols=["z"]).df.z[[1, 5]]) ≈ [0, (dz(k=h) - dz(k=-h))[1]/2h] rtol=1e-6
       # What cannot be known: the a of a ring does not have how its z depends on a knob
     u = lz_twiss(line(); rf_on=false, a_initial=lz_twiss(bl; rf_on=false).a[end])
     @test_throws "`a_initial`" SciBmad.value_and_jacobian(u.z[end], [@knob(bl.line[1].Kn1)])
@@ -2141,8 +2154,15 @@ using Test
     for kw in ((;), (; initial=start))
       @test_throws "depends on z" twiss(td(m); rf_on=false, kw...)
     end
+    m2 = Marker(transport_map=(v, q) -> ((v[1], v[2], v[3], v[4] + 0.1*v[3]*v[5], v[5], v[6]), q)) # (y z: in second order maps)
+    @test_throws "depends on z" twiss(td(m2); rf_on=false, order=2)
+    m3 = Marker(transport_map=(v, q) -> ((v[1], v[2] + 1e-18*v[5], v[3], v[4], v[5], v[6]), q)) # (rounding errors)
+    @test twiss(td(m3); rf_on=false).df.beta1 ≈ twiss(td(Marker()); rf_on=false).df.beta1
     ramp = Beamline(cell(); species_ref=e, E_ref=5e9*(1 + 1e3*Time()))
-    @test_throws ErrorException twiss(ramp; rf_on=false)
+    @test_throws "did not converge" twiss(ramp; rf_on=false)
+      # (a field that depends on the time is found with a ramp too, where its strength is a function of the reference)
+    ramp2 = Beamline([Drift(L=1.0), Quadrupole(L=0.5, Bn1=1e6*Time())]; species_ref=e, E_ref=5e9*(1 + 1e-9*Time()))
+    @test_throws "depends on the time" twiss(ramp2; rf_on=false, initial=start)
     @test twiss(ramp; rf_on=false, initial=start).df.beta1[end] > 0
   end
 

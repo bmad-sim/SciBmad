@@ -187,7 +187,7 @@ struct TwissInternal{T,F,M,P,D,R,Z}
   damp3::D
   r_and_tunes::R
   delta0::Float64 # δ of the orbit of a coasting beam
-  z_start::Z # the terms in parameters of the z that `initial` gives, for a coasting beam
+  z_start::Z # the terms of z at the start of an open line in δ and in parameters, for a coasting beam
 end
 
 ndiffs(twi::TwissInternal) = NNF.ndiffs(twi.a0[1])

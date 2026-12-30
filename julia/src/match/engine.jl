@@ -312,7 +312,8 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
       continue
     end
     # (the a of another table does not have the dependence of z on the knobs, which canonise takes out)
-    l.col == "z" && !isnothing(pzero) && !haskey(t.summ.sdict, :q3) && haskey(kw, :a_initial) &&
+    l.col == "z" && !isnothing(pzero) && !haskey(t.summ.sdict, :q3) &&
+      get(getfield(tw, :kwargs), :a_initial, nothing) isa _TwissLeaf &&
       error("Derivatives of `z` in knobs are not computed without synchrotron motion for a line that starts with `a_initial`")
     x = df[_twiss_row(t, (l.index, l.step)), l.col]
     if l.col in _MAP_COLS
