@@ -2457,6 +2457,51 @@ using Test
     @test q.Kn1 == 0.35
   end
 
+  @testset "Lattice parameters to first order from one tracking" begin
+      # The tracking without the parameters, and each element that has one alone, against tracking the parameters. (That is
+      # taken with a transport map in the line, here the identity: what a function reads is not known)
+    e = Species("electron")
+    function ring(x; rf=false, rad=false, by_parameters=false)
+      line = [Quadrupole(Kn1=0.36 + x[1], L=0.5, n_steps=3), Sextupole(Kn2=1.2 + x[2], L=0.2), SBend(L=1.2, angle=pi/24, n_slices=2),
+              Drift(L=0.4), Quadrupole(Kn1=-0.34 + x[1], L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24),
+              Drift(L=0.4), Multipole(Ks1L=0.02 + x[4], Kn1L=x[2]), Multipole(Kn3L=30.0), Kicker(Kn0L=1e-4 + x[3], L=0.1)]
+      rf && push!(line, RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition))
+      by_parameters && push!(line, Marker(transport_map=(v, q, p=nothing) -> (v, q)))
+      bl = Beamline(line; species_ref=e, E_ref=5e9)
+      foreach(ele -> ele.rad_damping = rad, bl.line)
+      return bl
+    end
+    numbers(x) = x isa GTPSA.TPS ? [x[i] for i in 0:numcoefs(x)-1] : [x]
+    numbers(x::AmplitudeDependentValue) = numbers(x.taylor_series)
+    first_order(o, n=4) = Descriptor(6, o; np=n, po=1, ko=1, to=o, no=[fill(o, 6); fill(1, n)])
+    for (rf, rad) in ((false, false), (true, false), (true, true)), o in (2, 4), at in (:, [1, (1, 2), 5])
+      D = first_order(o)
+      cols = [["beta1", "alpha2", "phi1", "x", "py", "c12", "r12", "n0x", "lx"]; rf ? ["phi3"] : ["dx", "slip", "z"];
+              o == 4 ? (rf ? ["h300000"] : ["dbeta1_2", "h3000", "phi1[J1=1]"]) : String[]]
+      f(by_parameters) = twiss(ring(prms(D); rf, rad, by_parameters); rf_on=rf, spin=true, tpsa=D, cols, at)
+      once, all_ = f(false), f(true)
+      n = size(once.df, 1) - (at === (:)) # (without the end: one row more with the marker)
+      worst = maximum(cols) do c
+        a, b = [numbers.(t.df[1:n, c]) for t in (once, all_)]
+        maximum(maximum(abs, x - y) for (x, y) in zip(a, b))/maximum(maximum(abs, x) for x in b)
+      end
+      @test worst < 1e-10
+      @test all(isapprox(numbers(once.summ.sdict[k]), numbers(all_.summ.sdict[k]); rtol=1e-9) for k in keys(once.summ.sdict))
+    end
+      # It is taken when it should be. (Not with lengths, products of parameters, or a function of the user)
+    eye(D) = SciBmad._twiss_make_identity(zeros(1, 6), D, Val(true), Val(false))
+    elements(bl, D) = SciBmad._elements_with_parameters(bl, eye(D), false, 1, bl.p_over_q_ref)
+    D = first_order(2)
+    @test elements(ring(prms(D)), D) == [1, 2, 5, 9, 11] && elements(ring(zeros(4)), D) == Int[]
+    @test isnothing(elements(ring(prms(D); by_parameters=true), D))
+    @test SciBmad._parameters_once(D) && !SciBmad._parameters_once(Descriptor(6, 2; np=2, po=2)) && !SciBmad._parameters_once(Descriptor(6, 2))
+    bl = ring(zeros(4))
+    tw = lz_twiss(bl; rf_on=false)
+    J = SciBmad.value_and_jacobian([tw.beta1[7], tw.dq1], [@knob(bl.line[2].Kn2), @knob(bl.line[1].Kn1)])[2]
+    g(x) = (b = ring(zeros(4)); b.line[1].Kn1 += x; [twiss(b; rf_on=false, cols=["beta1"], at=[7]).df.beta1[1], twiss(b; rf_on=false, chrom=1, at=[]).dq1])
+    @test J[:, 2] ≈ (8*(g(1e-4) - g(-1e-4)) - (g(2e-4) - g(-2e-4)))/12e-4 rtol=1e-7
+  end
+
   @testset "z without synchrotron motion" begin
     e = Species("electron")
     cell(; k=0.0, q=0.0, l=0.0) = [Quadrupole(Kn1=0.36 + k, L=0.5), Kicker(Kn0L=1e-3 + q, L=0.1), SBend(L=1.2, angle=pi/24), Drift(L=0.4 + l),
