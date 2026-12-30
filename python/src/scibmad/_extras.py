@@ -190,8 +190,8 @@ def withvalues(*args, **values):
             ...  # ctx.vrf is 2e6 here
         # and its old value again here (also if the block raised an exception)
 
-    The values are private: only the block sees them, not other threads. This holds for everything
-    that is set in the block (``qf.Kn1 = 0.4``): it is gone after it, except in objects that were made in it.
+    Only the block sees the values. This holds for everything that is set in the block
+    (``qf.Kn1 = 0.4``): it is gone after it, except in objects that were made in it.
 
     ``withvalues(f, ctx, **values)`` calls ``f()`` with the values set and returns its result.
     """
