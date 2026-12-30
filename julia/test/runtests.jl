@@ -2513,6 +2513,13 @@ using Test
     a, b = [twiss(mixed(prms(D); by_parameters, cavity=(; harmon=10)); tpsa=D, cols=["x", "py"], at=[4, 8]).df for by_parameters in (false, true)]
     @test all(isapprox(numbers(a[r, c]), numbers(b[r, c]); rtol=1e-8, atol=1e-10) for r in 1:2, c in ("x", "py"))
 
+      # A reference energy that depends on the time: an element is tracked with the one at its entrance
+    ramp(k; marker=()) = Beamline([Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Drift(L=0.4), Quadrupole(Kn1=-0.34 + k, L=0.5), SBend(L=1.2, angle=pi/24),
+      Drift(L=0.4), RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition), marker...]; species_ref=e, E_ref=5e9*(1 + 1e2*Time()))
+    bl = ramp(0.0)
+    f(k) = twiss(ramp(k); at=[]).q1
+    @test SciBmad.value_and_jacobian(lz_twiss(bl).q1, [@knob(bl.line[4].Kn1)])[2][1] ≈ (f(1e-4) - f(-1e-4))/2e-4 rtol=1e-6
+
       # It is taken when it should be. (Not with lengths, products of parameters, or a function of the user)
     function elements(bl, D; rf=false)
       eye = SciBmad._twiss_make_identity(zeros(1, 6), D, Val(!rf), Val(false))
@@ -2559,10 +2566,43 @@ using Test
       @test v ≈ w rtol=1e-11
       @test all(i -> isapprox(J[i, :], K[i, :]; rtol=1e-9), axes(J, 1))
     end
+      # An `a` with the orbit in its v0: the same as in its constant part. One that depends on z: an error
+    D = Descriptor(6, 2; np=4, po=1, ko=1, to=2, no=[fill(2, 6); fill(1, 4)])
+    a0 = twiss(cells(prms(D)); rf_on=false, initial=(beta1=10.0, beta2=8.0), tpsa=D, as_taylor_series=true, cols=["a"], at=[1]).df.a[1]
+    a1, a2, bad = DAMap(v0=[1e-3, 1e-4, 0, 0, 0], v=[copy(t) for t in a0.v], nv=5, np=5), deepcopy(a0), deepcopy(a0)
+    SciBmad.TI.seti!(a2.v[1], 1e-3, 0)
+    SciBmad.TI.seti!(a2.v[2], 1e-4, 0)
+    SciBmad.TI.seti!(bad.v[1], 1e-3, 5)
+    for by_parameters in (false, true)
+      g(a) = twiss(cells(prms(D); by_parameters); rf_on=false, damping=false, a_initial=a, cols=["x", "beta1"], at=[9]).df
+      @test scalar(g(a1).x[1]) ≈ track(cells(); v0=[1e-3 1e-4 0 0 0 0], rf_on=false, at=[9]).data.v[1, 1, end, end] rtol=1e-12
+      @test scalar(g(a1).beta1[1]) ≈ scalar(g(a2).beta1[1]) rtol=1e-12
+      @test_throws "depends on z" g(bad)
+    end
     f(x) = (t = twiss(cells([0, x, 0, 0]); rf_on=false, initial=start, cols=["beta1", "z"], at=[5, 9]).df; [t.beta1[1], t.z[2]])
     l = cells()
     tw = lz_twiss(l; rf_on=false, initial=start)
     @test SciBmad.value_and_jacobian([tw.beta1[5], tw.z[9]], [@knob(l.line[2].Kn2)])[2][:, 1] ≈ (f(1e-3) - f(-1e-3))/2e-3 rtol=1e-6
+  end
+
+  @testset "Radiation in an open line without synchrotron motion" begin
+      # The maps are functions of δ at the start, also where radiation changes pz. (The tracked pz was written over δ, which
+      # the maps share: beta1 was off by 4e-4 here, and dbeta1 by 10%, by another amount at each order)
+    line = Beamline([Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+                     Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=-1.5, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+                     Kicker(Kn0L=1e-4, L=0.1)]; species_ref=Species("electron"), E_ref=18e9)
+    foreach(ele -> ele.rad_damping = true, line.line)
+    start(delta) = (beta1=10.0, beta2=8.0, x=1e-3 + 0.1*delta, dx=0.1)
+    f(; delta0=0.0, kw...) = twiss(line; rf_on=false, damping=false, delta0, initial=start(delta0), kw...).df
+    beta1 = f(cols=["beta1"]).beta1
+    @test beta1[1] ≈ 10
+      # beta1 = (∂x/∂x₀)² β₀ + (∂x/∂px₀)²/β₀ of tracked particles
+    x(dx, dpx) = track(line; v0=[1e-3+dx dpx 0 0 0 0], rf_on=false, at=[10]).data.v[1, 1, end, end]
+    h = 1e-5
+    @test beta1[end] ≈ 10*((x(h, 0) - x(-h, 0))/2h)^2 + ((x(0, h) - x(0, -h))/2h)^2/10 rtol=1e-6
+    dbeta1 = f(cols=["dbeta1"]).dbeta1[end]
+    @test dbeta1 ≈ f(cols=["dbeta1"], order=4, chrom=2).dbeta1[end] rtol=1e-9
+    @test dbeta1 ≈ (f(delta0=1e-4, cols=["beta1"]).beta1[end] - f(delta0=-1e-4, cols=["beta1"]).beta1[end])/2e-4 rtol=1e-4
   end
 
   @testset "z without synchrotron motion" begin

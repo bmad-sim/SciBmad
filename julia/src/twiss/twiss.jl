@@ -491,8 +491,14 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   if periodic
     v0 .= v0_and_coast[1]
   else
-    n = NNF.nvars(a_initial) # (the orbit at the start is the constant part of a)
-    v0[1,1:n] .= a_initial.v0 .+ scalar.(view(a_initial.v, 1:n))
+    # The orbit at the start is the constant part of a. (Also that of a map that has it in v0)
+    n = NNF.nvars(a_initial)
+    if !all(iszero, a_initial.v0)
+      a_initial = DAMap(v0=zero(a_initial.v0), v=[copy(t) for t in a_initial.v], q=a_initial.q, s=a_initial.s, nv=n, np=NNF.nparams(a_initial))
+      foreach(i -> TI.seti!(a_initial.v[i], scalar(a_initial.v[i]) + v0_and_coast[1][1,i], 0), 1:n)
+    end
+    v0[1,1:n] .= scalar.(view(a_initial.v, 1:n))
+    coast && _check_coasting(a_initial, coast_tol)
   end
   eye = _twiss_make_identity(v0, tpsa, Val{coast}(), Val{spin}())
   one_order = _order_of_vars(tpsa, coast) == TI.totalord(tpsa) # (of all variables and in total)
@@ -871,9 +877,9 @@ end
 # saved by track
 function _twiss_map(template, v, q)
   map = zero(template)
-  NNF.setray!(map.v, v=v)
-  if NNF.nvars(map) == 5 # coasting: δ is a parameter of the map, without the value of the orbit
-    TI.seti!(map.v[6], 0, 0)
+  # (of a coasting beam not v[6]: δ is a parameter, which maps share. With radiation the tracked pz is another one)
+  for i in 1:NNF.nvars(map)
+    TI.copy_tps!(map.v[i], v[i])
   end
   if !isnothing(map.q)
     NNF.setquat!(map.q, q=q)
@@ -955,8 +961,10 @@ function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_o
     entrance = row[begins[i]]
     inside = filter(step -> begins[i] < step <= begins[i+1], steps)
     x = [_redescribe(t, zero_k) for t in saved(tr, entrance)]
+    # (the reference momentum at the entrance: a ramp or an element before can have changed it)
+    reference = p_over_q_ref*(tr.data.beta_gamma_ref[entrance,2]/tr.data.beta_gamma_ref[1,2])
     out = _twiss_track(reshape(x[1:6], 1, 6), spin ? reshape(x[7:10], 1, 4) : nothing, bl, rf_on, batch_index,
-                       tr.data.t_ref[entrance,2], no_locations, inside, false, p_over_q_ref; chains=chain)
+                       tr.data.t_ref[entrance,2], no_locations, inside, false, reference; chains=chain)
     before = sums
     for (l, step) in enumerate(inside)
       f, changed = saved(tr, row[step]), saved(out, l)
