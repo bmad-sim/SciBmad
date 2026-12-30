@@ -2060,6 +2060,35 @@ using Test
     @test i.pz == 0 && c.d == 1e-3 && bl.E_ref ≈ 5e9
   end
 
+  @testset "Numbers next to a TPS, with another current Descriptor" begin
+      # They become TPSs of its Descriptor, not of the current one (d2, with which it cannot be combined)
+    e = Species("electron")
+    d1 = Descriptor(6, 2; np=1, to=2, no=[1, 1, 1, 1, 1, 1, 1])
+    k = prms(d1)[1]
+    cell(; l=0.5, kn1=0.36) = Beamline([Quadrupole(L=l, Kn1=kn1), Drift(L=1.2), Quadrupole(L=0.5, Kn1=-0.33), Drift(L=1.0), SBend(L=1.0, angle=0.05)];
+                                       species_ref=e, E_ref=5e9)
+    bl = cell(l=0.5 + k)
+    d2 = Descriptor(2, 1)
+    s, L = SciBmad._line_steps(bl)
+    @test GTPSA.desc_current == d2 && all(t -> GTPSA.getdesc(t) == d1, [s; L])
+    @test GTPSA.scalar.(s) ≈ [0, 0.5, 1.7, 2.2, 3.2, 4.2] && [t[[0,0,0,0,0,0,1]] for t in s] == [0, 1, 1, 1, 1, 1]
+    tw = twiss(bl; rf_on=false, tpsa=d1)
+    h = 1e-5
+    f(l) = twiss(cell(l=l); rf_on=false).beta1[3]
+    @test tw.beta1[3][[0,0,0,0,0,0,1]] ≈ (f(0.5+h) - f(0.5-h))/2h rtol=1e-6
+      # (numbers as before)
+    @test isequal(SciBmad._line_steps(cell())[2], [0.5, 1.2, 0.5, 1.0, 1.0])
+      # The phase of a phase trombone (the tune changes with it one to one), and an entry of a vector
+    bl = cell()
+    bl = Beamline([[deepcopy_no_beamline(x) for x in bl.line]; Marker()]; species_ref=e, E_ref=5e9)
+    phase_trombone!(bl.line[6]; phi1=0.1 + k, rf_on=false)
+    Descriptor(2, 1)
+    @test grad(twiss(bl; rf_on=false, tpsa=d1).q1) ≈ [1]
+    c = Context(v=[1.0, 2.0])
+    SciBmad._setknob!(Knob(c, :v, 1), 3 + k)
+    @test all(t -> GTPSA.getdesc(t) == d1, c.v) && GTPSA.scalar.(c.v) == [3, 2]
+  end
+
   @testset "Driving terms with spin" begin
       # h is a function of the orbit alone. (With spin it ended the Julia process, with GTPSA 2 it was an error)
     cell(k=0.0) = [Quadrupole(L=0.5, Kn1=0.36 + k), Sextupole(L=0.2, Kn2=3.0, tilt2=0.1), Drift(L=1.2), Quadrupole(L=0.5, Kn1=-0.33),

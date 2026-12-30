@@ -107,7 +107,7 @@ function _setknob!(k::Knob, v)
     if T === eltype(a)
       a[k.index] = v
     else
-      b = copyto!(similar(a, T), a)
+      b = T[x + zero(v) for x in a] # (next to a TPS v: TPSs of its TPSA)
       b[k.index] = v
       setproperty!(k.obj, k.prop, b)
     end

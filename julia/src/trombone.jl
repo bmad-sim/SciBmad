@@ -42,11 +42,11 @@ end
 
 function _make_trombone_map()
   return (v, q::Nothing, p) -> begin
-    # (π in the number type of the phase: 2*pi*p is Float64 for a Float32 p, which Metal can't
-    # compute)
-    nu1 = 2*(convert(float(eltype(p[1])), pi)*p[1])
-    nu2 = 2*(convert(float(eltype(p[2])), pi)*p[2])
-    nu3 = 2*(convert(float(eltype(p[3])), pi)*p[3])
+    # (π in the number type of the phase, or of the coefficients of a TPS: 2*pi*p is Float64 for a Float32 p, which
+    # Metal can't compute)
+    nu1 = 2*(convert(float(TI.numtype(eltype(p[1]))), pi)*p[1])
+    nu2 = 2*(convert(float(TI.numtype(eltype(p[2]))), pi)*p[2])
+    nu3 = 2*(convert(float(TI.numtype(eltype(p[3]))), pi)*p[3])
     a   = p[4]
     ai  = p[5]
     x   = p[6]
