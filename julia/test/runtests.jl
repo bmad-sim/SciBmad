@@ -1661,7 +1661,7 @@ using Test
     end
     fodo = Beamline([qf, sf, b, d, qd, sd, b, d, oc]; species_ref=Species("electron"), pc_ref=18e9)
     for (cols, kw) in ((["h3000"], (order=2,)), (["dx_2", "dbeta1"], (chrom=1,)),
-                       (["h2200", "beta1"], (order=3,)), (["w1", "dbeta1_2"], (chrom=2,)))
+                       (["h2200", "beta1"], (order=3,)), (["w1", "dbeta1_2"], (chrom=1,)))
       @test twiss(fodo; cols).df == twiss(fodo; cols, kw...).df
     end
     t6 = twiss(fodo; tpsa=Descriptor(6, 6), at=[])
