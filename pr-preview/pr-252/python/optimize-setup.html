@@ -329,6 +329,7 @@
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#twiss-open">Open lines</a></li>
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#twiss-part">A part of a beamline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#twiss-h">Resonance driving terms and detuning (<code class="docutils literal notranslate"><span class="pre">h</span></code> columns)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="twiss.html#multithreading">Multithreading</a></li>
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#reference">Reference</a></li>
 </ul>
 </li>
@@ -600,7 +601,7 @@ knob, use a <a class="reference internal" href="defexpr.html"><span class="std s
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 4 iterations, 5 evaluations (1 with derivatives), 7.68 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 4 iterations, 5 evaluations (1 with derivatives), 4.82 s
  Target  value  goal     met
  q1      0.25   == 0.25  yes
  Knob  before  after         lower  upper
@@ -653,6 +654,21 @@ computes many settings of the knobs at once and needs many more evaluations than
 meant for quantities without derivatives, such as the dynamic aperture, and for problems with many
 local minima. Its iterations are generations, each a set of settings of the knobs. <a class="reference internal" href="optimize-dynamic-aperture.html"><span class="std std-doc">Dynamic Aperture
 Optimization</span></a> shows it at work.</p>
+<section id="optimize-threads">
+<span id="multithreading"></span><h3>Multithreading<a class="headerlink" href="#optimize-threads" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">GN</span></code> and <code class="docutils literal notranslate"><span class="pre">LM</span></code> compute one setting of the knobs after the other, in one thread.</p>
+<p><code class="docutils literal notranslate"><span class="pre">CMAES</span></code> uses all threads of Julia. If there are several
+(<code class="docutils literal notranslate"><span class="pre">sb.init(threads=8)</span></code> before anything else), it computes several settings of
+a generation at the same time, each in one thread. No keyword argument is needed for this.</p>
+<p>There are exceptions:</p>
+<ul class="simple">
+<li><p>With a knob that is a pair of functions, or a property of an object of your own, or with a Python function in the lattice or in the targets,
+the settings are computed one after the other.</p></li>
+<li><p>A dynamic aperture is computed for all settings with one bunch, if all knobs are variables of the
+context of its beamline. This bunch is tracked in several threads only with
+<code class="docutils literal notranslate"><span class="pre">use_cpu_multithreading=True</span></code> in <code class="docutils literal notranslate"><span class="pre">lz_dynamic_aperture</span></code> (see
+<a class="reference internal" href="track.html#cpuparallel"><span class="std std-ref">CPU Parallelization</span></a>).</p></li>
+</ul>
 <div class="julia-docstring docutils container">
 <p class="julia-docstring-header"><code class="julia-docstring-name docutils literal notranslate"><span class="pre">Target</span></code> — <em>Type</em>.</p>
 <div class="julia-docstring-signature highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">Target</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span><span class="w"> </span><span class="n">value</span><span class="p">;</span><span class="w"> </span><span class="n">atol</span><span class="o">=</span><span class="mf">1e-8</span><span class="p">,</span><span class="w"> </span><span class="n">rtol</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">weight</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">)</span>
@@ -749,7 +765,9 @@ targets and at most one objective that is a sum of squares (<code class="docutil
 Strategy: A Tutorial”, arXiv:1604.00772) as a solver of <code class="docutils literal notranslate"><span class="pre">optimize!</span></code>. It needs no
 derivatives, so it works with any expression (e.g. of a <code class="docutils literal notranslate"><span class="pre">lz_dynamic_aperture</span></code>), and
 with many candidates at once: each generation, the candidates of all runs are computed with one
-<code class="docutils literal notranslate"><span class="pre">value(prob,</span> <span class="pre">X)</span></code> (see <code class="docutils literal notranslate"><span class="pre">SciBmad.OptimizeProblem</span></code>), e.g. tracked as one bunch.</p>
+<code class="docutils literal notranslate"><span class="pre">value(prob,</span> <span class="pre">X)</span></code> (see <code class="docutils literal notranslate"><span class="pre">SciBmad.OptimizeProblem</span></code>), e.g. tracked as one bunch. Those that are
+not are computed several at the same time if Julia has several threads (not with function knobs or
+knobs of your own objects). Functions in the lattice and in the expressions must then be thread-safe.</p>
 <p>Every knob needs finite bounds: the search is in the knobs scaled to [0, 1] over their bounds. A
 candidate outside the bounds is computed at the closest point inside them (a periodic knob
 wrapped), and its value is increased by a penalty in the squared distance to that point, scaled
@@ -824,6 +842,7 @@ the row of the archive.</p>
 </div>
 </section>
 </section>
+</section>
 
         </article>
       </div>
@@ -884,7 +903,10 @@ the row of the archive.</p>
 <li><a class="reference internal" href="#targets">Targets</a></li>
 <li><a class="reference internal" href="#objectives">Objectives</a></li>
 <li><a class="reference internal" href="#optimize-knobs">Knobs</a></li>
-<li><a class="reference internal" href="#optimize-solvers">Solvers</a></li>
+<li><a class="reference internal" href="#optimize-solvers">Solvers</a><ul>
+<li><a class="reference internal" href="#optimize-threads">Multithreading</a></li>
+</ul>
+</li>
 </ul>
 </li>
 </ul>

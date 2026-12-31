@@ -329,6 +329,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../twiss.html#twiss-open">Open lines</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../twiss.html#twiss-part">A part of a beamline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../twiss.html#twiss-h">Resonance driving terms and detuning (<code class="docutils literal notranslate"><span class="pre">h</span></code> columns)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../twiss.html#multithreading">Multithreading</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../twiss.html#reference">Reference</a></li>
 </ul>
 </li>
@@ -654,7 +655,7 @@ the RF cavities off:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 3 evaluations (1 with derivatives), 8.55 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 2 iterations, 3 evaluations (1 with derivatives), 4.97 s
  Target       value  goal    met
  q1[delta=1]  1.0    == 1.0  yes
  q2[delta=1]  1.0    == 1.0  yes
@@ -735,7 +736,7 @@ the beginning of the ring with the contribution of one sextupole:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(4.450259641855262e-6, 5.71899996195577)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(4.450260559455025e-6, 5.7189999619547205)
 </pre></div>
 </div>
 </div>
@@ -821,16 +822,16 @@ targets: 8 targets, and 8 knobs.</p></li>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 30 iterations, 48 evaluations (9 with derivatives), 9.48 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 29 iterations, 47 evaluations (9 with derivatives), 5.47 s
  Target           value             goal    met
- w1a[ip6#1148]    9.748677246e-13   == 0.0  yes
- w1b[ip6#1148]    -3.883647357e-12  == 0.0  yes
- w2a[ip6#1148]    1.148742308e-12   == 0.0  yes
- w2b[ip6#1148]    9.299488179e-13   == 0.0  yes
- w1a[end_7#1447]  2.796617339e-12   == 0.0  yes
- w1b[end_7#1447]  -2.304129032e-12  == 0.0  yes
- w2a[end_7#1447]  -4.366689859e-13  == 0.0  yes
- w2b[end_7#1447]  -1.239727602e-12  == 0.0  yes
+ w1a[ip6#1148]    -9.900032856e-13  == 0.0  yes
+ w1b[ip6#1148]    -6.587408937e-13  == 0.0  yes
+ w2a[ip6#1148]    -2.143834001e-12  == 0.0  yes
+ w2b[ip6#1148]    -4.114346482e-12  == 0.0  yes
+ w1a[end_7#1447]  1.209905348e-12   == 0.0  yes
+ w1b[end_7#1447]  -1.883970935e-12  == 0.0  yes
+ w2a[end_7#1447]  -3.340082334e-12  == 0.0  yes
+ w2b[end_7#1447]  -4.524553293e-13  == 0.0  yes
  Knob   before  after          lower  upper
  xf[3]  0.0     -0.4554363072  -Inf   Inf
  xd[3]  0.0     1.384544063    -Inf   Inf

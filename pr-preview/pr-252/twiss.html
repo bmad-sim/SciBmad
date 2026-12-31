@@ -329,6 +329,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#twiss-open">Open lines</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#twiss-part">A part of a beamline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#twiss-h">Resonance driving terms and detuning (<code class="docutils literal notranslate"><span class="pre">h</span></code> columns)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#multithreading">Multithreading</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#reference">Reference</a></li>
 </ul>
 </li>
@@ -962,7 +963,7 @@ second derivative of the phase advance (for β₀ = 1, as at 18 GeV):</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.008711489063323367
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.008711489063323355
 </pre></div>
 </div>
 </div>
@@ -1293,6 +1294,19 @@ multipole, for uncoupled motion without dispersion at the multipole. For example
 <p>Other nonlinear elements contribute too: the drifts, with their exact Hamiltonian, give
 detuning without any multipole (in this cell, <span class="math notranslate nohighlight">\(h_{2200} = 0.27\)</span> without the sextupole).</p>
 </section>
+<section id="multithreading">
+<h2>Multithreading<a class="headerlink" href="#multithreading" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">twiss</span></code> computes in one thread, also if Julia has several. To compute many settings of a lattice at
+the same time, use <code class="docutils literal notranslate"><span class="pre">value(prob,</span> <span class="pre">X)</span></code> (see
+<a class="reference internal" href="optimize-external.html#optimize-external"><span class="std std-ref">Using Other Optimizers</span></a>).</p>
+<p>Several calls of <code class="docutils literal notranslate"><span class="pre">twiss</span></code> can also run at the same time in different tasks, on the same lattice, as
+long as nothing changes the lattice meanwhile. Each task can have its own values of the parameters,
+with <a class="reference internal" href="defexpr.html#defexpr"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">withvalues</span></code></span></a>:</p>
+<div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">tasks</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="n">Threads</span><span class="o">.</span><span class="nd">@spawn</span><span class="w"> </span><span class="n">withvalues</span><span class="p">(()</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="n">twiss</span><span class="p">(</span><span class="n">bl</span><span class="p">)</span><span class="o">.</span><span class="n">q1</span><span class="p">,</span><span class="w"> </span><span class="n">qf</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="p">(;</span><span class="w"> </span><span class="n">Kn1</span><span class="o">=</span><span class="n">k</span><span class="p">))</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">k</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="p">(</span><span class="mf">0.34</span><span class="p">,</span><span class="w"> </span><span class="mf">0.36</span><span class="p">,</span><span class="w"> </span><span class="mf">0.38</span><span class="p">)]</span>
+<span class="n">fetch</span><span class="o">.</span><span class="p">(</span><span class="n">tasks</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
 <section id="reference">
 <h2>Reference<a class="headerlink" href="#reference" title="Link to this heading">¶</a></h2>
 <div class="julia-docstring docutils container">
@@ -1306,7 +1320,7 @@ dataframe of the lattice functions at each specified integration step. By defaul
 functions of the Sagan-Rubin/Edwards-Teng coupling formalism are computed in the dataframe
 at every integration step. The columns are read at locations of the beamline, e.g.
 <code class="docutils literal notranslate"><span class="pre">tw.beta1[qd]</span></code> at the beginning of the element <code class="docutils literal notranslate"><span class="pre">qd</span></code> (see <code class="docutils literal notranslate"><span class="pre">TwissColumn</span></code>), and the
-whole table is <code class="docutils literal notranslate"><span class="pre">tw.df</span></code>.</p>
+whole table is <code class="docutils literal notranslate"><span class="pre">tw.df</span></code>. <code class="docutils literal notranslate"><span class="pre">twiss</span></code> computes in one thread, also if Julia has several.</p>
 <p>The <code class="docutils literal notranslate"><span class="pre">cols</span></code> keyword argument can be set to customize what quantities will be computed and
 stored as columns in the returned dataframe. E.g.,</p>
 <div class="highlight-julia notranslate"><div class="highlight"><pre><span></span><span class="n">tw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">twiss</span><span class="p">(</span><span class="n">bl</span><span class="p">;</span><span class="w"> </span><span class="n">cols</span><span class="o">=</span><span class="p">[</span><span class="s">"beta1"</span><span class="p">])</span>
@@ -1611,6 +1625,7 @@ first and last rows.</p>
 <li><a class="reference internal" href="#twiss-open">Open lines</a></li>
 <li><a class="reference internal" href="#twiss-part">A part of a beamline</a></li>
 <li><a class="reference internal" href="#twiss-h">Resonance driving terms and detuning (<code class="docutils literal notranslate"><span class="pre">h</span></code> columns)</a></li>
+<li><a class="reference internal" href="#multithreading">Multithreading</a></li>
 <li><a class="reference internal" href="#reference">Reference</a></li>
 </ul>
 </li>

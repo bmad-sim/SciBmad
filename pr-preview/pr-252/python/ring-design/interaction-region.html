@@ -329,6 +329,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../twiss.html#twiss-open">Open lines</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../twiss.html#twiss-part">A part of a beamline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../twiss.html#twiss-h">Resonance driving terms and detuning (<code class="docutils literal notranslate"><span class="pre">h</span></code> columns)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../twiss.html#multithreading">Multithreading</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../twiss.html#reference">Reference</a></li>
 </ul>
 </li>
@@ -632,12 +633,12 @@ same everywhere. Targets can be any expression of the quantities of <code class=
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 19 iterations, 38 evaluations (11 with derivatives), 0.688 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 20 iterations, 39 evaluations (11 with derivatives), 0.418 s
  Target               value                    goal                    met
  log(beta1[ip6#854])  -0.5108256238            == -0.5108256237659907  yes
  log(beta2[ip6#854])  -2.813410717             == -2.8134107167600364  yes
- alpha1[ip6#854]      -3.7064924960000005e-14  == 0.0                  yes
- alpha2[ip6#854]      6.037245402e-15          == 0.0                  yes
+ alpha1[ip6#854]      1.289962585e-15          == 0.0                  yes
+ alpha2[ip6#854]      -3.1219629380000005e-14  == 0.0                  yes
  Knob      before         after          lower  upper
  qef1.Kn1  0.3519574526   0.242337761    -Inf   Inf
  qef2.Kn1  -0.3519574526  -0.403791077   -Inf   Inf
@@ -662,12 +663,12 @@ follows it:</p></li>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 29 iterations, 68 evaluations (12 with derivatives), 2.1 s
- Target                                     value                    goal    met
- log(beta1[qfss#868]) - log(beta1[qfss#1])  1.2434497880000002e-14   == 0.0  yes
- log(beta2[qfss#868]) - log(beta2[qfss#1])  2.975397706e-14          == 0.0  yes
- alpha1[qfss#868] - alpha1[qfss#1]          -9.325873407e-15         == 0.0  yes
- alpha2[qfss#868] - alpha2[qfss#1]          -2.6256774530000002e-14  == 0.0  yes
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 29 iterations, 68 evaluations (12 with derivatives), 1.23 s
+ Target                                     value            goal    met
+ log(beta1[qfss#868]) - log(beta1[qfss#1])  2.220446049e-15  == 0.0  yes
+ log(beta2[qfss#868]) - log(beta2[qfss#1])  1.554312234e-15  == 0.0  yes
+ alpha1[qfss#868] - alpha1[qfss#1]          5.151434834e-14  == 0.0  yes
+ alpha2[qfss#868] - alpha2[qfss#1]          1.276756478e-15  == 0.0  yes
  Knob      before         after            lower  upper
  qer1.Kn1  -0.3519574526  -0.3809384402    -Inf   Inf
  qer2.Kn1  0.3519574526   -0.009919591871  -Inf   Inf
@@ -688,10 +689,10 @@ follows it:</p></li>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.5999999999997486,
- 0.059999999999975386,
- -2.0046018578429238e-13,
- -4.6231158487348134e-14)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(0.5999999999998668,
+ 0.05999999999996989,
+ -1.579774179690182e-13,
+ -3.5951524423689087e-14)
 </pre></div>
 </div>
 </div>

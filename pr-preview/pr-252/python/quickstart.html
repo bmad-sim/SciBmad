@@ -329,6 +329,7 @@
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#twiss-open">Open lines</a></li>
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#twiss-part">A part of a beamline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#twiss-h">Resonance driving terms and detuning (<code class="docutils literal notranslate"><span class="pre">h</span></code> columns)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="twiss.html#multithreading">Multithreading</a></li>
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#reference">Reference</a></li>
 </ul>
 </li>
@@ -1098,7 +1099,7 @@ the optimization:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 3 evaluations (1 with derivatives), 1.76 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 1 iterations, 3 evaluations (1 with derivatives), 1.12 s
  Target       value  goal    met
  q1[delta=1]  1.0    == 1.0  yes
  q2[delta=1]  1.0    == 1.0  yes
@@ -1190,7 +1191,7 @@ config:
  use_KA                          = false
  use_explicit_SIMD               = true
 
-elapsed_time = 0.000371432 seconds
+elapsed_time = 0.000215997 seconds
 
 start = 1
 turns = 0:1:10
@@ -1218,12 +1219,12 @@ bunch                    the Bunch at the end of tracking
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[ 8.25472372e-06  3.75875779e-06 -4.18207792e-06  1.99989989e-06
- -3.09006654e-05 -6.59165206e-06 -2.88851138e-05  5.54423911e-06
- -1.02709355e-05 -2.27339301e-06]
-[7.88259465e-06 1.80094092e-05 2.75054006e-05 3.52486965e-05
- 4.03230121e-05 4.21273280e-05 4.04480813e-05 3.54847530e-05
- 2.78256486e-05 1.83770434e-05 8.25472372e-06]
+<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>[-2.09911552e-05 -3.30898411e-05 -1.17894954e-05  2.58714844e-05
+ -1.46860649e-05 -5.86936963e-06 -4.18866330e-06  7.24995966e-06
+ -1.91712079e-05  1.60302755e-06]
+[ 8.34830435e-06  3.36863551e-05  5.56574246e-05  7.16688784e-05
+  7.98295706e-05  7.91747728e-05  6.97812985e-05  5.27585988e-05
+  3.01168147e-05  4.52789403e-06 -2.09911552e-05]
 </pre></div>
 </div>
 </div>

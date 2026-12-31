@@ -329,6 +329,7 @@
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#twiss-open">Open lines</a></li>
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#twiss-part">A part of a beamline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#twiss-h">Resonance driving terms and detuning (<code class="docutils literal notranslate"><span class="pre">h</span></code> columns)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="twiss.html#multithreading">Multithreading</a></li>
 <li class="toctree-l2"><a class="reference internal" href="twiss.html#reference">Reference</a></li>
 </ul>
 </li>
@@ -552,7 +553,7 @@ Other than those inputs, <code class="docutils literal notranslate"><span class=
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 11 iterations, 12 evaluations (1 with derivatives), 7.86 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 11 iterations, 12 evaluations (1 with derivatives), 5.14 s
  Target  value  goal     met
  q1      0.25   == 0.25  yes
  q2      0.25   == 0.25  yes
@@ -603,7 +604,7 @@ cavities use <code class="docutils literal notranslate"><span class="pre">sb.lz_
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 2 iterations, 3 evaluations (1 with derivatives), 0.0998 s
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Converged (all targets met) with Gauss-Newton: 2 iterations, 3 evaluations (1 with derivatives), 0.0693 s
  Target       value  goal    met
  q1[delta=1]  1.0    == 1.0  yes
  q2[delta=1]  1.0    == 1.0  yes
@@ -798,6 +799,8 @@ are violated. Like every such method it finds a nearby solution: targets of very
 another optimizer, see <code class="docutils literal notranslate"><span class="pre">SciBmad.OptimizeProblem</span></code>.</p>
 <p>The solver <code class="docutils literal notranslate"><span class="pre">CMAES</span></code> (an evolution strategy) needs no derivatives and takes any targets and
 objectives: targets are constraints, and several objectives are minimized together (see there).</p>
+<p><code class="docutils literal notranslate"><span class="pre">GN</span></code> and <code class="docutils literal notranslate"><span class="pre">LM</span></code> compute one setting of the knobs after the other, in one thread. <code class="docutils literal notranslate"><span class="pre">CMAES</span></code> computes several
+at the same time if Julia has several threads (see there).</p>
 <p class="rubric">Keyword arguments</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">solver</span></code>: <code class="docutils literal notranslate"><span class="pre">GN()</span></code> (default), <code class="docutils literal notranslate"><span class="pre">LM()</span></code> or <code class="docutils literal notranslate"><span class="pre">CMAES()</span></code>, with their
