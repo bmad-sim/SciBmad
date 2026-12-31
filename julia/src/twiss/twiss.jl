@@ -754,7 +754,7 @@ function _twiss_closed_orbit(eye, m1, own, delta_orbit, track_v)
   params = NNF.nvars(eye)+1:TI.ndiffs(tpsa)
   p = TI.totalord(tpsa) - _order_of_vars(tpsa, coast)
   M(js) = [TI.geti(m1.v[i], j) for i in 1:n, j in js]
-  Ri = inv(I - M(1:n))
+  Ri = NNF.matinv(I - M(1:n))
   eta = Ri*M(params)
   # The differentials of the TPSA of the orbit that are the parameters
   orbit_tpsa, js = own ? (tpsa, params) : (_descriptor(1, p), 1:1)
@@ -961,7 +961,7 @@ function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_o
   end
   function pull(f, V)
     J = jacobian(f)
-    A = inv([TI.scalar(J[l,m]) for l in 1:6, m in 1:6])
+    A = NNF.matinv([TI.scalar(J[l,m]) for l in 1:6, m in 1:6])
     w = _times(A, V)
     for _ in 1:order-1 # (each gives one more order)
       w = w .+ _times(A, V .- _times(J, w))
