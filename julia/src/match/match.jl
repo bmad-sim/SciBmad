@@ -550,6 +550,9 @@ another optimizer, see [`SciBmad.OptimizeProblem`](@ref).
 The solver [`CMAES`](@ref) (an evolution strategy) needs no derivatives and takes any targets and
 objectives: targets are constraints, and several objectives are minimized together (see there).
 
+`GN` and `LM` compute one setting of the knobs after the other, in one thread. `CMAES` computes several
+at the same time if Julia has several threads (see there).
+
 ## Keyword arguments
 - `solver`: [`GN()`](@ref GN) (default), [`LM()`](@ref LM) or [`CMAES()`](@ref CMAES), with their
   settings
