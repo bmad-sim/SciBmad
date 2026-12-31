@@ -276,11 +276,11 @@ The knobs are made parameters of the truncated power series that `twiss` compute
 their derivatives need. One `twiss` calculation per lazy twiss then gives the values and all
 derivatives.
 
-The lattice is not changed by these calculations: the values of the knobs are private to each of them (see
+The lattice is not changed by these calculations: the values of the knobs are scoped to each of them (see
 `withvalues`). Only {jl}`optimize!`{py}`sb.optimize` sets the knobs, once, at its end.
 
 :::{only} julia
-So several evaluations and optimizations can run at the same time on the same lattice, in different tasks.
+So several evaluations and optimizations can run at the same time on the same lattice, in different tasks (thread-safe).
 Optimizations then need `set_knobs=false`, else each would change the lattice under the others. For example, from
 several starting points:
 
@@ -296,8 +296,8 @@ setknobs!(prob, results[1].x) # the one chosen
 Two things are not thread-safe:
 
 - Changing the lattice meanwhile, in any task.
-- A knob that is a pair of functions, `Knob(get, set)`, or a property of an object of your own. SciBmad cannot make
-  what it sets private: all tasks see it, and it is set back at the end of each evaluation. Use such knobs in one task at a time.
+- A knob that is a pair of functions, `Knob(get, set)`, or a property of an object of your own. SciBmad cannot
+  scope what it sets: all tasks see it, and it is set back at the end of each evaluation. Use such knobs in one task at a time.
 :::
 
 Setting a knob sets the parameter, as `qf.Kn1 = 0.38` does. If the parameter was set to a deferred

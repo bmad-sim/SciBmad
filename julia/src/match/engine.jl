@@ -137,7 +137,7 @@ end
 _seed_index(st::_EvalState, k::Knob) = findfirst(s -> _sameknob(s, k), st.seeds)
 
 # f() with the knobs set to x, only for this task. What is not in the lattice (function knobs, properties of the user's
-# own objects) cannot be private: it is set back afterwards
+# own objects) cannot be scoped: it is set back afterwards
 function _with_knobs(f, knobs, x)
   return withvalues() do
     # (all are read before one is set: a function knob can read what another one sets)
