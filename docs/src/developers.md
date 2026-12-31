@@ -195,7 +195,8 @@ These follow from Python and Julia themselves, and are not expected to change:
   with operators and NumPy functions are Julia code.
 - **Python threads** can call SciBmad at the same time, each with its own values in
   `with sb.withvalues(...)` (thread-safe), but Python lets only one of them work at a time. To make
-  calculations faster, use Julia's threads (`sb.init(threads=8)`) or several processes.
+  calculations faster, use Julia's threads (`sb.init(threads=8)`) or several processes. On Windows, end
+  daemon threads that call SciBmad before the program ends, else the program can hang at its end.
 - **Interrupting**: Ctrl-C stops a long Julia computation only when it returns to Python.
 - **Mixing Taylor series of two GTPSA Descriptors** aborts Julia, and with it Python (see
   [Parametric Normal Form](parametric-nf.md)).

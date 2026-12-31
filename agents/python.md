@@ -85,7 +85,14 @@ file was the LGPL-2.1 text while its metadata said GPL-3.0-or-later). Facts and 
   Julia's garbage collector would wait for ever for the main thread, which it takes as running Julia code.
   `_core._IN_JULIA` lets only one thread in: while Julia calls back to Python (an error, a Python function), Python
   can go on with another thread, whose garbage collection would then wait for the first one. So every call of Julia
-  goes through `_core._call`, `_jcall` or `_core.G`.
+  goes through `_core._call`, `_jcall`, `_core.G` or `_core.jl`, and reading a value of juliacall (`np.asarray(v)`,
+  `str(v)`, `iter(v)`: they enter Julia too) goes through `wrap` or has `with _IN_JULIA`. A missing lock shows only once
+  in ~50 runs, but within seconds with `sys.setswitchinterval(1e-6)` (`test_reading_in_python_threads`).
+- **Windows, end of the program:** Julia's exit hook stops the other threads. One that is just ending is then stopped in
+  Julia's clean-up of it (DllMain, with Windows' loader lock), and `ExitProcess` waits for that lock for ever. Before
+  Python 3.13, `Thread.join()` returns before Windows has ended the thread, so this was the rule after an error in a
+  thread (12 of 12): `_windows.py` waits for these threads. Daemon threads that still call Julia at the end can hang on
+  every version of Python. A bug of Julia (1.13), not reported yet.
 - Tests: `python/tests` (each feature against Julia), with `SCIBMAD_JULIA`/`SCIBMAD_PROJECT`
   pointing to a Julia project with the dev'd packages and PythonCall. In this sandbox, Pkg
   operations that need the network hang when run in the background: run them in the foreground.
