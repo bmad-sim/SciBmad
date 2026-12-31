@@ -103,7 +103,8 @@ prob
   its tolerance). A target is met where `g <= 0`, the form that optimizers with constraints take.
   Where the lattice has no solution, `f` and `g` are {jl}`Inf`{py}`inf`
 - {jl}`value(prob, X)`{py}`sb.value(prob, X)`: the same for many settings of the knobs at once, one
-  per row of the matrix `X`: `F[c, :]` and `G[c, :]` for the row `c` (see below)
+  per row of the matrix `X`: `F[c, :]` and `G[c, :]` for the row `c` (see below). If Julia has several threads
+  ({jl}`julia --threads=8`{py}`sb.init(threads=8)` before anything else), several rows are computed at the same time
 - {jl}`setknobs!(prob, x)`{py}`sb.setknobs(prob, x)`: sets the knobs
 
 The residuals and the penalty need a problem that `GN` and `LM` can solve: targets, and at most

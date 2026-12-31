@@ -2387,6 +2387,23 @@ using Test
       serial = [solve(j...) for j in jobs]
       isequal(fetch.([Threads.@spawn solve(j...) for j in jobs]), serial) || error("optimizations differ from the serial ones")
       isequal(state(), before) || error("the lattice was changed by an optimization")
+        # Candidates in several tasks: the same as one by one, also where there is no solution, and for CMAES
+      prob = OptimizeProblem(; vary=[Knob(qf, :Kn1; lower=0.2, upper=0.5), Knob(c, :dl; lower=-0.2, upper=0.3)], targets=[t.q1 == 0.15], minimize=[t.beta1[4], u.beta2[6]])
+      X = [0.3 .+ 0.002.*(1:40) 0.005.*(1:40)]
+      X[7, 1] = 9.0
+      one_by_one = [value(prob, X[i, :]) for i in axes(X, 1)]
+      F, G = value(prob, X)
+      all(i -> isequal(F[i, :], one_by_one[i][1]) && isequal(G[i, :], one_by_one[i][2]), axes(X, 1)) && F[7, 1] == Inf || error("candidates differ")
+      isequal(state(), before) || error("the lattice was changed by candidates")
+        # Something that can only run in the thread of the caller: all again there. An error of the user: as it is
+      caller = Threads.threadid()
+      here(x) = (Threads.threadid() == caller || throw(SciBmad._OneThread()); x)
+      p2 = OptimizeProblem(; vary=Knob(qf, :Kn1; lower=0.2, upper=0.5), minimize=[SciBmad.lazy(here, t.q1)])
+      value(p2, X[1:6, 1:1])[1][:, 1] == [value(p2, X[i, 1:1])[1][1] for i in 1:6] || error("in one thread")
+      p3 = OptimizeProblem(; vary=Knob(qf, :Kn1; lower=0.2, upper=0.5), minimize=[t.h2000[4]])
+      message = try; value(p3, X[1:6, 1:1]); ""; catch err; sprint(showerror, err); end
+      occursin("complex", message) || error("no error for a complex expression: ", message)
+      isequal(state(), before) || error("the lattice was changed by an error")
       print(Threads.nthreads(), " ok")
       """
     @test read(`$(Base.julia_cmd()) -t 4 --project=$(Base.active_project()) -e $code`, String) == "4 ok"
