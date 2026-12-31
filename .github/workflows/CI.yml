@@ -35,6 +35,13 @@ jobs:
         with:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
+      - name: DifferentiationInterface with GTPSA 2
+        # Only until a release of DifferentiationInterface allows GTPSA 2: the commit of
+        # https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1107
+        shell: julia --project=julia --color=yes {0}
+        run: |
+          using Pkg
+          Pkg.add(url="https://github.com/mattsignorelli/DifferentiationInterface.jl", rev="458e3c9f771b6ae5f3e1463928c34665f93fa2a8", subdir="DifferentiationInterface")
       - uses: julia-actions/julia-buildpkg@v1
         with:
           project: julia
@@ -68,11 +75,19 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: '1'
+      # Only until a release of DifferentiationInterface allows GTPSA 2 (see the test job)
+      - uses: actions/checkout@v7
+        with:
+          repository: mattsignorelli/DifferentiationInterface.jl
+          ref: 458e3c9f771b6ae5f3e1463928c34665f93fa2a8
+          path: DifferentiationInterface.jl
       - name: Configure doc environment
         shell: julia --project=docs --color=yes {0}
         run: |
           using Pkg
-          Pkg.develop(PackageSpec(path="julia"))
+          # (one call: the registered SciBmad, in docs/Project.toml, does not allow GTPSA 2)
+          Pkg.develop([PackageSpec(path="DifferentiationInterface.jl/DifferentiationInterface"),
+                       PackageSpec(path="julia")])
           Pkg.instantiate()
       - uses: julia-actions/julia-buildpkg@v1
         with:
