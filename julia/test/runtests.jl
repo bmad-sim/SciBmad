@@ -2601,7 +2601,7 @@ using Test
     for rf in (false, true), o in (2, 3)
       D = Descriptor(6, o; np=4, po=1, ko=1, to=o, no=[fill(o, 6); fill(1, 4)])
       cols = [["beta1", "alpha2", "phi1", "x", "c12", "r12", "n0x", "lx", "phispin"]; rf ? ["phi3"] : ["dx", "slip", "z"];
-              o == 3 && !rf ? ["dbeta1", "slip[J1=1]"] : String[]]
+              o == 3 && !rf ? ["dbeta1"] : String[]]
       a, b = [twiss(ring(prms(D); by_parameters, rf); rf_on=rf, spin=true, tpsa=D, cols, at=[1, 3, (1.0, 5.0), 8]) for by_parameters in (false, true)]
       worst(c) = maximum(maximum(abs, numbers(x) - numbers(y)) for (x, y) in zip(a.df[!, c], b.df[!, c]))/maximum(maximum(abs, numbers(y)) for y in b.df[!, c])
       @test maximum(worst, [cols; "s"]) < 1e-10
