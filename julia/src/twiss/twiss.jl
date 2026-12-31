@@ -125,8 +125,9 @@ keyword arguments:
     (δ is a parameter of the TPSA, its 6th differential, and `z` is only needed to first order), or 
     lower orders if only columns are asked for; else `Descriptor(6, order)`. With parameters of the lattice, it
     must have their products with the terms that a column needs, e.g. δ times the parameter for the derivative
-    of `dx`: `Descriptor(6, 1; np=1)`, or with δ as a parameter `Descriptor(5, 1; np=2, po=2, ko=2)`. Else it is an
-    error if the column is in `cols`; in the default columns such a derivative is 0.
+    of `dx`: `Descriptor(6, 1; np=1)`. (With δ as a parameter this needs `ko=2`, which has the products of all
+    parameters: much slower with many of them.) Else it is an error if the column is in `cols`; in the default
+    columns such a derivative is 0.
 - `initial`: The lattice functions at the start of an "open" line (e.g. a transfer line), by name:
     `beta1`, `beta2` (required), `alpha1`, `alpha2`, the coupling `c11`, `c12`, `c21`, `c22`, the
     dispersion `dx`, `dpx`, `dy`, `dpy`, and the orbit `x`, `px`, `y`, `py`, `z`, `pz` (all 0 if

@@ -305,7 +305,7 @@ function _check_parameters(col, tpsa, coast)
     TI.isvalidm(tpsa, [l == 1 ? x : l == 6 ? delta : l == k ? 1 : 0 for l in 1:n]) && continue
     power(name, m) = m == 0 ? "" : m == 1 ? "$name times " : "$name^$m times "
     error(LazyString("The derivative of `", col, "` in the parameter ", k - 6, " of the lattice comes from terms ", power("x", x),
-                     power("δ", delta), "this parameter, which `tpsa` does not have, so it would be 0. Raise `ko`, `po` or `to` of ",
-                     "the Descriptor, or leave out this column"))
+                     power("δ", delta), "this parameter, which `tpsa` does not have, so it would be 0. Use e.g. `Descriptor(6, ",
+                     max(v, s), "; np=", n - 6, ")`, or leave out this column"))
   end
 end
