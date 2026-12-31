@@ -1,7 +1,7 @@
 sphinx>=7.0
 myst-nb>=1.1          # MyST Markdown + executed-notebook rendering (includes myst-parser)
 furo
-linkify-it-py
+linkify-it-py<3       # (markdown-it-py 4.4.0 fails with 3.0.0)
 sphinxcontrib-bibtex
 sphinx-copybutton      # "copy" button on every code block
 # The Python version of the site (docs/build.py): the pages run in a Python kernel with the
