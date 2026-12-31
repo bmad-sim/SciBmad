@@ -759,7 +759,8 @@ GPUs. They must be Julia functions, e.g. <code class="docutils literal notransla
 with operators and NumPy functions are Julia code.</p></li>
 <li><p><strong>Python threads</strong> can call SciBmad at the same time, each with its own values in
 <code class="docutils literal notranslate"><span class="pre">with</span> <span class="pre">sb.withvalues(...)</span></code> (thread-safe), but Python lets only one of them work at a time. To make
-calculations faster, use Julia’s threads (<code class="docutils literal notranslate"><span class="pre">sb.init(threads=8)</span></code>) or several processes.</p></li>
+calculations faster, use Julia’s threads (<code class="docutils literal notranslate"><span class="pre">sb.init(threads=8)</span></code>) or several processes. On Windows, end
+daemon threads that call SciBmad before the program ends, else the program can hang at its end.</p></li>
 <li><p><strong>Interrupting</strong>: Ctrl-C stops a long Julia computation only when it returns to Python.</p></li>
 <li><p><strong>Mixing Taylor series of two GTPSA Descriptors</strong> aborts Julia, and with it Python (see
 <a class="reference internal" href="parametric-nf.html"><span class="std std-doc">Parametric Normal Form</span></a>).</p></li>
