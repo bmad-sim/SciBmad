@@ -191,7 +191,8 @@ def withvalues(*args, **values):
         # and its old value again here (also if the block raised an exception)
 
     The values are scoped: they hold only inside the block. This is so for everything that is set in
-    it (``qf.Kn1 = 0.4``): it is gone after the block, except in objects that were made in it.
+    it (``qf.Kn1 = 0.4``): it is gone after the block, except in objects that were made in it. Several
+    threads can use the same lattice at the same time, each with its own values (thread-safe).
 
     ``withvalues(f, ctx, **values)`` calls ``f()`` with the values set and returns its result.
     """
