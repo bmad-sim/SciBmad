@@ -49,6 +49,8 @@ jobs:
           mkdir -p jlenv
           printf '[SciBmad]\nprecompile_workload = false\n' > jlenv/LocalPreferences.toml
           export JULIACALL_VERSION="$(python -c 'from importlib.metadata import version; print(version("juliacall"))')"
+          # Only until a release of DifferentiationInterface allows GTPSA 2 (see CI.yml)
+          julia --project=jlenv -e 'using Pkg; Pkg.add(url="https://github.com/mattsignorelli/DifferentiationInterface.jl", rev="458e3c9f771b6ae5f3e1463928c34665f93fa2a8", subdir="DifferentiationInterface")'
           julia --project=jlenv -e 'using Pkg; Pkg.develop(path="julia"); Pkg.add(name="PythonCall", version=ENV["JULIACALL_VERSION"]); Pkg.precompile()'
       - name: Test
         shell: bash
