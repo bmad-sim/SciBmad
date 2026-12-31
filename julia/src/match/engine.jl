@@ -551,6 +551,7 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
   end
   # (in several tasks if the knobs are scoped to each)
   _in_tasks(n, all(k -> !isnothing(k.prop) && _in_lattice(k.obj), knobs)) do k
+    ok[k] = true # (it may be done again, see _in_tasks)
     v = try
       _with_knobs(knobs, view(Xw, k, :)) do
         _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k], fidelity)[1]
