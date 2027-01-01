@@ -2047,8 +2047,10 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
   end
 
   @testset "twiss with another TPSA library" begin
-      # The same numbers as with GTPSA, bitwise. (The library of the test uses GTPSA inside, but its types are others)
+      # The same numbers as with GTPSA, bitwise. (The library of the test uses GTPSA inside, but its types are others, without the
+      # supertypes of TPSAInterface)
     TI, Def, Re = SciBmad.TI, WrappedTPSA.Def, WrappedTPSA.Re
+    @test !(Re <: TI.AbstractTPS)
     numbers(x) = eltype(x) <: Number ? reduce(vcat, map(terms, vec(collect(x))); init=ComplexF64[]) :
                  x isa Number ? terms(x) : ComplexF64[]
     numbers(x::AmplitudeDependentValue) = terms(x.taylor_series)

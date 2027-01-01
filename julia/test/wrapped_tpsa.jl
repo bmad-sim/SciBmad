@@ -1,12 +1,12 @@
-# A second TPSA library for the tests: the series of GTPSA in types of its own, with the methods that TPSAInterface asks
-# for ("Implementing the interface") and no others. What does not go through the interface fails with it
+# A second TPSA library for the tests: the series of GTPSA in types of its own, without the supertypes of TPSAInterface, and with the
+# methods that it asks for ("Implementing the interface") and no others. What does not go through the interface fails with it
 module WrappedTPSA
 using SciBmad: TI
 using GTPSA: GTPSA, Descriptor, TPS, TPS64, ComplexTPS64
 struct Def; d::Descriptor; end                                              # its definition ("init")
-struct Re <: TI.AbstractRealTPS;  t::TPS64{GTPSA.Dynamic}; end
-struct Cx <: TI.AbstractComplexTPS; t::ComplexTPS64{GTPSA.Dynamic}; end
-const W = Union{Re,Cx}
+struct Re <: Real;  t::TPS64{GTPSA.Dynamic}; end
+struct Cx <: Number; t::ComplexTPS64{GTPSA.Dynamic}; end
+const W = Union{Re,Cx}; const R = Union{AbstractFloat,Integer,Rational,AbstractIrrational}; const P = Union{R,Complex{<:R}}
 w(t::TPS64) = Re(t); w(t::ComplexTPS64) = Cx(t); w(x) = x
 u(x::W) = x.t; u(x::AbstractArray{<:W}) = map(u, x); u(x) = x
 Re(x::Real) = Re(TPS64{GTPSA.Dynamic}(x)); Re(x::Re) = x
@@ -17,9 +17,9 @@ Base.promote_rule(::Type{Re}, ::Type{Cx}) = Cx
 Base.promote_rule(::Type{Cx}, ::Type{<:Union{Real,Complex}}) = Cx
 Base.promote_rule(::Type{Re}, ::Type{<:Complex}) = Cx
 for f in (:+, :-, :*, :/, :^, :atan)
-  for (A, B) in ((:W, :W), (:W, :Number), (:Number, :W)); @eval Base.$f(a::$A, b::$B) = w(GTPSA.$f(u(a), u(b))); end
+  for (A, B) in ((:Re, :Re), (:Re, :Cx), (:Cx, :Re), (:Cx, :Cx), (:Re, :R), (:R, :Re), (:Re, :(Complex{<:R})), (:(Complex{<:R}), :Re), (:Cx, :P), (:P, :Cx)); @eval Base.$f(a::$A, b::$B) = w(GTPSA.$f(u(a), u(b))); end
 end
-Base.:^(a::W, n::Integer) = w(a.t^n)
+Base.:^(a::Re, n::Integer) = w(a.t^n); Base.:^(a::Cx, n::Integer) = w(a.t^n)
 for f in (:+, :-, :sqrt, :exp, :log, :sin, :cos, :tan, :sinh, :cosh, :tanh, :asin, :acos, :atan, :asinh, :acosh, :atanh, :abs, :inv, :real, :imag,
           :conj, :angle, :complex, :zero, :one)
   @eval Base.$f(a::W) = w($f(a.t))
@@ -27,10 +27,11 @@ end
 Base.float(a::W) = a
 for f in (:isfinite, :isnan, :isinf); @eval Base.$f(a::W) = $f(a.t); end
 for f in (:(==), :isequal, :<, :isless, :<=)
-  for (A, B) in ((:W, :W), (:W, :Number), (:Number, :W)); @eval Base.$f(a::$A, b::$B) = $f(u(a), u(b)); end
+  for (A, B) in ((:Re, :Re), (:Re, :Cx), (:Cx, :Re), (:Cx, :Cx), (:Re, :R), (:R, :Re), (:Re, :(Complex{<:R})), (:(Complex{<:R}), :Re), (:Cx, :P), (:P, :Cx)); @eval Base.$f(a::$A, b::$B) = $f(u(a), u(b)); end
 end
 Base.hash(a::W, h::UInt) = hash(a.t, h); Base.deepcopy_internal(a::W, d::IdDict) = w(copy(a.t)); Base.copy(a::W) = w(copy(a.t))
 Base.zero(::Type{Re}) = Re(0.0); Base.one(::Type{Re}) = Re(1.0); Base.zero(::Type{Cx}) = Cx(0.0); Base.one(::Type{Cx}) = Cx(1.0)
+TI.is_tps(::Type{Re}) = TI.IsTPS(); TI.is_tps(::Type{Cx}) = TI.IsTPS()
 TI.numtype(::Type{Re}) = Float64; TI.numtype(::Type{Cx}) = ComplexF64
 TI.getinit(a::W) = Def(TI.getinit(a.t))
 TI.init_tps(::Type{Float64}, d::Def) = Re(TI.init_tps(Float64, d.d)); TI.init_tps(::Type{ComplexF64}, d::Def) = Cx(TI.init_tps(ComplexF64, d.d))
