@@ -599,7 +599,7 @@ function _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
   end
   if hasproperty(df, :s)
     s = first(_location_info(bl, locs, ls))
-    df.s .= eltype(df.s) <: TI.AbstractTPS ? s : TI.scalar.(s)
+    df.s .= TI.is_tps(eltype(df.s)) isa TI.IsTPS ? s : TI.scalar.(s)
   end
   stop = i_stop <= length(bl.line) ? i_stop : nothing
   rows = Dict{Tuple{Int,Int},Int}(l => r for (r, l) in enumerate(locs))
@@ -696,7 +696,7 @@ function _initial_v0(initial, delta0)
   tpsa = nothing
   for k in _INITIAL_KEYS
     v = _initial_get(initial, k, 0.0)
-    v isa TI.AbstractTPS || continue
+    TI.is_tps(v) isa TI.IsTPS || continue
     isnothing(tpsa) && (tpsa = _tpsa(v))
     _tpsa(v) == tpsa || error("The values of `initial` have different GTPSA Descriptors")
   end
@@ -717,7 +717,7 @@ function _twiss_initial_map(initial, tpsa)
   vals = Dict(k => _initial_get(initial, k, 0.0) for k in _INITIAL_KEYS)
   vals[:pz] = 0.0 # (δ: v0)
   for (k, v) in vals
-    if v isa TI.AbstractTPS
+    if TI.is_tps(v) isa TI.IsTPS
       _tpsa(v) == _tpsa(xi[1]) ||
         error(lazy"`initial`: `$k` is a Taylor series of another Descriptor than the twiss")
       any(i -> !iszero(TI.deriv(v, i)), 1:6) && error(LazyString(

@@ -2064,7 +2064,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       tw, tw2 = (twiss(line(0.36, (rf ? [cavity()] : [])...); rf_on=rf, tpsa, kw...) for tpsa in (d, Def(d)))
       @test numbers(tw) == numbers(tw2)
       @test sprint(show, tw) == sprint(show, tw2)
-      TI.totalord(d) == 1 || @test tw2.q1 isa AmplitudeDependentValue{Re}
+      TI.totalord(d) == 1 || @test tw2.q1.taylor_series isa Re
       TI.totalord(d) == 3 && @test tw.q1[delta=1] == tw2.q1[delta=1] == tw2.dq1 && tw.q1[J1=1] == tw2.q1[J1=1]
     end
       # A parameter of the lattice

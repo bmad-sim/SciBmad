@@ -11,8 +11,8 @@ with synchrotron motion) and the actions J₁, J₂, and in parameters of the TP
 
 With `as_taylor_series=true` the result is a Taylor series in the parameters.
 """
-struct AmplitudeDependentValue{T}
-  taylor_series::T
+struct AmplitudeDependentValue
+  taylor_series::Number # (a TPS of any library: TPSAInterface does not require a supertype)
   coast::Bool
   # Degree in the phase space variables of the map terms that give the value without amplitudes:
   # 1 for the orbital tunes and the slip (from the linear part of the map), 0 for the spin tune
