@@ -599,7 +599,7 @@ function _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
   end
   if hasproperty(df, :s)
     s = first(_location_info(bl, locs, ls))
-    df.s .= eltype(df.s) <: TI.AbstractTPS ? s : scalar.(s)
+    df.s .= eltype(df.s) <: TI.AbstractTPS ? s : TI.scalar.(s)
   end
   stop = i_stop <= length(bl.line) ? i_stop : nothing
   rows = Dict{Tuple{Int,Int},Int}(l => r for (r, l) in enumerate(locs))
@@ -692,7 +692,7 @@ function _initial_v0(initial, delta0)
   orbit = (_initial_get(initial, :x, 0.0), _initial_get(initial, :px, 0.0),
            _initial_get(initial, :y, 0.0), _initial_get(initial, :py, 0.0),
            _initial_get(initial, :z, 0.0), something(pz, delta0, 0.0))
-  v0 = Float64[scalar(o) for _ in 1:1, o in orbit]
+  v0 = Float64[TI.scalar(o) for _ in 1:1, o in orbit]
   tpsa = nothing
   for k in _INITIAL_KEYS
     v = _initial_get(initial, k, 0.0)
@@ -729,7 +729,7 @@ function _twiss_initial_map(initial, tpsa)
   end
   c11, c12, c21, c22 = vals[:c11], vals[:c12], vals[:c21], vals[:c22]
   detc = c11*c22 - c12*c21
-  scalar(detc) < 1 || error("`initial`: the coupling matrix has a determinant >= 1")
+  TI.scalar(detc) < 1 || error("`initial`: the coupling matrix has a determinant >= 1")
   g = sqrt(1 - detc)
   # (Any: a literal with Taylor series would convert the zeros with GTPSA.desc_current)
   V = Any[g 0 c11 c12; 0 g c21 c22; -c22 c12 g 0; c21 -c11 0 g]
@@ -836,7 +836,7 @@ function _twiss_push_a(maps_or_tr, a_initial, canonise, phase, damp, coast, turn
         shift = one(a)
         for p in 1:NNF.nvars(a)
           t = _linear_coefficient(a.v[p], 0, NNF.nvars(a))
-          shift.v[p] += t - scalar(t)
+          shift.v[p] += t - TI.scalar(t)
         end
         a_start_inv = inv(inv(shift) ∘ a)
       end
@@ -1021,7 +1021,7 @@ function _twiss_summ(twi, cache)
   if !isnothing(twi.r_and_tunes) && length(twi.r_and_tunes[2]) == 4
     qspin = twi.r_and_tunes[2][end]
     if !(TI.is_tps(q1) isa TI.IsTPS) && !coast
-      qspin = scalar(qspin)
+      qspin = TI.scalar(qspin)
     else
       qspin = AmplitudeDependentValue(qspin, coast, 0)
     end
