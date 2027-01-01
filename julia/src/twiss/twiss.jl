@@ -117,9 +117,10 @@ keyword arguments:
     [`TwissExpr`](@ref) does): 1 for the default columns, higher for chromatic derivatives 
     (`chrom`) and resonance driving terms (`order`). Default is 1 if only `chrom` is given
 - `chrom::Integer`: TPSA truncation order for only δ, default is `order` if `order` is given
-- `tpsa`: The definition of the TPSA (a GTPSA `Descriptor`) to use for the Twiss 
-    calculation, required to provide to do parametric normal form and lattice function 
-    calculations. Default is 
+- `tpsa`: The definition of the TPSA to use for the Twiss calculation, from any TPSA library that 
+    satisfies [TPSAInterface](https://github.com/bmad-sim/TPSAInterface.jl): currently GTPSA, 
+    whose definition is a `Descriptor`. Required to provide to do parametric normal form and 
+    lattice function calculations. Default is 
     `Descriptor(6, max(order, chrom); no=[order, order, order, order, order, chrom])`.
 - `initial`: The lattice functions at the start of an "open" line (e.g. a transfer line), by name:
     `beta1`, `beta2` (required), `alpha1`, `alpha2`, the coupling `c11`, `c12`, `c21`, `c22`, the
