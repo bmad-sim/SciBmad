@@ -4,6 +4,7 @@ using GTPSA
 using DelimitedFiles
 using Random
 using Test
+include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
 
 @testset "SciBmad.jl" begin
     # See SciBmad's subpackages for all of the unit tests.
@@ -2070,6 +2071,37 @@ using Test
       @test diff(near(1e-4)) < 1e-3*abs(down.df.dnx[2]) # (dnx is -141 there)
       @test 9 < diff(near(1e-4))/diff(near(1e-5)) < 11
     end
+  end
+
+  @testset "twiss with another TPSA library" begin
+      # The same numbers as with GTPSA, bitwise. (The library of the test uses GTPSA inside, but its types are others, without the
+      # supertypes of TPSAInterface)
+    TI, Def, Re = SciBmad.TI, WrappedTPSA.Def, WrappedTPSA.Re
+    @test !(Re <: TI.AbstractTPS)
+    numbers(x) = eltype(x) <: Number ? reduce(vcat, map(terms, vec(collect(x))); init=ComplexF64[]) :
+                 x isa Number ? terms(x) : ComplexF64[]
+    numbers(x::AmplitudeDependentValue) = terms(x.taylor_series)
+    terms(x::Number) = TI.is_tps(x) isa TI.IsTPS ? ComplexF64[TI.geti(x, i) for i in 0:TI.nmonos(x)-1] : ComplexF64[x]
+    numbers(tw::Twiss) = [[numbers(v) for v in values(tw.summ.sdict)]; [numbers(c) for c in eachcol(tw.df)]]
+    line(k, els...) = Beamline([Quadrupole(Kn1=k, L=0.5), Drift(L=1.0), SBend(L=1.0, angle=0.1), Sextupole(Kn2=0.3, L=0.2),
+                                Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0), SBend(L=1.0, angle=0.1), els...];
+                               species_ref=Species("electron"), E_ref=5e9)
+    cavity() = RFCavity(L=0.1, voltage=1e5, rf_frequency=4e8, zero_phase=PhaseRef.AboveTransition)
+    for (d, rf, kw) in ((Descriptor(6, 1), false, (;)), (Descriptor(6, 3), false, (;)), (Descriptor(6, 2), true, (;)),
+                        (Descriptor(6, 2), false, (; spin=true)), (Descriptor(6, 4), false, (; cols=["h3000", "h2200"])),
+                        (Descriptor(6, 2), false, (; cols=["H1", "B1", "E1", "r16"])))
+      tw, tw2 = (twiss(line(0.36, (rf ? [cavity()] : [])...); rf_on=rf, tpsa, kw...) for tpsa in (d, Def(d)))
+      @test numbers(tw) == numbers(tw2)
+      @test sprint(show, tw) == sprint(show, tw2)
+      TI.totalord(d) == 1 || @test tw2.q1.taylor_series isa Re
+      TI.totalord(d) == 3 && @test tw.q1[delta=1] == tw2.q1[delta=1] == tw2.dq1 && tw.q1[J1=1] == tw2.q1[J1=1]
+    end
+      # A parameter of the lattice
+    d = Descriptor(6, 2; np=1, po=1)
+    k = 0.36 + only(prms(d))
+    tw, tw2 = twiss(line(k); rf_on=false, tpsa=d), twiss(line(Re(k)); rf_on=false, tpsa=Def(d))
+    @test numbers(tw) == numbers(tw2)
+    @test SciBmad.jac([tw.q1, tw.q2]) == SciBmad.jac([tw2.q1, tw2.q2])
   end
 
   @testset "Regressions" begin
