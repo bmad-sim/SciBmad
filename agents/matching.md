@@ -209,7 +209,7 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   those of `deriv` (their own orders); one Descriptor for all `twiss` calls with **all six
   variables at order v+n** (v: the largest order a quantity needs, `_col_order`/`_leaf_order`; n:
   the total order in the knobs), which uses the single-tracking path of `twiss`; set `GTPSA.desc_current`, set each knob
-  to value + parameter, one `twiss(...; at, cols, GTPSA_descriptor)` per `TwissExpr`, then in
+  to value + parameter, one `twiss(...; at, cols, tpsa)` per `TwissExpr`, then in
   `finally` set the numbers back (with the Descriptor still current), `scalarize!` the elements
   touched and restore `desc_current`. Each leaf is reduced to a Taylor series in the knobs alone
   (`_to_p`: the part without phase space dependence, in a parameter-only Descriptor), and the

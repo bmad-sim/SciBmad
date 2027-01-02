@@ -34,6 +34,12 @@ def test_versions():
     assert re.fullmatch(re.escape(rt.SCIBMAD_VERSION) + r"(\.post[1-9][0-9]*)?", __version__), (
         f"pyscibmad's version {__version__} (python/src/scibmad/_version.py) must be "
         f"{rt.SCIBMAD_VERSION} (SCIBMAD_VERSION) or {rt.SCIBMAD_VERSION}.postN. {HELP}")
+    minor = tuple(int(n) for n in rt.SCIBMAD_VERSION.split(".")[:2])
+    lower, upper = rt.SUPPORTED
+    assert lower <= minor < upper, f"SUPPORTED in _runtime.py does not contain SciBmad {julia}. {HELP}"
+    dependency = re.search(r"- scibmad (.*)", (ROOT / "conda" / "recipe.yaml").read_text())[1]
+    assert dependency == ">={}.{},<{}.{}".format(*lower, *upper), (
+        f"python/conda/recipe.yaml needs scibmad {dependency}, SUPPORTED in _runtime.py is {rt.SUPPORTED}. {HELP}")
     assert isinstance(rt.SCIBMAD_BUILD, int) and rt.SCIBMAD_BUILD >= 0, (
         "SCIBMAD_BUILD in python/src/scibmad/_runtime.py must be a whole number >= 0")
     # pyscibmad X (not X.postN) is published with SciBmad.jl X, when only build 0 exists

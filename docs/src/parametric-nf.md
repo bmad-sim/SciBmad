@@ -71,7 +71,7 @@ fodo = sb.Beamline([qf, sf, b, d, qd, sd, b, d],
 
 We first construct a lazy twiss with `lz_twiss`, which is basically a lazily-evaluated `twiss`
 call. It takes the same arguments as `twiss`, except  `at`, `cols`, `base_cols`,
-`as_taylor_series` and `GTPSA_descriptor`, which are determined automatically given what you
+`as_taylor_series` and `tpsa`, which are determined automatically given what you
 request. Its quantities are read identically as the summary values and columns of a `twiss` result
 are read(see [Twiss](twiss.md)), but nothing is computed yet. The parameters are given as knobs,
 e.g. {jl}`@knob(qf.Kn1)`{py}`sb.Knob(qf, "Kn1")` for the strength of `qf`:
@@ -171,15 +171,15 @@ The normal forms themselves are computed by the
 [NonlinearNormalForm](https://github.com/bmad-sim/NonlinearNormalForm.jl) package.
 
 First, a GTPSA `Descriptor` defines the variables, the parameters, and their truncation orders.
-Here, it has the six phase space variables to order 1, two parameters (the changes of the two
-quadrupole strengths) to order 1, and a maximum total order of 2:
+Here, it has the six phase space variables to order 1 and two parameters (the changes of the two
+quadrupole strengths) to order 1. The maximum total order is by default their sum, 2:
 
 ```{code-cell} julia
-dnf = Descriptor([1, 1, 1, 1, 1, 1], 2, [1, 1], 1)
+dnf = Descriptor(6, 1, np=2)
 ```
 
 ```{code-cell} python
-dnf = sb.Descriptor([1, 1, 1, 1, 1, 1], 2, [1, 1], 1)
+dnf = sb.Descriptor(6, 1, np=2)
 dnf
 ```
 
@@ -190,25 +190,25 @@ one variable times one parameter. Higher orders work too, but take longer to com
 The parameters are then added to the strengths:
 
 ```{code-cell} julia
-dk = params(dnf)
+dk = prms(dnf)
 qf.Kn1 = 0.36 + dk[1]
 qd.Kn1 = -0.36 + dk[2]
 ```
 
 ```{code-cell} python
-dk = sb.params(dnf)
+dk = sb.prms(dnf)
 qf.Kn1 = 0.36 + dk[0]
 qd.Kn1 = -0.36 + dk[1]
 ```
 
-and `twiss` is given the Descriptor with `GTPSA_descriptor`:
+and `twiss` is given the Descriptor with `tpsa`:
 
 ```{code-cell} julia
-twp = twiss(fodo, GTPSA_descriptor=dnf)
+twp = twiss(fodo, tpsa=dnf)
 ```
 
 ```{code-cell} python
-twp = sb.twiss(fodo, GTPSA_descriptor=dnf)
+twp = sb.twiss(fodo, tpsa=dnf)
 twp
 ```
 
@@ -246,8 +246,6 @@ sb.scalarize(fodo)
 ```
 
 :::{warning}
-Mixing Taylor series of two different Descriptors {jltext}`aborts the Julia process`{pytext}`ends the Python process`, with an error of
-the GTPSA C library. For example, `twiss(fodo)` above, before {jl}`scalarize!`{py}`scalarize`, would
-{jltext}`abort Julia`{pytext}`end Python`,
-because `twiss` uses its own Descriptor.
+Mixing Taylor series of two different Descriptors is an error. For example, `twiss(fodo)` above, before
+{jl}`scalarize!`{py}`scalarize`, would be one, because `twiss` uses its own Descriptor.
 :::

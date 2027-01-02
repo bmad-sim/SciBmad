@@ -193,7 +193,7 @@ function _twiss_map_fcn(col, twi)
   m = match(r"^h([0-9]{4,6})$", col)
   if !isnothing(m)
     mono = [parse(Int, c) for c in m.captures[1]]
-    mo = maxord(twi)
+    mo = totalord(twi)
     if iscoasting(twi) && length(mono) != 4
       error(lazy"Invalid RDT/detune coefficient `h$(join(mono))`: length of monomial must be 4 (beam is coasting)")
     elseif !iscoasting(twi) && length(mono) != 6
@@ -219,7 +219,7 @@ function _twiss_map_fcn(col, twi)
     if !isnothing(match(r"^h([0-9]{4,6})$", ccol) )
       order = isnothing(m.captures[3]) ? 1 : parse(Int, m.captures[3])
       mono = [parse(Int, c) for c in m.captures[2]]
-      mo = maxord(twi)
+      mo = totalord(twi)
 
       if length(mono) != 4
         error(lazy"

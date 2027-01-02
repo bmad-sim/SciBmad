@@ -81,7 +81,7 @@ First we need a way to refer to what `twiss` computes for `fodo`:
 {jl}`lz_twiss`{py}`sb.lz_twiss` gives exactly that. It is a lazily-evaluated `twiss` call that
 can be read in the same way that `twiss` can, however nothing is actually computed until it is
 requested. Furthermore, it will automatically infer the `at`, `cols`, `base_cols`,
-`as_taylor_series` and `GTPSA_descriptor` keyword arguments to `twiss` based on what you request.
+`as_taylor_series` and `tpsa` keyword arguments to `twiss` based on what you request.
 Other than those inputs, `lz_twiss` accepts all the same arguments as [`twiss`](twiss.md).
 
 ```{code-cell} julia
