@@ -702,7 +702,7 @@ vectors and ranges always give a vector, even if they match only one location.</
 <td><p>The coupling: the factor γ and the coupling matrix C of the Sagan-Rubin formalism (all zero, and γ = 1, without coupling)</p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">slip</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">dslip</span></code></p></td>
 <td><p>The change of the arrival time per unit δ from the start of the table, times −c (at its end, −c T <code class="docutils literal notranslate"><span class="pre">etac</span></code>, with T the time through the beamline; with synchrotron motion an approximation)</p></td>
 <td><p>m</p></td>
 </tr>
@@ -756,28 +756,31 @@ this page):</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">d&lt;column&gt;_&lt;n&gt;</span></code>, e.g. <code class="docutils literal notranslate"><span class="pre">dbeta1</span></code>, <code class="docutils literal notranslate"><span class="pre">dx_2</span></code></p></td>
 <td><p>The n-th derivative of any numeric column with respect to δ (<code class="docutils literal notranslate"><span class="pre">_1</span></code> can be left out), see <a class="reference internal" href="#twiss-orders">Chromatic and amplitude-dependent quantities</a></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">w1</span></code>, <code class="docutils literal notranslate"><span class="pre">w2</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">slip</span></code></p></td>
+<td><p>The change of the arrival time from the start of the table, times −c (without synchrotron motion). As the phase advances it is a function of δ and of the amplitudes; <code class="docutils literal notranslate"><span class="pre">dslip</span></code> is its derivative with respect to δ</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">w1</span></code>, <code class="docutils literal notranslate"><span class="pre">w2</span></code></p></td>
 <td><p>The Montague chromatic functions <span class="math notranslate nohighlight">\(W = \sqrt{a^2 + b^2}\)</span>, with <span class="math notranslate nohighlight">\(b = \frac{1}{\beta}\frac{\partial\beta}{\partial\delta}\)</span> (<code class="docutils literal notranslate"><span class="pre">w1b</span></code>, <code class="docutils literal notranslate"><span class="pre">w2b</span></code>) and <span class="math notranslate nohighlight">\(a = \frac{\partial\alpha}{\partial\delta} - \frac{\alpha}{\beta}\frac{\partial\beta}{\partial\delta}\)</span> (<code class="docutils literal notranslate"><span class="pre">w1a</span></code>, <code class="docutils literal notranslate"><span class="pre">w2a</span></code>)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">r11</span></code> … <code class="docutils literal notranslate"><span class="pre">r66</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">r11</span></code> … <code class="docutils literal notranslate"><span class="pre">r66</span></code></p></td>
 <td><p>The linear transfer matrix from the start of the table to the row</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">m11</span></code> … <code class="docutils literal notranslate"><span class="pre">m66</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">m11</span></code> … <code class="docutils literal notranslate"><span class="pre">m66</span></code></p></td>
 <td><p>The transfer matrix once through a periodic beamline, from the row back to it</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">zx</span></code>, <code class="docutils literal notranslate"><span class="pre">zpx</span></code>, <code class="docutils literal notranslate"><span class="pre">zy</span></code>, <code class="docutils literal notranslate"><span class="pre">zpy</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">zx</span></code>, <code class="docutils literal notranslate"><span class="pre">zpx</span></code>, <code class="docutils literal notranslate"><span class="pre">zy</span></code>, <code class="docutils literal notranslate"><span class="pre">zpy</span></code></p></td>
 <td><p>The crab dispersion (with synchrotron motion)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">n0x</span></code>, <code class="docutils literal notranslate"><span class="pre">n0y</span></code>, <code class="docutils literal notranslate"><span class="pre">n0z</span></code>, <code class="docutils literal notranslate"><span class="pre">nx</span></code>, <code class="docutils literal notranslate"><span class="pre">ny</span></code>, <code class="docutils literal notranslate"><span class="pre">nz</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">n0x</span></code>, <code class="docutils literal notranslate"><span class="pre">n0y</span></code>, <code class="docutils literal notranslate"><span class="pre">n0z</span></code>, <code class="docutils literal notranslate"><span class="pre">nx</span></code>, <code class="docutils literal notranslate"><span class="pre">ny</span></code>, <code class="docutils literal notranslate"><span class="pre">nz</span></code></p></td>
 <td><p>The spin direction on the closed orbit, and the invariant spin field (with <code class="docutils literal notranslate"><span class="pre">spin=True</span></code>)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lx</span></code> … <code class="docutils literal notranslate"><span class="pre">lz</span></code>, <code class="docutils literal notranslate"><span class="pre">mx</span></code> … <code class="docutils literal notranslate"><span class="pre">mz</span></code>, <code class="docutils literal notranslate"><span class="pre">l0x</span></code> … <code class="docutils literal notranslate"><span class="pre">l0z</span></code>, <code class="docutils literal notranslate"><span class="pre">m0x</span></code> … <code class="docutils literal notranslate"><span class="pre">m0z</span></code>, <code class="docutils literal notranslate"><span class="pre">phispin</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lx</span></code> … <code class="docutils literal notranslate"><span class="pre">lz</span></code>, <code class="docutils literal notranslate"><span class="pre">mx</span></code> … <code class="docutils literal notranslate"><span class="pre">mz</span></code>, <code class="docutils literal notranslate"><span class="pre">l0x</span></code> … <code class="docutils literal notranslate"><span class="pre">l0z</span></code>, <code class="docutils literal notranslate"><span class="pre">m0x</span></code> … <code class="docutils literal notranslate"><span class="pre">m0z</span></code>, <code class="docutils literal notranslate"><span class="pre">phispin</span></code></p></td>
 <td><p>The directions orthogonal to the spin field, and the spin phase (with <code class="docutils literal notranslate"><span class="pre">spin=True</span></code>, see <a class="reference internal" href="#twiss-spin">Spin</a>)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">h&lt;ijkl&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">h&lt;ijklmn&gt;</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">h&lt;ijkl&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">h&lt;ijklmn&gt;</span></code></p></td>
 <td><p>Resonance driving terms and detuning, see <a class="reference internal" href="#twiss-h">below</a></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">N</span></code>, <code class="docutils literal notranslate"><span class="pre">Vi</span></code>, <code class="docutils literal notranslate"><span class="pre">H1</span></code> … <code class="docutils literal notranslate"><span class="pre">E3</span></code>, <code class="docutils literal notranslate"><span class="pre">a</span></code>, <code class="docutils literal notranslate"><span class="pre">a0</span></code>, <code class="docutils literal notranslate"><span class="pre">a1</span></code>, <code class="docutils literal notranslate"><span class="pre">a2</span></code>, <code class="docutils literal notranslate"><span class="pre">as</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">N</span></code>, <code class="docutils literal notranslate"><span class="pre">Vi</span></code>, <code class="docutils literal notranslate"><span class="pre">H1</span></code> … <code class="docutils literal notranslate"><span class="pre">E3</span></code>, <code class="docutils literal notranslate"><span class="pre">a</span></code>, <code class="docutils literal notranslate"><span class="pre">a0</span></code>, <code class="docutils literal notranslate"><span class="pre">a1</span></code>, <code class="docutils literal notranslate"><span class="pre">a2</span></code>, <code class="docutils literal notranslate"><span class="pre">as</span></code></p></td>
 <td><p>Matrices and maps of the normal form</p></td>
 </tr>
 </tbody>
@@ -805,7 +808,7 @@ computed with. For example, <code class="docutils literal notranslate"><span cla
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">dq1</span></code> is the first derivative of <code class="docutils literal notranslate"><span class="pre">q1</span></code> with respect to δ. This naming works for any quantity:
 <code class="docutils literal notranslate"><span class="pre">d&lt;quantity&gt;_&lt;n&gt;</span></code> is its n-th derivative with respect to δ, and <code class="docutils literal notranslate"><span class="pre">_1</span></code> can be left out. The
-dispersion <code class="docutils literal notranslate"><span class="pre">dx</span></code> is itself the derivative of the orbit <code class="docutils literal notranslate"><span class="pre">x</span></code>. Derivatives of columns are asked for in
+dispersion <code class="docutils literal notranslate"><span class="pre">dx</span></code> is itself the derivative of the orbit <code class="docutils literal notranslate"><span class="pre">x</span></code>, and <code class="docutils literal notranslate"><span class="pre">dslip</span></code> that of <code class="docutils literal notranslate"><span class="pre">slip</span></code>. Derivatives of columns are asked for in
 <code class="docutils literal notranslate"><span class="pre">cols</span></code>, e.g. the second derivative of <code class="docutils literal notranslate"><span class="pre">x</span></code> (the second-order dispersion) and the first derivative
 of <code class="docutils literal notranslate"><span class="pre">beta1</span></code>:</p>
 <div class="cell docutils container">
@@ -916,7 +919,7 @@ the table to a location depend on δ and on the amplitudes in the same way, and 
 are given after the location:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">twa</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">,</span> <span class="n">cols</span><span class="o">=</span><span class="p">[</span><span class="s2">"phi1"</span><span class="p">,</span> <span class="s2">"phi1[J1=1]"</span><span class="p">,</span> <span class="s2">"slip"</span><span class="p">,</span> <span class="s2">"slip[J1=1]"</span><span class="p">])</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">twa</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">,</span> <span class="n">cols</span><span class="o">=</span><span class="p">[</span><span class="s2">"phi1"</span><span class="p">,</span> <span class="s2">"phi1[J1=1]"</span><span class="p">])</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">twa</span><span class="o">.</span><span class="n">phi1</span><span class="p">(</span><span class="n">qd</span><span class="p">,</span> <span class="n">J1</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>  <span class="c1"># 0.5514, ∂φ1/∂J1 from the start to qd</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">twa</span><span class="o">.</span><span class="n">phi1</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">J1</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>  <span class="c1"># 0.6817, at the end: ∂q1/∂J1</span>
 </pre></div>
@@ -932,22 +935,22 @@ are given after the location:</p>
 <p>In <code class="docutils literal notranslate"><span class="pre">cols</span></code> they are written as text (a mixed derivative as <code class="docutils literal notranslate"><span class="pre">&quot;phi1[delta=1,</span> <span class="pre">J1=1]&quot;</span></code>), and set the
 orders by themselves. The phase advances, the slip, the spin phase <code class="docutils literal notranslate"><span class="pre">phispin</span></code> and the damping decrements
 (<code class="docutils literal notranslate"><span class="pre">dampdec1</span></code>, …) have such derivatives.</p>
-<p><code class="docutils literal notranslate"><span class="pre">slip</span></code> is the derivative of Δz/β₀, the change of z from the start, with δ. <code class="docutils literal notranslate"><span class="pre">slip[J1=1]</span></code> is its dependence on the amplitude of mode 1: the average
-over the phases of the oscillations. At a location within the beamline, a periodic part of z is left out, as
-for the phase advances.</p>
+<p><code class="docutils literal notranslate"><span class="pre">slip</span></code> is Δz/β, with Δz the change of z from the start and β the velocity. <code class="docutils literal notranslate"><span class="pre">slip(J1=1)</span></code> is its
+dependence on the amplitude of mode 1, for δ = 0: a particle that oscillates takes another time than the one on the
+orbit, on average over the phases of the oscillation. At a location within the beamline, a periodic part of z is left
+out, as for the phase advances.</p>
 <p>The change of z with the amplitude and the change of the phase advance with δ are the same quantity,
 up to the units of 2π of the phase advance:
-<span class="math notranslate nohighlight">\(\partial\Delta z/\partial J_1 = 2\pi\,\partial\varphi_1/\partial\delta\)</span>. So <code class="docutils literal notranslate"><span class="pre">slip[J1=1]</span></code> is given by the
-second derivative of the phase advance (for β₀ = 1, as at 18 GeV):</p>
+<span class="math notranslate nohighlight">\(\partial\Delta z/\partial J_1 = 2\pi\,\partial\varphi_1/\partial\delta\)</span>. For β = 1, as at 18 GeV:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">twz</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">,</span> <span class="n">cols</span><span class="o">=</span><span class="p">[</span><span class="s2">"slip[J1=1]"</span><span class="p">,</span> <span class="s2">"phi1"</span><span class="p">,</span> <span class="s2">"dphi1_2"</span><span class="p">])</span>
-<span class="n">twz</span><span class="o">.</span><span class="n">slip</span><span class="p">(</span><span class="n">qd</span><span class="p">,</span> <span class="n">J1</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="mi">2</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="o">*</span><span class="n">twz</span><span class="o">.</span><span class="n">phi1</span><span class="p">(</span><span class="n">qd</span><span class="p">,</span> <span class="n">delta</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>  <span class="c1"># (9.487, 9.487)</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">twz</span> <span class="o">=</span> <span class="n">sb</span><span class="o">.</span><span class="n">twiss</span><span class="p">(</span><span class="n">fodo</span><span class="p">,</span> <span class="n">cols</span><span class="o">=</span><span class="p">[</span><span class="s2">"slip[J1=1]"</span><span class="p">,</span> <span class="s2">"dphi1"</span><span class="p">])</span>
+<span class="n">twz</span><span class="o">.</span><span class="n">slip</span><span class="p">(</span><span class="n">qd</span><span class="p">,</span> <span class="n">J1</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="mi">2</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="o">*</span><span class="n">twz</span><span class="o">.</span><span class="n">dphi1</span><span class="p">[</span><span class="n">qd</span><span class="p">]</span>  <span class="c1"># (-0.2947, -0.2947)</span>
 </pre></div>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(9.486875674277684, 9.486875670217323)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>(-0.2947228545111991, -0.2947228543924369)
 </pre></div>
 </div>
 </div>
@@ -968,7 +971,7 @@ second derivative of the phase advance (for β₀ = 1, as at 18 GeV):</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.008711489063323367
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>-0.008711489063323355
 </pre></div>
 </div>
 </div>
@@ -1369,8 +1372,10 @@ without synchrotron motion. With <code class="docutils literal notranslate"><spa
 and the first derivative of the slip factor (<code class="docutils literal notranslate"><span class="pre">tw.etac[delta=1]</span></code>); the dispersion is a quantity
 of its own, computed by default. The columns set the lowest one (e.g. 1 for “dbeta1” and
 “dx_2”). Default is 0</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">tpsa</span></code>: The definition of the TPSA (a GTPSA <code class="docutils literal notranslate"><span class="pre">Descriptor</span></code>) to use for the Twiss calculation, needed for
-parametric normal forms and lattice functions. Default is, without synchrotron motion,
+<li><p><code class="docutils literal notranslate"><span class="pre">tpsa</span></code>: The definition of the TPSA to use for the Twiss calculation, from any TPSA library that
+satisfies <a class="reference external" href="https://github.com/bmad-sim/TPSAInterface.jl">TPSAInterface</a>: currently GTPSA,
+whose definition is a <code class="docutils literal notranslate"><span class="pre">Descriptor</span></code>. Needed for parametric normal forms and lattice functions.
+Default is, without synchrotron motion,
 <code class="docutils literal notranslate"><span class="pre">Descriptor(5,</span> <span class="pre">order;</span> <span class="pre">np=1,</span> <span class="pre">po=chrom+1,</span> <span class="pre">to=order+chrom,</span> <span class="pre">no=[order,</span> <span class="pre">order,</span> <span class="pre">order,</span> <span class="pre">order,</span> <span class="pre">1,</span> <span class="pre">chrom+1])</span></code>
 (δ is a parameter of the TPSA, its 6th differential, and <code class="docutils literal notranslate"><span class="pre">z</span></code> is only needed to first order), or
 lower orders if only columns are asked for; else <code class="docutils literal notranslate"><span class="pre">Descriptor(6,</span> <span class="pre">order)</span></code>.</p></li>
@@ -1449,8 +1454,10 @@ over a whole turn the derivatives of the tunes.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">dampdec1</span></code>: Horizontal-like damping decrement</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">dampdec2</span></code>: Vertical-like damping decrement</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">dampdec3</span></code>: Longitudinal-like damping decrement</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">slip</span></code>   : Derivative of Δz/β with δ, Δz the change of z from the start of the table and β the
-velocity: -c times the change of the arrival time per unit δ [m]</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">slip</span></code>   : Δz/β, with Δz the change of z from the start of the table and β the velocity: -c times the
+change of the arrival time. As the phases it is a function of δ and the amplitudes, e.g. with
+<code class="docutils literal notranslate"><span class="pre">as_taylor_series=true</span></code>; the number is its value on the orbit (without synchrotron motion) [m]</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">dslip</span></code>  : Derivative of <code class="docutils literal notranslate"><span class="pre">slip</span></code> with δ: -c times the change of the arrival time per unit δ [m]</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">x</span></code>      : Orbit canonical x coordinate</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">px</span></code>     : Orbit canonical px coordinate</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">y</span></code>      : Orbit canonical y coordinate</p></li>
