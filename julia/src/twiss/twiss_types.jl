@@ -169,7 +169,7 @@ function Base.show(io::IO, tw::Twiss)
   show(io, df; eltypes=true, column_labels = [names(df), units], reserved_display_lines = 2+count+4)
 end
 
-struct TwissInternal{T,F,M,P,D,R,Z}
+struct TwissInternal{T,F,M,P,D,R,Z,S}
   s::Vector{T}
   name::Vector{String}
   kind::Vector{String}
@@ -188,6 +188,7 @@ struct TwissInternal{T,F,M,P,D,R,Z}
   r_and_tunes::R
   delta0::Float64 # δ of the orbit of a coasting beam
   z_start::Z # the terms of z at the start of an open line in δ and in parameters, for a coasting beam
+  spin_phase::S # the keyword (nothing: in proportion to s)
 end
 
 ndiffs(twi::TwissInternal) = NNF.ndiffs(twi.a0[1])

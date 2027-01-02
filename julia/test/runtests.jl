@@ -399,7 +399,8 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       to = twiss(ring; rf_on, a_initial=a)
       @test isodd(SciBmad.NonlinearNormalForm.nvars(a)) == !rf_on
       @test isnothing(a.q) == !spin
-      for c in names(tw.df) # (the summary values, e.g. the spin tune, are one-turn quantities)
+      # (the summary values, e.g. the spin tune, are one-turn quantities, and so are the spin directions l and m)
+      for c in filter(!in(("lx", "ly", "lz", "mx", "my", "mz")), names(tw.df))
         x = tw.df[!, c]
         x isa AbstractVector{<:Real} || continue
         @test to.df[!, c] ≈ x atol=1e-11
@@ -2086,6 +2087,113 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     for c in (:nx, :ny, :nz)
       @test maximum(abs.(coefs(getproperty(flat, c)[1]) .- coefs(getproperty(tilted, c)[1]))) < 1e-5
     end
+  end
+
+  @testset "Invariant spin frame l, n, m and spin phase" begin
+    e = Species("electron")
+    cell(; k=0.0) = [Quadrupole(Kn1=0.36 + k, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+                     Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24),
+                     Drift(L=0.4), Multipole(Ks1L=0.02), Kicker(Ks0L=1e-4 + 0.01*k, L=0.1)]
+    rf() = RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)
+    # (half a turn of the spin around the longitudinal axis: with one, n0 turns from up to down)
+    snake() = Marker(transport_map=(v, q, p=nothing) -> (v, isnothing(q) ? q : (-q[4], -q[3], q[2], q[1])))
+    mk(line; E_ref=5e9) = Beamline(line; species_ref=e, E_ref)
+    vec3(df, v, i) = [scalar(df[i, "$v$c"]) for c in "xyz"]
+    qmul(p, q) = (p[1]*q[1] - p[2]*q[2] - p[3]*q[3] - p[4]*q[4], p[1]*q[2] + p[2]*q[1] + p[3]*q[4] - p[4]*q[3],
+                  p[1]*q[3] - p[2]*q[4] + p[3]*q[1] + p[4]*q[2], p[1]*q[4] + p[2]*q[3] - p[3]*q[2] + p[4]*q[1])
+    rotate(q, s) = collect(qmul(qmul(q, (0.0, s...)), (q[1], -q[2], -q[3], -q[4])))[2:4]
+    frame = ["$v$c" for v in ("l", "m", "n", "l0", "m0", "n0") for c in "xyz"]
+    orbit(df) = [df.x[1] df.px[1] df.y[1] df.py[1] 0.0 df.pz[1]]
+    shortest(p) = (l = [1, 0, 0] .- p.n0[1]/(1 + p.n0[2]) .* (p.n0 .+ [0, 1, 0]); atan(-sum(l .* p.m0), sum(l .* p.l0))/2pi)
+    tune(tw) = tw.qspin isa AmplitudeDependentValue ? scalar(tw.qspin.taylor_series) : tw.qspin
+    wave(p) = p.qspin*p.s/p.C + 0.1*sin(2pi*p.s/p.C) + 0.2
+
+      # Against spins tracked on the closed orbit: l0, n0, m0 follow them, and l and m are turned back by the spin phase
+    for (line, rf_on) in ((cell(), false), ([cell(); snake(); cell(); cell(); snake(); cell()], false), ([cell(); rf()], true)),
+        order in (1, 2)
+      bl = mk(line)
+      kw = (; rf_on, order, spin=true, cols=[frame; "phispin"; "x"; "px"; "y"; "py"; "pz"])
+      tw = twiss(bl; kw...)
+      df, n = tw.df, size(tw.df, 1)
+      q = track(bl; v0=orbit(df), rf_on, spin=true, at=:).data.q[1, :, :, end]
+      @test maximum(norm(rotate(q[:, i], vec3(df, v, 1)) - vec3(df, v, i)) for v in ("l0", "n0", "m0"), i in 1:n) < 1e-12
+      F(i) = [vec3(df, "l", i) vec3(df, "n", i) vec3(df, "m", i)]
+      cross3(a, b) = [a[2]*b[3] - a[3]*b[2], a[3]*b[1] - a[1]*b[3], a[1]*b[2] - a[2]*b[1]]
+      @test all(i -> F(i)'*F(i) ≈ [1 0 0; 0 1 0; 0 0 1] && cross3(F(i)[:, 1], F(i)[:, 2]) ≈ F(i)[:, 3], 1:n) && F(1) ≈ F(n)
+      @test abs(rem(df.phispin[n] - tune(tw), 1, RoundNearest)) < 1e-12
+      function off(d, sgn=1) # (l and m of the table against the tracked spins turned back)
+        maximum(1:n) do i
+          s, c = sincospi(2*sgn*d.phispin[i])
+          l, m = rotate(q[:, i], vec3(df, "l0", 1)), rotate(q[:, i], vec3(df, "m0", 1))
+          max(norm(c*l - s*m - vec3(d, "l", i)), norm(s*l + c*m - vec3(d, "m", i)))
+        end
+      end
+      @test off(df) < 1e-12 && df.phispin ≈ tune(tw)*df.s/df.s[n]
+      @test off(df, -1) > 0.1 # (control)
+      for f in (length(line) > 20 ? (wave,) : (wave, shortest)) # (another phase: other l and m only)
+        o = twiss(bl; kw..., spin_phase=f).df
+        @test all(c -> isequal(o[!, c], df[!, c]), ["$v$c" for v in ("n", "n0", "l0", "m0") for c in "xyz"])
+        @test off(o) < 1e-12 && all(v -> vec3(o, v, 1) ≈ vec3(o, v, n), ("l", "m")) && !(o.lx ≈ df.lx)
+      end
+    end
+
+      # Derivatives in δ and in a strength that also tilts n0, against finite differences. (Without the canonisation of the
+      # spin at the start those of l and m are wrong)
+    cols, at = [frame; "phispin"], [1, 3, 9, 11]
+    table(; k=0.0, kw...) = Matrix(twiss(mk(cell(; k)); rf_on=false, spin=true, cols, at, kw...).df[:, cols])
+    diff1(f, h) = (8*(f(h) - f(-h)) - (f(2h) - f(-2h)))/12h
+    dcols = "d" .* cols
+    @test Matrix(twiss(mk(cell()); rf_on=false, spin=true, cols=dcols, at).df[:, dcols]) ≈ diff1(d -> table(delta0=d), 1e-4) rtol=1e-5
+    dk = diff1(k -> table(; k), 2e-4)
+    for D in (Descriptor(6, 1; np=1, to=1), Descriptor(5, 1; np=2, po=2, ko=1, to=3))
+      df = twiss(mk(cell(k=prms(D)[end])); rf_on=false, spin=true, tpsa=D, cols, at).df
+      @test [df[i, c][[0, 0, 0, 0, 0, 0, 1]] for i in 1:4, c in cols] ≈ dk rtol=1e-6
+    end
+
+      # As functions of phase space: right in every term, orthogonal to each other, and periodic, also with radiation damping
+    lnm = ["$v$c" for v in "lnm" for c in "xyz"]
+    coefs(t) = [t[i] for i in 0:numcoefs(t)-1]
+    full = twiss(mk(cell()); rf_on=false, spin=true, tpsa=Descriptor(6, 5), as_taylor_series=true, cols=lnm, at).df
+    for kw in ((; order=3), (; chrom=2), (; order=2, chrom=1))
+      df = twiss(mk(cell()); rf_on=false, spin=true, as_taylor_series=true, cols=lnm, at, kw...).df
+      worst = 0.0
+      for c in lnm, i in 1:4
+        v = get(kw, :order, 1)
+        for m in Iterators.product(0:v, 0:v, 0:v, 0:v, 0:get(kw, :chrom, 0)) # (also the terms that are 0)
+          sum(m[1:4]) <= v || continue
+          mono = [m[1:4]..., 0, m[5]]
+          y = full[i, c][mono]
+          worst = max(worst, abs(df[i, c][mono] - y)/max(1, abs(y)))
+        end
+      end
+      @test worst < 1e-7
+    end
+    for damping in (false, true)
+      ring = mk([cell(); rf()])
+      damping && foreach(ele -> ele.rad_damping = true, ring.line)
+      df = twiss(ring; spin=true, order=3, cols=lnm, as_taylor_series=true).df
+      n = size(df, 1)
+      dot3(a, b, g=identity) = maximum(abs, coefs(sum(df[5, "$a$c"]*g(df[5, "$b$c"]) for c in "xyz")))
+      size3 = maximum(maximum(abs, coefs(df[5, c])) for c in lnm)
+      @test all(c -> maximum(abs, coefs(df[1, c]) - coefs(df[n, c])) < 1e-11*size3, lnm)
+      @test all(((a, b),) -> dot3(a, b) < 1e-9*size3, (("l", "n"), ("m", "n"), ("l", "m")))
+      @test dot3("l", "n", scalar) > 1e-3 # (control: n on the closed orbit)
+    end
+
+      # Default columns, open lines, errors
+    ring = mk(cell())
+    @test names(twiss(ring; rf_on=false, spin=true).df) ==
+      [names(twiss(ring; rf_on=false).df); ["n0x", "n0y", "n0z", "dnx", "dny", "dnz", "lx", "ly", "lz", "mx", "my", "mz"]]
+    tw = twiss(ring; rf_on=false, spin=true, cols=["a"; frame], as_taylor_series=true)
+    open = twiss(ring; rf_on=false, a_initial=tw.df.a[1], cols=["l0x", "m0z", "n0y"]).df
+    @test all(c -> scalar.(open[!, c]) ≈ scalar.(tw.df[!, c]), ["l0x", "m0z", "n0y"])
+    @test_throws "periodic" twiss(ring; rf_on=false, a_initial=tw.df.a[1], cols=["lx"])
+    @test_throws "spin=true" twiss(ring; rf_on=false, cols=["phispin"])
+    @test_throws "spin=true" twiss(ring; rf_on=false, spin_phase=wave)
+    @test_throws "spin tune" twiss(ring; rf_on=false, spin=true, spin_phase=p -> 0.3*p.s/p.C)
+    @test_throws "[0, 0, 0, 0, 0, 1]" twiss(ring; rf_on=false, spin=true, chrom=1, spin_phase=p -> scalar(p.qspin)*p.s/p.C)
+      # (at a high order in δ the terms are large, and their rounding errors too)
+    @test twiss(ring; rf_on=false, spin=true, tpsa=Descriptor(5, 1; np=1, po=8, to=8), cols=["phispin"], spin_phase=shortest) isa Twiss
   end
 
   @testset "z without synchrotron motion" begin
