@@ -503,7 +503,7 @@ end
 # the beamline). The first turn begins after step_start steps. The locations are saved by a
 # callback during the turns, as in twiss
 function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, n_steps_turn,
-                ::Val{save_reference}, _start=1) where {save_reference}
+                ::Val{save_reference}, _start=1; time_dependence=true) where {save_reference}
   state = bunch.coords.state
   v     = bunch.coords.v
   q     = bunch.coords.q
@@ -543,6 +543,11 @@ function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, 
   # The kernel chains of the elements are built once for all turns (not included in the time t)
   chains = BTBL.prepare(bunch, bl; scalar_params, rf_on, ramp_particle_energy_without_rf,
                         ramp_update_each_particle, batch_start)
+
+  # (time_dependence=false: from twiss)
+  time_dependence || !any(c -> _time_dependent(c.kc, bunch), chains) ||
+    error("An element of this beamline depends on the time, which is not possible without synchrotron motion: ",
+          "particles that slip in z would see another strength in every turn")
 
   # (the steps of the chains, counted by BeamTracking, must be those of the locations)
   n_steps_turn == 0 || isempty(chains) || last(chains).step_exit == n_steps_turn ||
@@ -924,3 +929,10 @@ end
   end
 end
 
+# Whether a kernel of the chain is evaluated at the time of the particle. (With a ramp the strengths are functions of the
+# reference, which bunch gives. A chain that is only built when it is tracked is not known)
+function _time_dependent(kc::BeamTracking.KernelChain, bunch)
+  k = BTBL.process_preparameters(kc, bunch)
+  return any(BeamTracking.timecheck_kcalls, (k.chain, k.transforms_in, k.transforms_out))
+end
+_time_dependent(kc, bunch) = false

@@ -635,6 +635,12 @@ function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   end
 
+  if k == 5 && iscoasting(twi)
+    as_tps || ndiffs(twi) > 6 || return TI.scalar(twi.a0[j].v[5])
+    z = cache.tps[:z] = TI.par(_coasting_z(j, twi), zeros(Int, nvars(twi))) + twi.z_start
+    return as_tps ? z : TI.scalar(z)
+  end
+
   o = twi.a0[j].v[k]
   if k == 6 && iscoasting(twi) && twi.delta0 != 0 # (δ is a parameter of the maps, without its value)
     o = o + twi.delta0
@@ -654,6 +660,17 @@ function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     cache.float[sym] = TI.scalar(o)
     return TI.scalar(o)
   end
+end
+
+# z of a coasting beam (without that given at the start) as a function of δ, the amplitudes and the parameters. factorise
+# takes this dependence out of a, and returns it in the last phase (for canonise = 0 only the part linear in δ, as a
+# number). What is left in a is that at the start, which has no meaning in the a of a ring, and what the row has more
+function _coasting_z(j, twi)
+  orbit(t) = TI.par(t, zeros(Int, nvars(twi)))
+  z, z1 = orbit(twi.a0[j].v[5]), orbit(twi.a0[1].v[5])
+  slip = twi.phi3_or_slip[j]
+  TI.is_tps(slip) isa TI.IsTPS || (slip = slip*TI.mono(_tpsa(z), 6))
+  return z - (z1 - TI.scalar(z1)) + slip
 end
 
 @inline _x( j, twi, cache, ::Val{as_tps}) where {as_tps}  = _orbit(j, twi, cache, Val{as_tps}(), 1)
@@ -811,16 +828,11 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   if !iscoasting(twi)
     error("Cannot compute slip: with synchrotron motion z oscillates (`dslip` is an approximation of its derivative in δ)")
   end
-  z_slip = _phi(j, twi, cache, Val{true}(), 3)
-  if !(TI.is_tps(z_slip) isa TI.IsTPS) # (canonise=0: the derivative in δ)
-    z_slip = z_slip*TI.mono(_tpsa(twi.a0[j].v[5]), 6)
-  end
-  # What the orbit has of Δz, which factorise does not take out of a0
-  z0 = TI.par(twi.a0[j].v[5] - twi.a0[1].v[5], zeros(Int, nvars(twi)))
+  dz = _coasting_z(j, twi) - TI.scalar(twi.a0[1].v[5])
   tilde_m = 1/twi.beta_gamma_ref[j]
-  rel_p = _slip_rel_p(j, twi, cache, z_slip)
+  rel_p = _slip_rel_p(j, twi, cache, dz)
   beta = rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)
-  slip = _cut_slip((z0 + z_slip) / beta)
+  slip = _cut_slip(dz / beta)
   return as_tps ? slip : TI.scalar(slip)
 end
 
