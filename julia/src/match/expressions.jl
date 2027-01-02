@@ -307,11 +307,11 @@ function _col_orders(col)
       return (v, n, v + n)
     elseif haskey(_TWISS_FCN_MAP, ccol) && !(ccol in ("index", "name", "kind", "s")) &&
            !(ccol in _MATRIX_COLS) && !(ccol in _MAP_COLS)
-      if ccol in ("x", "px", "y", "py", "phispin") || occursin(r"^[lmn]0?[xyz]$", ccol)
+      if ccol in ("x", "px", "y", "py", "slip", "phispin") || occursin(r"^[lmn]0?[xyz]$", ccol)
         return (1, n, n)
       elseif ccol in _W_COLS
         return (1, n + 1, n + 2)
-      elseif ccol in ("dx", "dpx", "dy", "dpy", "slip") || occursin(r"^[rm][1-6]6$", ccol)
+      elseif ccol in ("dx", "dpx", "dy", "dpy", "dslip") || occursin(r"^[rm][1-6]6$", ccol)
         return (1, n + 1, n + 1) # (derivatives in δ themselves)
       else
         return (1, n, n + 1)
@@ -332,7 +332,7 @@ function _leaf_orders(l::_TwissLeaf)
   l.index == 0 || return _expr_orders(l.col)
   delta, J1, J2, J3 = l.mono
   degree0, delta0 = l.col == "qspin" ? (0, 0) : l.col in ("etac", "alphac") ? (0, 1) : (1, 0) # (see AmplitudeDependentValue)
-  return max.(_term_orders(degree0, delta0, delta, J1 + J2 + J3), 1)
+  return max.(_term_orders(degree0, delta0 == 1, delta + delta0, J1 + J2 + J3), 1)
 end
 
 # Term selection of a summary value, as getterm

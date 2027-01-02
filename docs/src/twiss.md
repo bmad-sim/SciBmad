@@ -180,7 +180,7 @@ The default columns computed by `twiss` are:
 | `x`, `px`, `y`, `py`, `z`, `pz` | The orbit (`pz` is δ). Without synchrotron motion `z` starts at 0, or at the value given | m, 1 |
 | `dx`, `dpx`, `dy`, `dpy` | The dispersion: the derivatives of the orbit with respect to δ | m, 1 |
 | `gammac`, `c11`, `c12`, `c21`, `c22` | The coupling: the factor γ and the coupling matrix C of the Sagan-Rubin formalism (all zero, and γ = 1, without coupling) | |
-| `slip` | The change of the arrival time per unit δ from the start of the table, times −c (at its end, −c T `etac`, with T the time through the beamline; with synchrotron motion an approximation) | m |
+| `dslip` | The change of the arrival time per unit δ from the start of the table, times −c (at its end, −c T `etac`, with T the time through the beamline; with synchrotron motion an approximation) | m |
 
 (twiss.rows)=
 ## Choosing rows and columns
@@ -217,6 +217,7 @@ this page):
 | Columns | Meaning |
 |---|---|
 | `d<column>_<n>`, e.g. `dbeta1`, `dx_2` | The n-th derivative of any numeric column with respect to δ (`_1` can be left out), see [Chromatic and amplitude-dependent quantities](#twiss.orders) |
+| `slip` | The change of the arrival time from the start of the table, times −c (without synchrotron motion). As the phase advances it is a function of δ and of the amplitudes; `dslip` is its derivative with respect to δ |
 | `w1`, `w2` | The Montague chromatic functions $W = \sqrt{a^2 + b^2}$, with $b = \frac{1}{\beta}\frac{\partial\beta}{\partial\delta}$ (`w1b`, `w2b`) and $a = \frac{\partial\alpha}{\partial\delta} - \frac{\alpha}{\beta}\frac{\partial\beta}{\partial\delta}$ (`w1a`, `w2a`) |
 | `r11` … `r66` | The linear transfer matrix from the start of the table to the row |
 | `m11` … `m66` | The transfer matrix once through a periodic beamline, from the row back to it |
@@ -246,7 +247,7 @@ twc.dq1, twc.dq2  # (-0.10506231945773534, -0.1180234082730797)
 
 `dq1` is the first derivative of `q1` with respect to δ. This naming works for any quantity:
 `d<quantity>_<n>` is its n-th derivative with respect to δ, and `_1` can be left out. The
-dispersion `dx` is itself the derivative of the orbit `x`. Derivatives of columns are asked for in
+dispersion `dx` is itself the derivative of the orbit `x`, and `dslip` that of `slip`. Derivatives of columns are asked for in
 `cols`, e.g. the second derivative of `x` (the second-order dispersion) and the first derivative
 of `beta1`:
 
@@ -331,13 +332,13 @@ the table to a location depend on δ and on the amplitudes in the same way, and 
 are given after the location:
 
 ```{code-cell} julia
-twa = twiss(fodo, cols=["phi1", "phi1[J1=1]", "slip", "slip[J1=1]"])
+twa = twiss(fodo, cols=["phi1", "phi1[J1=1]"])
 twa.phi1[qd, J1=1]  # 0.5514, ∂φ1/∂J1 from the start to qd
 twa.phi1[end, J1=1] # 0.6817, at the end: ∂q1/∂J1
 ```
 
 ```{code-cell} python
-twa = sb.twiss(fodo, cols=["phi1", "phi1[J1=1]", "slip", "slip[J1=1]"])
+twa = sb.twiss(fodo, cols=["phi1", "phi1[J1=1]"])
 print(twa.phi1(qd, J1=1))  # 0.5514, ∂φ1/∂J1 from the start to qd
 print(twa.phi1(-1, J1=1))  # 0.6817, at the end: ∂q1/∂J1
 ```
@@ -346,23 +347,23 @@ In `cols` they are written as text (a mixed derivative as `"phi1[delta=1, J1=1]"
 orders by themselves. The phase advances, the slip, the spin phase `phispin` and the damping decrements
 (`dampdec1`, ...) have such derivatives.
 
-`slip` is the derivative of Δz/β₀, the change of z from the start, with δ. `slip[J1=1]` is its dependence on the amplitude of mode 1: the average
-over the phases of the oscillations. At a location within the beamline, a periodic part of z is left out, as
-for the phase advances.
+`slip` is Δz/β, with Δz the change of z from the start and β the velocity. {jl}`slip[J1=1]`{py}`slip(J1=1)` is its
+dependence on the amplitude of mode 1, for δ = 0: a particle that oscillates takes another time than the one on the
+orbit, on average over the phases of the oscillation. At a location within the beamline, a periodic part of z is left
+out, as for the phase advances.
 
 The change of z with the amplitude and the change of the phase advance with δ are the same quantity,
 up to the units of 2π of the phase advance:
-$\partial\Delta z/\partial J_1 = 2\pi\,\partial\varphi_1/\partial\delta$. So `slip[J1=1]` is given by the
-second derivative of the phase advance (for β₀ = 1, as at 18 GeV):
+$\partial\Delta z/\partial J_1 = 2\pi\,\partial\varphi_1/\partial\delta$. For β = 1, as at 18 GeV:
 
 ```{code-cell} julia
-twz = twiss(fodo, cols=["slip[J1=1]", "phi1", "dphi1_2"])
-twz.slip[qd, J1=1], 2pi*twz.phi1[qd, delta=2] # (9.487, 9.487)
+twz = twiss(fodo, cols=["slip[J1=1]", "dphi1"])
+twz.slip[qd, J1=1], 2pi*twz.dphi1[qd] # (-0.2947, -0.2947)
 ```
 
 ```{code-cell} python
-twz = sb.twiss(fodo, cols=["slip[J1=1]", "phi1", "dphi1_2"])
-twz.slip(qd, J1=1), 2*np.pi*twz.phi1(qd, delta=2)  # (9.487, 9.487)
+twz = sb.twiss(fodo, cols=["slip[J1=1]", "dphi1"])
+twz.slip(qd, J1=1), 2*np.pi*twz.dphi1[qd]  # (-0.2947, -0.2947)
 ```
 
 (twiss.rf)=
