@@ -125,7 +125,11 @@ keyword arguments:
     Default is, without synchrotron motion, 
     `Descriptor(5, order; np=1, po=chrom+1, to=order+chrom, no=[order, order, order, order, 1, chrom+1])`
     (δ is a parameter of the TPSA, its 6th differential, and `z` is only needed to first order), or 
-    lower orders if only columns are asked for; else `Descriptor(6, order)`.
+    lower orders if only columns are asked for; else `Descriptor(6, order)`. With parameters of the lattice, it
+    must have their products with the terms that a column needs, e.g. δ times the parameter for the derivative
+    of `dx`: `Descriptor(6, 1; np=1)`. (With δ as a parameter this needs `ko=2`, which has the products of all
+    parameters: much slower with many of them.) Else it is an error if the column is in `cols`; in the default
+    columns such a derivative is 0.
 - `initial`: The lattice functions at the start of an "open" line (e.g. a transfer line), by name:
     `beta1`, `beta2` (required), `alpha1`, `alpha2`, the coupling `c11`, `c12`, `c21`, `c22`, the
     dispersion `dx`, `dpx`, `dy`, `dpy`, and the orbit `x`, `px`, `y`, `py`, `z`, `pz` (all 0 if
@@ -367,6 +371,7 @@ function twiss(
   # it is added to the tracked coordinates and taken off the tracked maps again
   delta_orbit = coast ? Float64(v0_and_coast[1][6]) : 0.0
 
+  by_name = !isnothing(cols)
   if isnothing(cols)
     if coast
       cols = TENG_EDWARDS_COAST
@@ -376,6 +381,7 @@ function twiss(
   end
 
   cols, base_cols = [_normalize_col(c) for c in cols], [_normalize_col(c) for c in base_cols]
+  requested = by_name ? cols : String[]
   isnothing(spin_phase) || spin && isnothing(a_initial) ||
     error("`spin_phase` is for the spin directions l and m of a periodic table: it needs `spin=true`, and no `a_initial`")
   if spin
@@ -421,6 +427,7 @@ function twiss(
   elseif explicit_orders
     @info "`tpsa` has been explicitly provided: ignoring `order`/`chrom` inputs"
   end
+  foreach(col -> _check_parameters(col, tpsa, coast), requested)
 
   if !coast && explicit_orders && chrom != 0
     error("""

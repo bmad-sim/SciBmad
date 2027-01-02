@@ -295,3 +295,20 @@ function _check_orders(col, twi)
   _has_orders(first(twi.a0[1].v), coast, v, d, s) ||
     error(lazy"The truncation orders are too low to compute $col: ", _orders_needed(coast, v, d, s))
 end
+
+# An error if the TPSA does not have the terms that give the first derivative of the column in a parameter of the lattice:
+# those of the column (_col_orders) times the parameter. GTPSA drops products that it does not have, so the derivative
+# would be 0. (Higher derivatives: only if the TPSA has their terms)
+function _check_parameters(col, tpsa, coast)
+  (col in ("index", "name", "kind", "s") || col in _MAP_COLS) && return
+  n = TI.ndiffs(tpsa)
+  n > 6 || return
+  v, d, s = _col_orders(col)
+  for k in 7:n, (x, delta) in (coast ? ((v, s - v), (0, d)) : ((max(v, s), 0),))
+    TI.isvalidm(tpsa, [l == 1 ? x : l == 6 ? delta : l == k ? 1 : 0 for l in 1:n]) && continue
+    power(name, m) = m == 0 ? "" : m == 1 ? "$name times " : "$name^$m times "
+    error(LazyString("The derivative of `", col, "` in the parameter ", k - 6, " of the lattice comes from terms ", power("x", x),
+                     power("δ", delta), "this parameter, which `tpsa` does not have, so it would be 0. Use e.g. `Descriptor(6, ",
+                     max(v, s), "; np=", n - 6, ")`, or leave out this column"))
+  end
+end
