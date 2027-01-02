@@ -864,9 +864,9 @@ end
 # saved by track
 function _twiss_map(template, v, q)
   map = zero(template)
-  NNF.setray!(map.v, v=v)
-  if NNF.nvars(map) == 5 # coasting: δ is a parameter of the map, without the value of the orbit
-    TI.seti!(map.v[6], 0, 0)
+  # (of a coasting beam not v[6]: δ is a parameter, which maps share. With radiation the tracked pz is another one)
+  for i in 1:NNF.nvars(map)
+    TI.copy_tps!(map.v[i], v[i])
   end
   if !isnothing(map.q)
     NNF.setquat!(map.q, q=q)
