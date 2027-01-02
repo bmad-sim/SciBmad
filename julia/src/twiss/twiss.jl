@@ -827,7 +827,7 @@ function _initial_v0(initial, delta0)
   end
   pz = _initial_get(initial, :pz, nothing)
   !isnothing(pz) && !isnothing(delta0) && error("Give δ either as `pz` of `initial` or `delta0`")
-  pz isa TI.AbstractTPS && error("`pz` of `initial` must be a number (also not a knob): derivatives in δ are e.g. `dbeta1`")
+  TI.is_tps(pz) isa TI.IsTPS && error("`pz` of `initial` must be a number (also not a knob): derivatives in δ are e.g. `dbeta1`")
   orbit = (_initial_get(initial, :x, 0.0), _initial_get(initial, :px, 0.0),
            _initial_get(initial, :y, 0.0), _initial_get(initial, :py, 0.0),
            _initial_get(initial, :z, 0.0), something(pz, delta0, 0.0))
