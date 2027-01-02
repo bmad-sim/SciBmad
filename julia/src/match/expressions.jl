@@ -36,6 +36,9 @@ several correctors), the knob stands for one knob per entry, named `property[1]`
 `property[2]`, ..., with the same bounds: `optimize!`, `value_and_jacobian` and `setknobs!` vary
 each entry. `index` (or `@knob obj.property[index]`) is one entry alone.
 
+A `Controller` must set its parameters to functions of its variables alone: one that changes their
+present values, e.g. `(ele; d) -> ele.Kn1 + d`, cannot be a knob.
+
 A `Knob` is also a [`LatticeExpr`](@ref), so it can be used in expressions and targets.
 
 Making a property a knob sets it, as `obj.property = value` does: if it was set to a deferred

@@ -143,6 +143,36 @@ function _scalarize_knob!(obj::Controller)
   return
 end
 
+# An error if a Controller gives another lattice when it is set again to the same values: one that changes the present
+# values of its parameters. (An evaluation sets the knobs several times. In a withvalues, so that nothing is changed)
+function _check_controller(k::Knob)
+  k.obj isa Controller || return
+  x = _knob_value(k)
+  x += 1e-3*max(1, abs(x)) # (another value: e.g. adding 0 changes nothing)
+  values() = (_setknob!(k, x); Any[getproperty(ele, prop) for (ele, prop, _) in _controlled(k.obj)])
+  once, twice = withvalues(() -> (values(), values()))
+  isequal(once, twice) || error(LazyString(
+    lazy"Knob $(k.name): its Controller changes the present values of the parameters that it controls (e.g. ",
+    "`(ele; d) -> ele.Kn1 + d`), so they depend on how often it is set. Use functions of its variables alone"))
+  return
+end
+# (element, property, Controller that sets it) of all that a Controller sets, also through others
+_controlled(c::Controller) = reduce(vcat, [obj isa Controller ? _controlled(obj) : [(obj, prop, c)]
+                                           for (obj, prop) in keys(c.fcns)]; init=Tuple{Any,Symbol,Controller}[])
+
+# An error if the lattice does not have the Taylor series that the knobs were set to: another knob has set the same
+# parameter after it, whose derivative would be 0. (The knob i is the differential 6+i)
+function _check_overwritten(knobs)
+  has(x, i) = x isa TI.AbstractTPS && TI.geti(x, 6+i) != 0
+  for (i, k) in enumerate(knobs)
+    isnothing(k.prop) && continue # (functions of the user: unknown)
+    c = k.obj
+    lost = c isa Controller ? any(((e, p, o),) -> has(o.fcns[(e, p)](e; o.vars...), i) && !has(getproperty(e, p), i), _controlled(c)) :
+                              !has(_getknob(k), i)
+    lost && error(lazy"Another knob sets the same parameter as the knob $(k.name)")
+  end
+end
+
 # The part of the Taylor series t with the phase space monomial varmono, as a Taylor series in the
 # parameters alone (in the Descriptor of pzero), or a number if there are no parameters
 function _to_p(t::TI.AbstractTPS, varmono, pzero)
@@ -255,6 +285,10 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
   # (invokelatest: the values of the keywords are known only at run time; see twiss below)
   kw = Dict{Symbol,Any}(k => Base.invokelatest(_kwarg_value, v, st, dzero)
                         for (k, v) in getfield(tw, :kwargs))
+  for (k, v) in kw
+    v isa TI.AbstractTPS && error(lazy"The keyword `$k` of the lazy twiss depends on a knob: its derivatives are not computed")
+  end
+  bl.p_over_q_ref isa TI.AbstractTPS && error("Derivatives in the reference energy are not computed: it cannot be a knob")
   # (invokelatest: the values of kw are known only at run time; see twiss below)
   get(kw, :a_initial, nothing) isa DAMap &&
     Base.invokelatest(_check_open_line, bl, kw[:a_initial], kw)
@@ -379,6 +413,7 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
       orders[k] += p.second
     end
   end
+  foreach(_check_controller, seeds)
   n = isempty(seeds) ? 0 : (jac && !isempty(vary) ? 1 : 0) + nd
   V = n + maximum(_source_order(g.src, g.leaves) for g in c.groups; init=1)
   x0 = Float64[_knob_value(k) for k in seeds]
@@ -411,6 +446,7 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
       for (i, k) in enumerate(seeds)
         _setknob!(k, x0[i] + dk[i])
       end
+      _check_overwritten(seeds)
       for g in c.groups
         !isnothing(known) && haskey(known, first(g.leaves)) && continue
         _run_group!(st, g.src, g.leaves, D, dzero, pzero)
