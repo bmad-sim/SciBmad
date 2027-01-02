@@ -507,11 +507,11 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   eye = _twiss_make_identity(v0, tpsa, Val{coast}(), Val{spin}())
   one_order = _order_of_vars(tpsa, coast) == TI.totalord(tpsa) # (of all variables and in total)
   # (for one tracking without the lattice parameters, if they are of first order. nothing: not possible)
-  prepared = one_order && _parameters_once(tpsa) && eltype(s) <: AbstractFloat && p_over_q_ref isa Number && !in_body_coordinates ?
-             _elements_with_parameters(bl, eye, rf_on, batch_index, p_over_q_ref) : nothing
+  prepared = one_order && _parameters_once(tpsa) && p_over_q_ref isa Number && !in_body_coordinates ?
+             _elements_with_parameters(bl, eye, rf_on, batch_index, zero(s[1]), p_over_q_ref) : nothing
   if !isnothing(prepared)
     start = _twiss_make_identity(v0, _descriptor(6, TI.totalord(tpsa)), Val{coast}(), Val{spin}())
-    tr, maps, tr_rows = _twiss_parameter_maps(eye, start, prepared, bl, rf_on, batch_index, step_save, delta_orbit, p_over_q_ref)
+    tr, maps, tr_rows, t_changes = _twiss_parameter_maps(eye, start, prepared, bl, rf_on, batch_index, zero(s[1]), step_save, delta_orbit, p_over_q_ref)
   end
   if periodic
     coast || _check_tpsa_rf(tpsa)
@@ -623,8 +623,12 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
       _twiss_push_a(maps, a_right, canonise, phase, damp, coast, turns, orbit_only, transfer,
                     no_summary)
   end
-  _twiss_reference!(beta_gamma_ref, t_ref, tr,
-                    !isnothing(tr_rows) ? tr_rows : tr === tr_steps ? step_save .+ 1 : axes(tr.data.v, 3))
+  if isnothing(tr_rows)
+    _twiss_reference!(beta_gamma_ref, t_ref, tr, tr === tr_steps ? step_save .+ 1 : axes(tr.data.v, 3))
+  else
+    beta_gamma_ref .= view(tr.data.beta_gamma_ref, tr_rows, 2)
+    t_ref .= t_changes .+ view(tr.data.t_ref, tr_rows, 2)
+  end
 
   twi = TwissInternal(s, names, kinds, idxs, beta_gamma_ref, t_ref, fac, a0s, transfers, phi1,
                       phi2, phi3_or_slip, damp1, damp2, damp3, r_and_tunes, delta_orbit, z_start, spin_phase)
@@ -903,7 +907,8 @@ function _parameters_once(tpsa)
 end
 
 # The maps from the start to the rows as functions of the parameters of the lattice, to first order in them, from one
-# tracking without them, that of start. (Also the tracking, and the rows in it.)
+# tracking without them, that of start. (Also the tracking, the rows in it, and the change of the reference time at the rows,
+# of the type of t0: with the parameters if lengths have them)
 #
 # M(x) is the map to a row, as a function of the coordinates x at the start, E that to the exit of an element i, all without
 # the parameters. If a parameter k changes only this element, it adds a change V(x) at its exit: that of the element tracked
@@ -912,7 +917,7 @@ end
 #   ∂M/∂k = DM w,  w = (DE)⁻¹ V.
 # Several elements add up in w, to first order in k. With spin, E is also a quaternion q(x), and the start is turned by
 # 1 + k σ(x) as well: the change of q is Dq w + q σ, so σ = q⁻¹ (V_q - Dq w). Nothing here depends on whether the map is symplectic.
-function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_on, batch_index, step_save, delta_orbit, p_over_q_ref)
+function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_on, batch_index, t0, step_save, delta_orbit, p_over_q_ref)
   tpsa = _tpsa(first(eye.v))
   spin = !isnothing(eye.q)
   n, order = TI.ndiffs(tpsa), TI.totalord(tpsa)
@@ -929,10 +934,12 @@ function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_o
   jacobian(f) = [_redescribe(TI.deriv(t, l), zero_w) for t in f, l in 1:6]
   quaternion(f) = Quaternion((_redescribe(t, zero_w) for t in f[7:10])...)
 
-  # The sum of [w; σ] over the elements before, for each parameter
+  # The sum of [w; σ] over the elements before, for each parameter, and that of the changes of the reference time
   sums = [[zero(zero_w) for _ in 1:(spin ? 10 : 6)] for _ in 7:n]
+  t_change = t0
   maps = Vector{typeof(eye)}(undef, length(step_save))
-  function map_at!(step, sums)
+  t_changes = Vector{typeof(t0)}(undef, length(step_save))
+  function map_at!(step, sums, t_change)
     f = saved(tr, row[step])
     out = [_redescribe(t, zero_k) for t in f]
     J = jacobian(f)
@@ -946,6 +953,7 @@ function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_o
     end
     for j in findall(==(step), step_save)
       maps[j] = _twiss_map(eye, out[1:6], spin ? out[7:10] : nothing)
+      t_changes[j] = t_change
     end
   end
   function pull(f, V)
@@ -960,7 +968,7 @@ function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_o
     return [w; collect(σ)]
   end
   rows = unique(step_save)
-  foreach(step -> map_at!(step, sums), filter(<=(isempty(at) ? last(begins) : begins[first(at)]), rows))
+  foreach(step -> map_at!(step, sums, t_change), filter(<=(isempty(at) ? last(begins) : begins[first(at)]), rows))
   for (i, chain, next) in zip(at, chains, [at[2:end]; length(bl.line) + 1])
     entrance = row[begins[i]]
     inside = filter(step -> begins[i] < step <= begins[i+1], steps)
@@ -968,43 +976,51 @@ function _twiss_parameter_maps(eye, start, (at, chains, chains_scalar), bl, rf_o
     # (the reference momentum at the entrance: a ramp or an element before can have changed it)
     reference = p_over_q_ref*(tr.data.beta_gamma_ref[entrance,2]/tr.data.beta_gamma_ref[1,2])
     out = _twiss_track(reshape(x[1:6], 1, 6), spin ? reshape(x[7:10], 1, 4) : nothing, bl, rf_on, batch_index,
-                       tr.data.t_ref[entrance,2], no_locations, inside, false, reference; chains=chain)
-    before = sums
+                       tr.data.t_ref[entrance,2] + t0, no_locations, inside, false, reference; chains=chain)
+    before, t_before = sums, t_change
     for (l, step) in enumerate(inside)
       f, changed = saved(tr, row[step]), saved(out, l)
       sums = map(7:n, before) do k, w
         V = [_redescribe(TI.deriv(t, k), zero_w) for t in changed]
         all(iszero ∘ TI.norm_tps, V) ? w : w .+ pull(f, V)
       end
-      step in rows && map_at!(step, sums)
+      t_change = t_before + (out.data.t_ref[l,2] - tr.data.t_ref[row[step],2])
+      step in rows && map_at!(step, sums, t_change)
     end
     until = next > length(bl.line) ? last(begins) : begins[next]
-    foreach(step -> map_at!(step, sums), filter(step -> begins[i+1] < step <= until, rows))
+    foreach(step -> map_at!(step, sums, t_change), filter(step -> begins[i+1] < step <= until, rows))
   end
-  return tr, maps, [row[step] for step in step_save]
+  return tr, maps, [row[step] for step in step_save], t_changes
 end
 
 # The elements whose kernels have parameters of the lattice (Taylor series in place of numbers), these kernels for each, and
 # those of the whole line without the parameters. The kernels are those of the element in this line: they can depend on it,
 # e.g. on the circumference (`harmon` of a cavity). nothing if an element calls a function of the user while it is tracked
 # (a transport map, a field, a time dependent strength), as it is not known what that reads
-function _elements_with_parameters(bl, eye, rf_on, batch_index, p_over_q_ref)
+function _elements_with_parameters(bl, eye, rf_on, batch_index, t0, p_over_q_ref)
   any(ele -> !isnothing(ele.MapParams) || !isnothing(ele.EMFieldParams) || !isnothing(ele.FourPotentialParams), bl.line) && return nothing
   begins = _line_steps(bl)[4]
-  bunch = Bunch(v=reshape([t + 0.0 for t in eye.v[1:6]], 1, 6), q=isnothing(eye.q) ? nothing : reshape(collect(eye.q), 1, 4), t_ref=0.0,
-                species=bl.species_ref, p_over_q_ref=p_over_q_ref)
-  prepare(scalar_params) = BTBL.prepare(bunch, bl; scalar_params, rf_on, batch_start=batch_index)
-  chains, chains_scalar = prepare(false), prepare(true)
+  bunch(t0) = Bunch(v=reshape([t + 0.0 for t in eye.v[1:6]], 1, 6), q=isnothing(eye.q) ? nothing : reshape(collect(eye.q), 1, 4), t_ref=t0,
+                    species=bl.species_ref, p_over_q_ref=p_over_q_ref)
+  prepare(t0, scalar_params) = BTBL.prepare(bunch(t0), bl; scalar_params, rf_on, batch_start=batch_index)
+  chains, chains_scalar = prepare(t0, false), prepare(0.0, true)
+  # (all that the kernels use: not the position in the line and the reference time, which change behind an element whose length
+  # has a parameter)
+  used(kc) = (kc.chain, kc.transforms_in, kc.transforms_out, kc.ref.L, kc.ref.g, kc.ref.ds_step)
   at = Int[]
   for (a, b) in zip(chains, chains_scalar)
-    b.kc isa BeamTracking.KernelChain && !_time_dependent(b.kc, bunch) || return nothing
-    typeof(a.kc) === typeof(b.kc) || push!(at, searchsortedfirst(begins, a.step_exit) - 1)
+    # (the last: a number that is not one without the parameters, e.g. the frequency of a cavity with `harmon` and lengths)
+    b.kc isa BeamTracking.KernelChain && !_time_dependent(b.kc, bunch(0.0)) && !_has_series(typeof(used(b.kc))) || return nothing
+    typeof(used(a.kc)) === typeof(used(b.kc)) || push!(at, searchsortedfirst(begins, a.step_exit) - 1)
   end
   unique!(at)
   exits = [c.step_exit for c in chains]
   own = [chains[searchsortedlast(exits, begins[i])+1:searchsortedlast(exits, begins[i+1])] for i in at]
   return at, own, chains_scalar
 end
+
+# Whether the type is or contains a Taylor series
+_has_series(::Type{T}) where {T} = TI.is_tps(T) isa TI.IsTPS || T isa DataType && any(p -> p isa Type && _has_series(p), T.parameters)
 
 # A x of a matrix A (numbers or Taylor series, 6 columns) and the first 6 of the Taylor series x
 _times(A, x) = [sum(A[l,k]*x[k] for k in 1:6) for l in axes(A, 1)]
