@@ -2025,6 +2025,71 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test x(damping=true) ≈ x(damping=true, order=2) ≈ x()
   end
 
+  @testset "Slip against tracking" begin
+      # slip is Δz/β, Δz the change of z from the start. On the closed orbit of δ, its derivatives are found numerically.
+      # At this energy (β = 0.90) every factor of the velocity matters, also the term of the z of the orbit itself
+    e = Species("electron")
+    ring(; kick=2e-2, K=0.36, E=1.2e6) = Beamline([Quadrupole(Kn1=K, L=0.5), SBend(L=1.2, angle=pi/24), Kicker(Kn0L=kick, L=0.1),
+                  Drift(L=0.4), Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.2, angle=pi/24),
+                  Drift(L=0.4)]; species_ref=e, E_ref=E)
+    b = ring()
+    m = 1/SciBmad.Beamlines.R_to_beta_gamma(e, b.p_over_q_ref)
+    function f(d)
+      v = SciBmad.find_closed_orbit(b; rf_on=false, v0=[0. 0. 0. 0. 0. d]).v0
+      z = track(b; v0=copy(v), rf_on=false).data.v[1,5,1,end]
+      return (z - v[5])*sqrt((1 + d)^2 + m^2)/(1 + d)
+    end
+    h = 1e-4
+    slip = f(0.0)
+    dslip = (f(-2h) - 8f(-h) + 8f(h) - f(2h))/12h
+    dslip_2 = (-f(-2h) + 16f(-h) - 30f(0.0) + 16f(h) - f(2h))/12h^2
+    nf = (; rf_on=false)
+    t1 = twiss(b; nf..., cols=["slip", "dslip"])
+    t3 = twiss(b; nf..., chrom=3, cols=["slip", "dslip", "dslip_2"])
+    for t in (t1, t3)
+      @test t.slip[end] ≈ slip rtol=1e-11
+      @test t.dslip[end] ≈ dslip rtol=1e-9
+      @test t.slip[1] == t.dslip[1] == 0
+    end
+    @test t3.dslip_2[end] ≈ dslip_2 rtol=1e-7
+    for kw in ((; chrom=3), (; tpsa=Descriptor(6, 1)))
+      s = twiss(b; nf..., kw..., cols=["slip"], as_taylor_series=true).df.slip[end]
+      @test [s[[0,0,0,0,0,n]] for n in 0:1] ≈ [slip, dslip] rtol=1e-9
+    end
+    tl = lz_twiss(b; nf...)
+    @test value([tl.slip[end], tl.dslip[end], tl.dslip_2[end]]) ≈ [slip, dslip, dslip_2] rtol=1e-7
+    @test getterm(t3.etac, delta=1)/getterm(t3.etac) ≈ dslip_2/dslip rtol=1e-7
+    @test "dslip" in names(twiss(b; nf...).df) && !("slip" in names(twiss(b; nf...).df))
+      # Derivatives in knobs (the kicker moves the orbit)
+    J = SciBmad.value_and_jacobian([tl.slip[end], tl.slip[4], tl.dslip[end]], [@knob(b.line[3].Kn0L), @knob(b.line[1].Kn1)])[2]
+    g(; kw...) = (t = twiss(ring(; kw...); nf..., cols=["slip", "dslip"]); [t.slip[end], t.slip[4], t.dslip[end]])
+    @test J[:, 1] ≈ (g(kick=2e-2+1e-6) - g(kick=2e-2-1e-6))/2e-6 rtol=1e-6
+    @test J[:, 2] ≈ (g(K=0.36+1e-6) - g(K=0.36-1e-6))/2e-6 rtol=1e-6
+      # The amplitudes: the average change of z per turn at δ = 0, of two particles with opposite x (so that odd powers
+      # of the amplitude cancel). ∂Δz/∂J₁ is 2π ∂φ₁/∂δ, as the map is symplectic
+    b = ring(kick=0.0)
+    beta = 1/sqrt(1 + m^2)
+    t = twiss(b; nf..., order=4, cols=["slip", "phi1", "beta1", "alpha1"], as_taylor_series=true)
+    sJ = t.df.slip[end][[1,1,0,0,0,0]]
+    be, al = scalar(t.df.beta1[1]), scalar(t.df.alpha1[1])
+    J1 = 1e-8
+    x = sqrt(2*be*J1)
+    z = track(b; v0=[x -al*x/be 0 0 0 0; -x al*x/be 0 0 0 0], n_turns=2000, nf...).data.v[:,5,end,:]
+    w = [exp(-1/(u*(1 - u))) for u in (1:2000)/2001] # (converges fast, as all its derivatives vanish at the ends)
+    @test sJ ≈ sum(diff(z, dims=2)*w)/2/sum(w)/J1/beta rtol=1e-5
+    @test sJ ≈ 2pi*t.df.phi1[end][[0,0,0,0,0,1]]/beta rtol=1e-9
+      # A drift, where the arrival time is L/(βc)
+    p = Species("proton")
+    mp = massof(p)/1e8 # (β = 0.11)
+    t = twiss(Beamline([Drift(L=2.0)]; species_ref=p, pc_ref=1e8); nf..., chrom=3, initial=(beta1=1.0, beta2=1.0), cols=["slip", "dslip", "dslip_2"])
+    @test [t.slip[end], t.dslip[end], t.dslip_2[end]] ≈ 2*[0, mp^2/sqrt(1 + mp^2), -mp^2*(3 + 2mp^2)/sqrt(1 + mp^2)^3] rtol=1e-13
+      # With synchrotron motion z oscillates
+    br = Beamline([deepcopy_no_beamline.(b.line); RFCavity(L=0.2, voltage=1e5, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)];
+                  species_ref=e, E_ref=3e9)
+    @test twiss(br).dslip[end] ≈ twiss(br; nf...).dslip[end] rtol=1e-2
+    @test_throws "Cannot compute slip" twiss(br; cols=["slip"])
+  end
+
   @testset "Rows where n0 points down" begin
       # Between two full snakes around x, n0 points exactly down, where the canonisation of the spin of
       # NonlinearNormalForm is not defined (an error). n does not need it: the derivatives in δ there must be the limit
