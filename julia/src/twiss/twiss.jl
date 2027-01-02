@@ -7,7 +7,7 @@ const TENG_EDWARDS_COAST = [
   "phi2"   ,
   "dy"     ,
   "y"      ,
-  "slip"   ,
+  "dslip"  ,
   "alpha1" ,
   "alpha2" ,
   "px"     ,
@@ -32,7 +32,7 @@ const TENG_EDWARDS = [
   "phi2"   ,
   "dy"     ,
   "y"      ,
-  "slip"   ,
+  "dslip"  ,
   "phi3"   ,
   "alpha1" ,
   "alpha2" ,
@@ -119,8 +119,10 @@ keyword arguments:
     and the first derivative of the slip factor (`tw.etac[delta=1]`); the dispersion is a quantity 
     of its own, computed by default. The columns set the lowest one (e.g. 1 for "dbeta1" and 
     "dx_2"). Default is 0
-- `tpsa`: The definition of the TPSA (a GTPSA `Descriptor`) to use for the Twiss calculation, needed for
-    parametric normal forms and lattice functions. Default is, without synchrotron motion, 
+- `tpsa`: The definition of the TPSA to use for the Twiss calculation, from any TPSA library that 
+    satisfies [TPSAInterface](https://github.com/bmad-sim/TPSAInterface.jl): currently GTPSA, 
+    whose definition is a `Descriptor`. Needed for parametric normal forms and lattice functions.
+    Default is, without synchrotron motion, 
     `Descriptor(5, order; np=1, po=chrom+1, to=order+chrom, no=[order, order, order, order, 1, chrom+1])`
     (δ is a parameter of the TPSA, its 6th differential, and `z` is only needed to first order), or 
     lower orders if only columns are asked for; else `Descriptor(6, order)`.
@@ -190,8 +192,10 @@ linear dispersion).
 - `dampdec1`: Horizontal-like damping decrement
 - `dampdec2`: Vertical-like damping decrement
 - `dampdec3`: Longitudinal-like damping decrement
-- `slip`   : Derivative of Δz/β with δ, Δz the change of z from the start of the table and β the
-    velocity: -c times the change of the arrival time per unit δ [m]
+- `slip`   : Δz/β, with Δz the change of z from the start of the table and β the velocity: -c times the
+    change of the arrival time. As the phases it is a function of δ and the amplitudes, e.g. with
+    `as_taylor_series=true`; the number is its value on the orbit (without synchrotron motion) [m]
+- `dslip`  : Derivative of `slip` with δ: -c times the change of the arrival time per unit δ [m]
 - `x`      : Orbit canonical x coordinate
 - `px`     : Orbit canonical px coordinate
 - `y`      : Orbit canonical y coordinate
@@ -604,7 +608,7 @@ function _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
   end
   if hasproperty(df, :s)
     s = first(_location_info(bl, locs, ls))
-    df.s .= eltype(df.s) <: TI.AbstractTPS ? s : scalar.(s)
+    df.s .= TI.is_tps(eltype(df.s)) isa TI.IsTPS ? s : TI.scalar.(s)
   end
   stop = i_stop <= length(bl.line) ? i_stop : nothing
   rows = Dict{Tuple{Int,Int},Int}(l => r for (r, l) in enumerate(locs))
@@ -758,11 +762,11 @@ function _initial_v0(initial, delta0)
   orbit = (_initial_get(initial, :x, 0.0), _initial_get(initial, :px, 0.0),
            _initial_get(initial, :y, 0.0), _initial_get(initial, :py, 0.0),
            _initial_get(initial, :z, 0.0), something(pz, delta0, 0.0))
-  v0 = Float64[scalar(o) for _ in 1:1, o in orbit]
+  v0 = Float64[TI.scalar(o) for _ in 1:1, o in orbit]
   tpsa = nothing
   for k in _INITIAL_KEYS
     v = _initial_get(initial, k, 0.0)
-    v isa TI.AbstractTPS || continue
+    TI.is_tps(v) isa TI.IsTPS || continue
     isnothing(tpsa) && (tpsa = _tpsa(v))
     _tpsa(v) == tpsa || error("The values of `initial` have different GTPSA Descriptors")
   end
@@ -783,7 +787,7 @@ function _twiss_initial_map(initial, tpsa)
   vals = Dict(k => _initial_get(initial, k, 0.0) for k in _INITIAL_KEYS)
   vals[:pz] = 0.0 # (δ: v0)
   for (k, v) in vals
-    if v isa TI.AbstractTPS
+    if TI.is_tps(v) isa TI.IsTPS
       _tpsa(v) == _tpsa(xi[1]) ||
         error(lazy"`initial`: `$k` is a Taylor series of another Descriptor than the twiss")
       any(i -> !iszero(TI.deriv(v, i)), 1:6) && error(LazyString(
@@ -795,7 +799,7 @@ function _twiss_initial_map(initial, tpsa)
   end
   c11, c12, c21, c22 = vals[:c11], vals[:c12], vals[:c21], vals[:c22]
   detc = c11*c22 - c12*c21
-  scalar(detc) < 1 || error("`initial`: the coupling matrix has a determinant >= 1")
+  TI.scalar(detc) < 1 || error("`initial`: the coupling matrix has a determinant >= 1")
   g = sqrt(1 - detc)
   # (Any: a literal with Taylor series would convert the zeros with GTPSA.desc_current)
   V = Any[g 0 c11 c12; 0 g c21 c22; -c22 c12 g 0; c21 -c11 0 g]
@@ -911,7 +915,7 @@ function _twiss_push_a(maps_or_tr, a_initial, canonise, phase, damp, coast, turn
         shift = one(a)
         for p in 1:NNF.nvars(a)
           t = _linear_coefficient(a.v[p], 0, NNF.nvars(a))
-          shift.v[p] += t - scalar(t)
+          shift.v[p] += t - TI.scalar(t)
         end
         a_start_inv = inv(inv(shift) ∘ a)
       end
@@ -1039,10 +1043,10 @@ function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, a, ca
 end
 
 # Without the terms of an order above n in the oscillating variables
-_cut_vars(t, n, coast) = t
 _cut_vars(m::DAMap, n, coast) = DAMap(m.v0, [_cut_vars(t, n, coast) for t in m.v],
   isnothing(m.q) ? nothing : NNF.Quaternion((_cut_vars(m.q[k], n, coast) for k in 1:4)...), m.s)
-function _cut_vars(t::TI.AbstractTPS, n, coast)
+function _cut_vars(t, n, coast)
+  TI.is_tps(t) isa TI.IsTPS || return t
   out = zero(t)
   TI.foreach_term(t) do mono, v
     sum(view(mono, 1:(coast ? 4 : 6))) <= n && TI.setm!(out, v, mono)
@@ -1053,8 +1057,8 @@ end
 # The change of z of a coasting beam from factorise without the terms of the amplitudes that it does
 # not resolve: they contain dφ/dδ of the phases φ, for which a term of the map with one order more in
 # δ and one less in a variable is needed
-_cut_slip(t) = copy(t)
-function _cut_slip(t::TI.AbstractTPS)
+function _cut_slip(t)
+  TI.is_tps(t) isa TI.IsTPS || return copy(t)
   out = zero(t)
   TI.foreach_term(t) do mono, v
     i = findfirst(!=(0), view(mono, 1:4))
@@ -1120,7 +1124,7 @@ function _twiss_summ(twi, cache)
     summ[:q3] = oper(_phi3(j, twi, cache, Val{true}()))
   end
 
-  etac = -_slip(j, twi, cache, Val{true}()) / (C_LIGHT * twi.t_ref[end])
+  etac = -_dslip(j, twi, cache, Val{true}()) / (C_LIGHT * twi.t_ref[end])
   alphac = -_z_slip(j, twi, cache, Val{true}()) / twi.s[end] +
             _velocity_slip(j, twi, cache, Val{true}())
   if coast && TI.is_tps(alphac) isa TI.IsTPS
@@ -1136,7 +1140,7 @@ function _twiss_summ(twi, cache)
     qspin = twi.r_and_tunes[2][end]
     qspin = _cut_vars(qspin, _order_of_vars(_tpsa(qspin), coast), coast)
     if !(TI.is_tps(q1) isa TI.IsTPS) && !coast
-      qspin = scalar(qspin)
+      qspin = TI.scalar(qspin)
     else
       qspin = AmplitudeDependentValue(qspin, coast, 0)
     end
