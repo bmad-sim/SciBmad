@@ -1006,20 +1006,13 @@ end
 _n0k(j, twi, cache, vas_tps, k) = _frame0(j, twi, cache, vas_tps, 2, k)
 
 # l and m: the spin phase ψ turned back. It is a function of the amplitudes (in phasors) at the start, as the phases. With
-# damping those at the row are smaller: ζ exp(-damp)
+# damping those at the row are smaller (_r_row)
 function _lm(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
   q = _spin_frame(j, twi, cache)
   l, m = _turned_axis(q, 1, k), _turned_axis(q, 3, k)
   if as_tps && !haskey(cache.tps, :cos_spin)
     b = inv(twi.a0[j]) ∘ twi.fac[j].a
-    to_start = ci_map(b)
-    if !isnothing(twi.damp1)
-      damped = one(to_start)
-      for (k, damp) in enumerate((twi.damp1[j], twi.damp2[j], twi.damp3[j])), i in (2k-1, 2k)
-        damped.v[i] *= exp(-damp)
-      end
-      to_start = inv(damped) ∘ to_start
-    end
+    to_start = isnothing(twi.damp1) ? ci_map(b) : inv(_r_row(j, twi)) ∘ ci_map(b)
     psi = 2*pi*(real(_phispin(j, twi, cache, Val{true}()) ∘ to_start) ∘ inv(b))
     cache.tps[:cos_spin], cache.tps[:sin_spin] = cos(psi), sin(psi)
   end
@@ -1027,6 +1020,17 @@ function _lm(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
                   reverse(sincospi(2*_phispin(j, twi, cache, Val{false}())))
   l, m = as_tps ? (l, m) : (TI.scalar(l), TI.scalar(m))
   return axis == 1 ? c*l - s*m : s*l + c*m
+end
+
+# What the canonisation takes out from the start to the row (r of factorise, with synchrotron motion), in phasors: the
+# phases and the damping, functions of the amplitudes at the start
+function _r_row(j, twi)
+  r = one(ci_map(twi.fac[j].a))
+  for (k, (phi, damp)) in enumerate(((twi.phi1[j], twi.damp1[j]), (twi.phi2[j], twi.damp2[j]), (twi.phi3_or_slip[j], twi.damp3[j])))
+    r.v[2k-1] *= exp(-damp - 2im*pi*phi)
+    r.v[2k] *= exp(-damp + 2im*pi*phi)
+  end
+  return r
 end
 
 # The spin phase ψ: that of the keyword on the closed orbit, and the part of the spin tune with the amplitudes in
@@ -1245,6 +1249,13 @@ function _make_h!(j, twi, cache)
   ri_lin = cache.persistent_map[:ri_lin]
   c = cache.persistent_cmap[:c]
   ci = cache.persistent_cmap[:ci] 
+  if !isnothing(twi.damp1)
+    # The one-turn map of the row, from that of the start. (Without damping both are functions of the same amplitudes and
+    # commute)
+    rj = real(c ∘ _r_row(j, twi) ∘ ci)
+    isnothing(rj.q) || NNF.setquat!(rj.q, q=I)
+    r = rj ∘ r ∘ inv(rj)
+  end
   a2i = inv(a2)
   if !haskey(cache.map, :a1i)
     cache.map[:a1i] = inv(a1)
