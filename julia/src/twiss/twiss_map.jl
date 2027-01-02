@@ -184,6 +184,23 @@ for i in 1:6, k in 1:6
   _TWISS_COLUNIT_MAP["m$i$k"] = _TWISS_COLUNIT_MAP["r$i$k"]
 end
 
+# The derivative of a column in the amplitudes (at 0), as a Taylor series in δ and the parameters. (A number, as dampdec1
+# without damping, does not depend on them)
+function _amplitude_derivative(cfcn, j, twi, cache, ::Val{as_tps}, J1, J2, J3) where {as_tps}
+  x = cfcn(j, twi, cache, Val{true}())
+  TI.is_tps(x) isa TI.IsTPS || return zero(x)
+  out = zero(x)
+  J = (J1, J1, J2, J2, J3, J3)[1:nhvars(twi)]
+  TI.foreach_term(x) do mono, v
+    if all(i -> mono[i] == J[i], eachindex(J))
+      ords = copy(mono)
+      ords[eachindex(J)] .= 0
+      TI.setm!(out, factorial(J1)*factorial(J2)*factorial(J3)*v, ords)
+    end
+  end
+  return as_tps ? out : TI.scalar(out)
+end
+
 @inline function _chrom_derivative(cfcn, order, j, twi, cache, ::Val{as_tps}) where {as_tps}
   x = cfcn(j, twi, cache, Val{true}()) # as_tps=true !!!!!
   
@@ -216,6 +233,14 @@ function _twiss_map_fcn(col, twi)
   if haskey(_TWISS_FCN_MAP, col)
     _check_orders(col, twi)
     return _TWISS_FCN_MAP[col]
+  end
+  term = _parse_term(col)
+  if !isnothing(term)
+    name, (; delta, J1, J2, J3) = term[1], (; delta=0, J1=0, J2=0, J3=0, term[2]...)
+    _check_amplitudes(iscoasting(twi), delta, J3)
+    _check_orders(col, twi)
+    cfcn = (j, twi, cache, vas_tps) -> _amplitude_derivative(_TWISS_FCN_MAP[name], j, twi, cache, vas_tps, J1, J2, J3)
+    return delta == 0 ? cfcn : (j, twi, cache, vas_tps) -> _chrom_derivative(cfcn, delta, j, twi, cache, vas_tps)
   end
   m = match(r"^(d?)h([0-9]{4,6})(?:_([1-9]))?$", col)
   if !isnothing(m) && (m.captures[1] == "d" || isnothing(m.captures[3]))

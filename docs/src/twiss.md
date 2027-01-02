@@ -324,6 +324,48 @@ The maps can also be expanded in deviations of parameters of the lattice, e.g. a
 strength: all of these quantities are then Taylor series in the parameters too, see
 [Parametric Normal Form](#pnf).
 
+(twiss.advances)=
+## Phase advances and slip with amplitudes
+
+The tunes are the phase advances through the whole beamline. The phase advances from the start of
+the table to a location depend on δ and on the amplitudes in the same way, and their derivatives
+are given after the location:
+
+```{code-cell} julia
+twa = twiss(fodo, cols=["phi1", "phi1[J1=1]"])
+twa.phi1[qd, J1=1]  # 0.5514, ∂φ1/∂J1 from the start to qd
+twa.phi1[end, J1=1] # 0.6817, at the end: ∂q1/∂J1
+```
+
+```{code-cell} python
+twa = sb.twiss(fodo, cols=["phi1", "phi1[J1=1]"])
+print(twa.phi1(qd, J1=1))  # 0.5514, ∂φ1/∂J1 from the start to qd
+print(twa.phi1(-1, J1=1))  # 0.6817, at the end: ∂q1/∂J1
+```
+
+In `cols` they are written as text (a mixed derivative as `"phi1[delta=1, J1=1]"`), and set the
+orders by themselves. The phase advances, the slip, the spin phase `phispin` and the damping decrements
+(`dampdec1`, ...) have such derivatives.
+
+`slip` is Δz/β, with Δz the change of z from the start and β the velocity. {jl}`slip[J1=1]`{py}`slip(J1=1)` is its
+dependence on the amplitude of mode 1, for δ = 0: a particle that oscillates takes another time than the one on the
+orbit, on average over the phases of the oscillation. At a location within the beamline, a periodic part of z is left
+out, as for the phase advances.
+
+The change of z with the amplitude and the change of the phase advance with δ are the same quantity,
+up to the units of 2π of the phase advance:
+$\partial\Delta z/\partial J_1 = 2\pi\,\partial\varphi_1/\partial\delta$. For β = 1, as at 18 GeV:
+
+```{code-cell} julia
+twz = twiss(fodo, cols=["slip[J1=1]", "dphi1"])
+twz.slip[qd, J1=1], 2pi*twz.dphi1[qd] # (-0.2947, -0.2947)
+```
+
+```{code-cell} python
+twz = sb.twiss(fodo, cols=["slip[J1=1]", "dphi1"])
+twz.slip(qd, J1=1), 2*np.pi*twz.dphi1[qd]  # (-0.2947, -0.2947)
+```
+
 (twiss.rf)=
 ## Synchrotron motion and radiation
 
@@ -446,7 +488,8 @@ twl = sb.twiss(fodo, spin=True, spin_phase=shortest)
 print(min(twl.lx[:]), max(twl.lx[:]))        # 1.0 1.0
 ```
 
-`phispin` has derivatives with respect to δ, e.g. `dphispin`, as the phase advances.
+`phispin` has derivatives with respect to δ and the amplitudes, as the
+[phase advances](#twiss.advances).
 
 (twiss.open)=
 ## Open lines
