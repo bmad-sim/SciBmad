@@ -2,17 +2,17 @@
     AmplitudeDependentValue
 
 A value for the whole ring (e.g. a tune) as a Taylor series in δ (or the longitudinal action J₃
-with synchrotron motion) and the actions J₁, J₂, and in GTPSA parameters if there are any.
+with synchrotron motion) and the actions J₁, J₂, and in parameters of the TPSA if there are any.
 
 - `q[delta=2]`, `q[J1=2, J2=1]`: a derivative, here ∂²q/∂δ² and ∂³q/∂J₁²∂J₂ (`q[delta=1]` is the
   chromaticity)
 - `getterm(q; delta=2)`: the coefficient of that term of the Taylor series, i.e. the derivative
   divided by the factorials (∂²q/∂δ²/2), as the series is printed
 
-With `as_taylor_series=true` the result is a Taylor series in the GTPSA parameters.
+With `as_taylor_series=true` the result is a Taylor series in the parameters.
 """
 struct AmplitudeDependentValue
-  taylor_series::TPS64{GTPSA.Dynamic}
+  taylor_series::Number # (a TPS of any library: TPSAInterface does not require a supertype)
   coast::Bool
   # Degree in the phase space variables of the map terms that give the value without amplitudes:
   # 1 for the orbital tunes and the slip (from the linear part of the map), 0 for the spin tune
@@ -65,7 +65,7 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   end
 
   if !TI.isvalidm(tps, mono)
-    error(lazy"Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): GTPSA truncation order(s) must be higher")
+    error(lazy"Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): truncation order(s) must be higher")
   end
   # The term comes from terms of the map of order v = degree0 + 2(J1 + J2 + J3) in the phase space
   # variables and d = delta (+ delta0) in δ. With lower truncation orders it would be zero or wrong,
@@ -127,7 +127,7 @@ function _orders_needed(coast, v, d, s)
                       lazy"it needs `order` of at least $v and `chrom` of at least $chrom"
 end
 # The orders (v, d, s) (as _col_orders) of the keywords order and chrom: every quantity with chrom
-# derivatives in δ. The dispersion, the slip and r_i6 are derivatives in δ themselves (of the orbit and of
+# derivatives in δ. The dispersion, dslip and r_i6 are derivatives in δ themselves (of the orbit and of
 # z): δ to one order more
 _explicit_orders(order, chrom) = (order, chrom + 1, order + chrom)
 
@@ -156,8 +156,8 @@ function _show_adv(t)
   nn = TI.ndiffs(tps)
   first = true
   nhv = coast ? 4 : 6
-  if scalar(tps) != 0
-    val = scalar(tps)
+  if TI.scalar(tps) != 0
+    val = TI.scalar(tps)
     if sign(val) == -1
       print(io, "-")
     end
