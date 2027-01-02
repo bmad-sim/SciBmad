@@ -11,6 +11,8 @@ const _TWISS_FCN_MAP = Dict{String,Function}(
   "phi2"   => _phi2   ,
   "phi3"   => _phi3   ,
   "slip"   => _slip   ,
+  "dslip"  => _dslip  ,
+  "dslip_1" => _dslip ,
   "x"      => _x      ,
   "px"     => _px     ,
   "y"      => _y      ,
@@ -107,6 +109,8 @@ const _TWISS_COLUNIT_MAP = Dict{String,String}(
   "phi2"   => "[2π]"  ,
   "phi3"   => "[2π]"  ,
   "slip"   => "[m]"   ,
+  "dslip"  => "[m]"   ,
+  "dslip_1" => "[m]"  ,
   "x"      => "[m]"   ,
   "px"     => "[1]"   ,
   "y"      => "[m]"   ,
@@ -194,7 +198,7 @@ function _amplitude_derivative(cfcn, j, twi, cache, ::Val{as_tps}, J1, J2, J3) w
       TI.setm!(out, factorial(J1)*factorial(J2)*factorial(J3)*v, ords)
     end
   end
-  return as_tps ? out : scalar(out)
+  return as_tps ? out : TI.scalar(out)
 end
 
 @inline function _chrom_derivative(cfcn, order, j, twi, cache, ::Val{as_tps}) where {as_tps}
@@ -234,7 +238,6 @@ function _twiss_map_fcn(col, twi)
   if !isnothing(term)
     name, (; delta, J1, J2, J3) = term[1], (; delta=0, J1=0, J2=0, J3=0, term[2]...)
     _check_amplitudes(iscoasting(twi), delta, J3)
-    name == "slip" && !iscoasting(twi) && error("With synchrotron motion `slip` has no derivatives in the amplitudes")
     _check_orders(col, twi)
     cfcn = (j, twi, cache, vas_tps) -> _amplitude_derivative(_TWISS_FCN_MAP[name], j, twi, cache, vas_tps, J1, J2, J3)
     return delta == 0 ? cfcn : (j, twi, cache, vas_tps) -> _chrom_derivative(cfcn, delta, j, twi, cache, vas_tps)
