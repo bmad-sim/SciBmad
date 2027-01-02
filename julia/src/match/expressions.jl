@@ -277,8 +277,8 @@ const _MAP_COLS = ("a", "a0", "a1", "a2", "as")
 # for terms of the map of order v in the phase space variables and d in δ, of total order s. The
 # functions of the linear part of the map (β, α, phases, coupling, r_ik) need one variable, their
 # n-th derivative in δ also δ^n; the orbit, n0 and the change of z (slip, r_i6) are terms in δ alone
-const _ORBIT_COLS = r"^(?:x|px|y|py|z|pz|phispin|[lmn]0?[xyz])$" # (on the closed orbit: no variable needed)
-const _DELTA_COLS = r"^(?:d(?:x|px|y|py)(?:_1)?|slip|[rm][1-6]6)$" # (derivatives in δ themselves)
+const _ORBIT_COLS = r"^(?:x|px|y|py|z|pz|slip|phispin|[lmn]0?[xyz])$" # (on the closed orbit: no variable needed)
+const _DELTA_COLS = r"^(?:d(?:x|px|y|py|slip)(?:_1)?|[rm][1-6]6)$" # (derivatives in δ themselves)
 function _col_orders(col)
   term = _parse_term(col)
   if !isnothing(term)
@@ -330,7 +330,7 @@ function _leaf_orders(l::_TwissLeaf)
   l.index == 0 || return _expr_orders(l.col)
   delta, J1, J2, J3 = l.mono
   degree0, delta0 = l.col == "qspin" ? (0, 0) : l.col in ("etac", "alphac") ? (0, 1) : (1, 0) # (see AmplitudeDependentValue)
-  return max.(_term_orders(degree0, delta0, delta, J1 + J2 + J3), 1)
+  return max.(_term_orders(degree0, delta0 == 1, delta + delta0, J1 + J2 + J3), 1)
 end
 
 # Term selection of a summary value, as getterm
