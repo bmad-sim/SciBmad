@@ -2459,6 +2459,87 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test q.Kn1 == 0.35
   end
 
+  @testset "Lattice parameters to first order from one tracking" begin
+      # The tracking without the parameters, and each element that has one alone, against tracking the parameters. (That is
+      # taken with a transport map in the line, here the identity: what a function reads is not known)
+    e = Species("electron")
+    function ring(x; rf=false, rad=false, by_parameters=false)
+      line = [Quadrupole(Kn1=0.36 + x[1], L=0.5, n_steps=3), Sextupole(Kn2=1.2 + x[2], L=0.2), SBend(L=1.2, angle=pi/24, n_slices=2),
+              Drift(L=0.4), Quadrupole(Kn1=-0.34 + x[1], L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24),
+              Drift(L=0.4), Multipole(Ks1L=0.02 + x[4], Kn1L=x[2]), Multipole(Kn3L=30.0), Kicker(Kn0L=1e-4 + x[3], L=0.1)]
+      rf && push!(line, RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition))
+      by_parameters && push!(line, Marker(transport_map=(v, q, p=nothing) -> (v, q)))
+      bl = Beamline(line; species_ref=e, E_ref=5e9)
+      foreach(ele -> ele.rad_damping = rad, bl.line)
+      return bl
+    end
+    numbers(x) = x isa GTPSA.TPS ? [x[i] for i in 0:numcoefs(x)-1] : [x]
+    numbers(x::AmplitudeDependentValue) = numbers(x.taylor_series)
+    first_order(o, n=4) = Descriptor(6, o; np=n, po=1, ko=1, to=o, no=[fill(o, 6); fill(1, n)])
+    for (rf, rad) in ((false, false), (true, false), (true, true)), o in (2, 4), at in (:, [1, (1, 2), 5])
+      D = first_order(o)
+      cols = [["beta1", "alpha2", "phi1", "x", "py", "c12", "r12", "n0x", "lx"]; rf ? ["phi3"] : ["dx", "slip", "dslip", "z"];
+              o == 4 ? (rf ? ["h300000"] : ["dbeta1_2", "h3000", "phi1[J1=1]"]) : String[]]
+      f(by_parameters) = twiss(ring(prms(D); rf, rad, by_parameters); rf_on=rf, spin=true, tpsa=D, cols, at)
+      once, all_ = f(false), f(true)
+      n = size(once.df, 1) - (at === (:)) # (without the end: one row more with the marker)
+      worst = maximum(cols) do c
+        a, b = [numbers.(t.df[1:n, c]) for t in (once, all_)]
+        maximum(maximum(abs, x - y) for (x, y) in zip(a, b))/maximum(maximum(abs, x) for x in b)
+      end
+      @test worst < 1e-10
+      @test all(isapprox(numbers(once.summ.sdict[k]), numbers(all_.summ.sdict[k]); rtol=1e-9) for k in keys(once.summ.sdict))
+    end
+      # Elements whose kernels depend on the whole line (the frequency of a cavity with `harmon` on the circumference), and
+      # parameters of other kinds: alignment, bend geometry, patch, solenoid, a deferred expression
+    function mixed(x; cavity=(;), by_parameters=false)
+      c = Context(k=0.36 + x[1])
+      eles = [Quadrupole(Kn1=DefExpr(c -> c.k), L=0.5), Drift(L=1.0), SBend(L=1.2, angle=pi/24, e1=0.02 + x[2]), Quadrupole(Kn1=-0.34, L=0.5, x_offset=1e-4 + x[1], tilt=x[2]),
+                  Solenoid(L=0.2, Ksol=0.01 + x[1]), Drift(L=1.0), SBend(L=1.2, angle=pi/24, Kn1=x[2]), Patch(dx=1e-5 + x[1], dy_rot=1e-5 + x[2]),
+                  RFCavity(; L=0.2, voltage=1e6*(1 + x[1]), phi0=x[2], zero_phase=PhaseRef.AboveTransition, cavity...)]
+      by_parameters && push!(eles, Marker(transport_map=(v, q, p=nothing) -> (v, q)))
+      return Beamline(eles; species_ref=e, E_ref=5e9, context=c)
+    end
+    D = first_order(3, 2)
+    for cavity in ((; harmon=10), (; rf_frequency=5e8), (; harmon=10, tracking_method=SaganCavity(n_cells=1)))
+      cols = ["beta1", "alpha2", "phi3", "x", "c12"]
+      a, b = [twiss(mixed(prms(D); cavity, by_parameters); tpsa=D, cols, at=[1, 4, 6, 9]) for by_parameters in (false, true)]
+      @test maximum(c -> maximum(maximum(abs, numbers(x) - numbers(y)) for (x, y) in zip(a.df[!, c], b.df[!, c]))/maximum(maximum(abs, numbers(y)) for y in b.df[!, c]), cols) < 1e-10
+      @test numbers(a.q3) ≈ numbers(b.q3) rtol=1e-10
+    end
+    bl = mixed(zeros(2); cavity=(; harmon=10))
+    voltage(v) = (b = mixed(zeros(2); cavity=(; harmon=10)); b.line[9].voltage += v; twiss(b; at=[]).q3)
+    @test SciBmad.value_and_jacobian(lz_twiss(bl).q3, [@knob(bl.line[9].voltage)])[2][1] ≈ (voltage(1e3) - voltage(-1e3))/2e3 rtol=1e-6
+      # A TPSA of total order 1: the orbit and its derivative
+    D = first_order(1, 2)
+    a, b = [twiss(mixed(prms(D); by_parameters, cavity=(; harmon=10)); tpsa=D, cols=["x", "py"], at=[4, 8]).df for by_parameters in (false, true)]
+    @test all(isapprox(numbers(a[r, c]), numbers(b[r, c]); rtol=1e-8, atol=1e-10) for r in 1:2, c in ("x", "py"))
+
+      # A reference energy that depends on the time: an element is tracked with the one at its entrance
+    ramp(k; marker=()) = Beamline([Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Drift(L=0.4), Quadrupole(Kn1=-0.34 + k, L=0.5), SBend(L=1.2, angle=pi/24),
+      Drift(L=0.4), RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition), marker...]; species_ref=e, E_ref=5e9*(1 + 1e2*Time()))
+    bl = ramp(0.0)
+    f(k) = twiss(ramp(k); at=[]).q1
+    @test SciBmad.value_and_jacobian(lz_twiss(bl).q1, [@knob(bl.line[4].Kn1)])[2][1] ≈ (f(1e-4) - f(-1e-4))/2e-4 rtol=1e-6
+
+      # It is taken when it should be. (Not with lengths, products of parameters, or a function of the user)
+    function elements(bl, D; rf=false)
+      eye = SciBmad._twiss_make_identity(zeros(1, 6), D, Val(!rf), Val(false))
+      found = SciBmad._elements_with_parameters(bl, eye, rf, 1, bl.p_over_q_ref)
+      return isnothing(found) ? nothing : found[1]
+    end
+    D = first_order(2)
+    @test elements(ring(prms(D)), D) == [1, 2, 5, 9, 11] && elements(ring(zeros(4)), D) == Int[]
+    @test elements(mixed(prms(first_order(2, 2)); cavity=(; harmon=10)), first_order(2, 2); rf=true) == [1, 3, 4, 5, 7, 8, 9]
+    @test isnothing(elements(ring(prms(D); by_parameters=true), D))
+    @test SciBmad._parameters_once(D) && !SciBmad._parameters_once(Descriptor(6, 2; np=2, po=2)) && !SciBmad._parameters_once(Descriptor(6, 2))
+    bl = ring(zeros(4))
+    tw = lz_twiss(bl; rf_on=false)
+    J = SciBmad.value_and_jacobian([tw.beta1[7], tw.dq1], [@knob(bl.line[2].Kn2), @knob(bl.line[1].Kn1)])[2]
+    g(x) = (b = ring(zeros(4)); b.line[1].Kn1 += x; [twiss(b; rf_on=false, cols=["beta1"], at=[7]).df.beta1[1], twiss(b; rf_on=false, chrom=1, at=[]).dq1])
+    @test J[:, 2] ≈ (8*(g(1e-4) - g(-1e-4)) - (g(2e-4) - g(-2e-4)))/12e-4 rtol=1e-7
+  end
+
   @testset "z without synchrotron motion" begin
     e = Species("electron")
     cell(; k=0.0, q=0.0, l=0.0) = [Quadrupole(Kn1=0.36 + k, L=0.5), Kicker(Kn0L=1e-3 + q, L=0.1), SBend(L=1.2, angle=pi/24), Drift(L=0.4 + l),

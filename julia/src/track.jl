@@ -503,7 +503,7 @@ end
 # the beamline). The first turn begins after step_start steps. The locations are saved by a
 # callback during the turns, as in twiss
 function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, n_steps_turn,
-                ::Val{save_reference}, _start=1; time_dependence=true) where {save_reference}
+                ::Val{save_reference}, _start=1; time_dependence=true, chains=nothing) where {save_reference}
   state = bunch.coords.state
   v     = bunch.coords.v
   q     = bunch.coords.q
@@ -541,8 +541,11 @@ function _track(bl, bunch, config, groupsize, step_start, locations, loc_steps, 
   _track_copy_all!(data, bunch, batch_start, 1:n_locations, 1)
 
   # The kernel chains of the elements are built once for all turns (not included in the time t)
-  chains = BTBL.prepare(bunch, bl; scalar_params, rf_on, ramp_particle_energy_without_rf,
-                        ramp_update_each_particle, batch_start)
+  # (chains: from twiss, already prepared)
+  if isnothing(chains)
+    chains = BTBL.prepare(bunch, bl; scalar_params, rf_on, ramp_particle_energy_without_rf,
+                          ramp_update_each_particle, batch_start)
+  end
 
   # (time_dependence=false: from twiss)
   time_dependence || !any(c -> _time_dependent(c.kc, bunch), chains) ||
