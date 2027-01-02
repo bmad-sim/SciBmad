@@ -2027,10 +2027,9 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
 
   @testset "Slip against tracking" begin
       # slip is Δz/β, Δz the change of z from the start. On the closed orbit of δ, its derivatives are found numerically.
-      # At 30 MeV the velocity depends on δ enough to see the term of the z of the orbit itself (1.5e-5 of dslip, with
-      # a kick)
+      # At this energy (β = 0.90) every factor of the velocity matters, also the term of the z of the orbit itself
     e = Species("electron")
-    ring(; kick=2e-2, K=0.36, E=30e6) = Beamline([Quadrupole(Kn1=K, L=0.5), SBend(L=1.2, angle=pi/24), Kicker(Kn0L=kick, L=0.1),
+    ring(; kick=2e-2, K=0.36, E=1.2e6) = Beamline([Quadrupole(Kn1=K, L=0.5), SBend(L=1.2, angle=pi/24), Kicker(Kn0L=kick, L=0.1),
                   Drift(L=0.4), Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.2, angle=pi/24),
                   Drift(L=0.4)]; species_ref=e, E_ref=E)
     b = ring()
@@ -2067,8 +2066,9 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test J[:, 1] ≈ (g(kick=2e-2+1e-6) - g(kick=2e-2-1e-6))/2e-6 rtol=1e-6
     @test J[:, 2] ≈ (g(K=0.36+1e-6) - g(K=0.36-1e-6))/2e-6 rtol=1e-6
       # The amplitudes: the average change of z per turn at δ = 0, of two particles with opposite x (so that odd powers
-      # of the amplitude cancel). It is 2π ∂φ₁/∂δ, as the map is symplectic (β = 1 to 1e-8)
-    b = ring(kick=0.0, E=3e9)
+      # of the amplitude cancel). ∂Δz/∂J₁ is 2π ∂φ₁/∂δ, as the map is symplectic
+    b = ring(kick=0.0)
+    beta = 1/sqrt(1 + m^2)
     t = twiss(b; nf..., order=4, cols=["slip", "phi1", "beta1", "alpha1"], as_taylor_series=true)
     sJ = t.df.slip[end][[1,1,0,0,0,0]]
     be, al = scalar(t.df.beta1[1]), scalar(t.df.alpha1[1])
@@ -2076,8 +2076,13 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     x = sqrt(2*be*J1)
     z = track(b; v0=[x -al*x/be 0 0 0 0; -x al*x/be 0 0 0 0], n_turns=2000, nf...).data.v[:,5,end,:]
     w = [exp(-1/(u*(1 - u))) for u in (1:2000)/2001] # (converges fast, as all its derivatives vanish at the ends)
-    @test sJ ≈ sum(diff(z, dims=2)*w)/2/sum(w)/J1 rtol=1e-5
-    @test sJ ≈ 2pi*t.df.phi1[end][[0,0,0,0,0,1]] rtol=1e-6
+    @test sJ ≈ sum(diff(z, dims=2)*w)/2/sum(w)/J1/beta rtol=1e-5
+    @test sJ ≈ 2pi*t.df.phi1[end][[0,0,0,0,0,1]]/beta rtol=1e-9
+      # A drift, where the arrival time is L/(βc)
+    p = Species("proton")
+    mp = massof(p)/1e8 # (β = 0.11)
+    t = twiss(Beamline([Drift(L=2.0)]; species_ref=p, pc_ref=1e8); nf..., chrom=3, initial=(beta1=1.0, beta2=1.0), cols=["slip", "dslip", "dslip_2"])
+    @test [t.slip[end], t.dslip[end], t.dslip_2[end]] ≈ 2*[0, mp^2/sqrt(1 + mp^2), -mp^2*(3 + 2mp^2)/sqrt(1 + mp^2)^3] rtol=1e-13
       # With synchrotron motion z oscillates
     br = Beamline([deepcopy_no_beamline.(b.line); RFCavity(L=0.2, voltage=1e5, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)];
                   species_ref=e, E_ref=3e9)

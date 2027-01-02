@@ -213,7 +213,7 @@ values kept alive for the save). With it off the kernels' native code is identic
   e^{-4iφ}/96 (all to 6 digits at several positions).
 - `slip` column (coasting): Δz/β from the start of the table = −c Δt, a function of δ, the amplitudes
   and the parameters as the phases are (maintainer, Jan 2027: one meaning, as a number and as a
-  Taylor series; its J₁ term is 2π ∂φ₁/∂δ). Default column: `dslip`, its derivative in δ, so at the end
+  Taylor series; its J₁ term is 2π/β ∂φ₁/∂δ). Default column: `dslip`, its derivative in δ, so at the end
   `etac` = −dslip/(c T₀). Checked against tracking the δ = ±1e-6 closed orbits (docs FODO, 18 GeV
   and 10 MeV, where z/β₀ and z differ: 1.0290 vs 1.0276 m). With RF `dslip` is `B3[5,6] sin(2π q3)/β`, and `slip` is an error.
   Truncation needed (Nov 22 2026, docs FODO): orbit and dispersion columns to the map's order in
