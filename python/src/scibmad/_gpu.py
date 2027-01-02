@@ -57,7 +57,7 @@ class Device:
         pkg, arr = BACKENDS[name]
         if pkg is None:
             self.module = None
-            self.array_type = wrap(_core.jl.Base.Array)
+            self.array_type = wrap(_core.G.getname(_core.jl.Base, _core.jl.Symbol("Array")))
         else:
             from ._extras import julia
             self.module = julia.package(pkg, install=True)

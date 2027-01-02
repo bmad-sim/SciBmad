@@ -299,6 +299,18 @@ Two things are not thread-safe:
   scope what it sets: all tasks see it, and it is set back at the end of each evaluation. Use such knobs in one task at a time.
 :::
 
+:::{only} python
+So several evaluations and optimizations can run at the same time on the same lattice, in different Python
+threads (thread-safe). Optimizations then need `set_knobs=False`, else each would change the lattice under the
+others. Python lets only one thread work at a time, so this does not make them faster.
+
+Two things are not thread-safe:
+
+- Changing the lattice meanwhile, in any thread.
+- A knob that is a pair of functions, `sb.Knob(get, set)`, or a property of an object of your own. SciBmad cannot
+  scope what it sets: all threads see it, and it is set back at the end of each evaluation. Use such knobs in one thread at a time.
+:::
+
 Setting a knob sets the parameter, as `qf.Kn1 = 0.38` does. If the parameter was set to a deferred
 expression, that dependence is then broken. To keep it,
 vary the variable the expression depends on. Deferred expressions and contexts that knobs act

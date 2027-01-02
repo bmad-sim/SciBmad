@@ -16,7 +16,10 @@ are CPU arrays); other Julia arrays as :class:`JuliaArray`, which indexes like N
 
 from __future__ import annotations
 
+import atexit
 import contextvars
+import types
+import threading
 import keyword
 import re
 import shutil
@@ -37,20 +40,28 @@ _F: dict = {}  # Julia functions used by the proxies
 
 
 def _init():
+    if G is None:
+        with _IN_JULIA:
+            _load()
+
+
+def _load():
     global jl, G, _ValueBase, _JuliaCallError
     if G is not None:
         return
-    jl = _runtime.start()
+    jl = _Glue(_runtime.start())
+    if _WAIT_AT_EXIT:
+        atexit.register(_IN_JULIA.wait)  # (after juliacall's registration, so it runs before Julia's exit hook)
     import juliacall
 
     _ValueBase = juliacall.ValueBase
     _JuliaCallError = juliacall.JuliaError
-    G = jl.PySciBmad
     base = jl.Base
     for name in ("+", "-", "*", "/", "^", "==", "!=", "<", "<=", ">", ">=", "&", "|", "xor",
                  "mod", "fld", "~", "abs", "conj", "real", "imag", "hash", "copy", "deepcopy",
                  "length", "in", "isa", "broadcast", "Float64", "ComplexF64", "Int"):
-        _F[name] = G.getname(base, jl.Symbol(name))
+        _F[name] = jl.PySciBmad.getname(base, jl.Symbol(name))
+    G = _Glue(jl.PySciBmad) # (last: other threads then see all of the above)
     _setup_ipython()
 
 
@@ -89,10 +100,11 @@ def _error_class(kind):
 def _convert_error(e, kind=None):
     if not isinstance(e, _JuliaCallError):
         return e
-    try:
-        k, jtype, msg = G.errorinfo(e.exception)
-    except Exception:  # pragma: no cover
-        k, jtype, msg = "RuntimeError", "Exception", str(e)
+    with _IN_JULIA:
+        try:
+            k, jtype, msg = G.errorinfo(e.exception)
+        except Exception:  # pragma: no cover
+            k, jtype, msg = "RuntimeError", "Exception", str(e)
     if k == "KeyboardInterrupt":
         return KeyboardInterrupt()
     cls = _error_class(kind or k)
@@ -108,10 +120,46 @@ def _convert_error(e, kind=None):
 _PRIVATE = contextvars.ContextVar("scibmad_private", default=None)
 
 
+# Only one Python thread is in Julia at a time. (Python lets only one of them run anyway. But while Julia calls
+# back to Python, e.g. for a Python function or an error, Python can go on with another thread. If that one entered
+# Julia and needed a garbage collection, it would wait for the first one, which waits for Python: for ever)
+# Everything that enters Julia needs it, also reading a value of juliacall: np.asarray(v), str(v), iter(v)
+_WAIT_AT_EXIT = sys.platform == "win32" and sys.version_info < (3, 13)
+if _WAIT_AT_EXIT:
+    from ._windows import Lock
+    _IN_JULIA = Lock()
+else:
+    _IN_JULIA = threading.RLock()
+
+
+class _Glue:
+    """A Julia module whose functions are called with `_IN_JULIA`: the glue module (see _glue.jl), and Main."""
+
+    def __init__(self, module):
+        self._module = module
+
+    def __getattr__(self, name):
+        with _IN_JULIA:
+            julia = getattr(self._module, name)
+        if type(julia) is type(self._module):  # a module in it
+            setattr(self, name, julia)
+            return julia
+
+        def call(*args, **kwargs):
+            with _IN_JULIA:
+                return julia(*args, **kwargs)
+
+        call.julia = julia
+        setattr(self, name, call)
+        return call
+
+
 def _call(f, *args, **kwargs):
     """Calls a Julia function that may read or change a lattice, with the values of `withvalues`."""
+    f = getattr(f, "julia", f) if isinstance(f, types.FunctionType) else f
     p = _PRIVATE.get()
-    return f(*args, **kwargs) if p is None else G.within(p, f, *args, **kwargs)
+    with _IN_JULIA:
+        return f(*args, **kwargs) if p is None else G.within(p, f, *args, **kwargs)
 
 
 def _jcall(f, *args, **kwargs):
@@ -363,7 +411,8 @@ def wrap(v):
     if t is tuple:
         return tuple(wrap(x) for x in v)
     if _ValueBase is not None and isinstance(v, _ValueBase):
-        return _wrap_julia(v)
+        with _IN_JULIA:
+            return _wrap_julia(v)
     return v
 
 
@@ -500,7 +549,8 @@ class JuliaObject:
 
     def __dir__(self):
         try:
-            props = list(_call(G.pyproperties, self._jl))
+            with _IN_JULIA:
+                props = list(_call(G.pyproperties, self._jl))
         except Exception:
             props = []
         return sorted(set(props))
@@ -528,7 +578,7 @@ class JuliaObject:
         try:
             return str(_call(G.repr_plain, self._jl, w, h, True))
         except Exception as e:  # pragma: no cover
-            return f"<Julia value (show failed: {e})>"
+            return f"<Julia value (show failed: {_convert_error(e)})>"
 
     def __str__(self):
         return str(_jcall(G.str, self._jl))
@@ -673,11 +723,17 @@ class JuliaCollection(JuliaObject):
         return int(_jcall(_F["length"], self._jl))
 
     def __iter__(self):
+        end = object()
         try:
-            it = iter(self._jl)
+            with _IN_JULIA:
+                it = iter(self._jl)
         except _JuliaCallError as e:
             raise _convert_error(e) from None
-        for v in it:
+        while True:
+            with _IN_JULIA:
+                v = next(it, end)
+            if v is end:
+                return
             yield wrap(v)
 
     def __contains__(self, item):
@@ -749,11 +805,13 @@ class JuliaArray(JuliaObject):
 
     def __array__(self, dtype=None, copy=None):
         if G.isnumeric(self._jl):
-            a = np.array(G.tohost(self._jl))
+            with _IN_JULIA:
+                a = np.array(G.tohost(self._jl))
         else:
             flat = np.empty(self.size, dtype=object)
-            for i, v in enumerate(G.vecvalues(self._jl)):  # Julia's (column-major) order
-                flat[i] = wrap(v)
+            with _IN_JULIA:
+                for i, v in enumerate(G.vecvalues(self._jl)):  # Julia's (column-major) order
+                    flat[i] = wrap(v)
             a = flat.reshape(self.shape, order="F")
         return a.astype(dtype) if dtype is not None else a
 
@@ -831,7 +889,7 @@ class JuliaCallable(JuliaObject):
 
     def __instancecheck__(self, obj):
         try:
-            return bool(_F["isa"](to_julia(obj), self._jl))
+            return bool(_call(_F["isa"], to_julia(obj), self._jl))
         except Exception:
             return False
 
@@ -868,8 +926,9 @@ class JuliaModule(JuliaObject):
         return wrap(_jcall(G.getname, self._jl, jl.Symbol(name)))
 
     def __dir__(self):
-        names = set(str(n) for n in G.pynames(self._jl))
-        names |= set(str(n) for n in G.modulenames(self._jl))
+        with _IN_JULIA:
+            names = set(str(n) for n in G.pynames(self._jl))
+            names |= set(str(n) for n in G.modulenames(self._jl))
         return sorted(n for n in names if n.isidentifier())
 
     def __repr__(self):

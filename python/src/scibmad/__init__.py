@@ -128,7 +128,8 @@ def __dir__():
     names = set(_PYTHON_NAMES) | set(ALIASES)
     try:
         _core._init()
-        names |= {str(n) for n in _core.G.pynames(_core.jl.SciBmad) if str(n).isidentifier()}
+        with _core._IN_JULIA:
+            names |= {str(n) for n in _core.G.pynames(_core.jl.SciBmad) if str(n).isidentifier()}
     except Exception:
         pass
     return sorted(names)
