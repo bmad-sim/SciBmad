@@ -78,7 +78,9 @@ The covariance matrix adaptation evolution strategy (CMA-ES, N. Hansen, "The CMA
 Strategy: A Tutorial", arXiv:1604.00772) as a solver of [`optimize!`](@ref). It needs no
 derivatives, so it works with any expression (e.g. of a [`lz_dynamic_aperture`](@ref)), and
 with many candidates at once: each generation, the candidates of all runs are computed with one
-`value(prob, X)` (see [`SciBmad.OptimizeProblem`](@ref)), e.g. tracked as one bunch.
+`value(prob, X)` (see [`SciBmad.OptimizeProblem`](@ref)), e.g. tracked as one bunch. Those that are
+not are computed several at the same time if Julia has several threads (not with function knobs or
+knobs of your own objects). Functions in the lattice and in the expressions must then be thread-safe.
 
 Every knob needs finite bounds: the search is in the knobs scaled to [0, 1] over their bounds. A
 candidate outside the bounds is computed at the closest point inside them (a periodic knob

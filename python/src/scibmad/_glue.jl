@@ -121,7 +121,11 @@ end
 struct PyFunction <: Function
   f::Py
 end
-(p::PyFunction)(args...; kwargs...) = pyconvert(Any, p.f(args...; kwargs...))
+function (p::PyFunction)(args...; kwargs...)
+  # (in a thread of Julia: SciBmad then calls it again in that of Python)
+  PythonCall.C.PyGILState_Check() == 0 && throw(SciBmad._OneThread())
+  return pyconvert(Any, p.f(args...; kwargs...))
+end
 Base.show(io::IO, p::PyFunction) = print(io, "PyFunction(", p.f, ")")
 
 # ---------------------------------------------------------------------------------------------

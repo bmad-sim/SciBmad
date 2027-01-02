@@ -304,6 +304,29 @@ meant for quantities without derivatives, such as the dynamic aperture, and for 
 local minima. Its iterations are generations, each a set of settings of the knobs. [Dynamic Aperture
 Optimization](optimize-dynamic-aperture.md) shows it at work.
 
+(optimize.threads)=
+### Multithreading
+
+`GN` and `LM` compute one setting of the knobs after the other, in one thread.
+
+`CMAES` uses all threads of Julia. If there are several
+({jl}`julia --threads=8`{py}`sb.init(threads=8)` before anything else), it computes several settings of
+a generation at the same time, each in one thread. No keyword argument is needed for this.
+
+:::{only} julia
+Functions of your own, in the lattice or in the targets, are then called in several threads at once.
+They must be thread-safe: for example, they must not write to an array that they share.
+:::
+
+There are exceptions:
+
+- With a knob that is a pair of functions, or a property of an object of your own{pytext}`, or with a Python function in the lattice or in the targets`,
+  the settings are computed one after the other.
+- A dynamic aperture is computed for all settings with one bunch, if all knobs are variables of the
+  context of its beamline. This bunch is tracked in several threads only with
+  {jl}`use_cpu_multithreading=true`{py}`use_cpu_multithreading=True` in `lz_dynamic_aperture` (see
+  [CPU Parallelization](#cpuparallel)).
+
 ```{docstring} Target
 ```
 

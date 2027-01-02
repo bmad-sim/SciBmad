@@ -695,6 +695,23 @@ print(twh.h2100[1], 3*0.01*β**1.5/(12*np.sqrt(2))*np.exp(-1j*φ))  # the same f
 Other nonlinear elements contribute too: the drifts, with their exact Hamiltonian, give
 detuning without any multipole (in this cell, $h_{2200} = 0.27$ without the sextupole).
 
+## Multithreading
+
+`twiss` computes in one thread, also if Julia has several. To compute many settings of a lattice at
+the same time, use {jl}`value(prob, X)`{py}`sb.value(prob, X)` (see
+[Using Other Optimizers](#optimize.external)).
+
+:::{only} julia
+Several calls of `twiss` can also run at the same time in different tasks, on the same lattice, as
+long as nothing changes the lattice meanwhile. Each task can have its own values of the parameters,
+with [`withvalues`](#defexpr):
+
+```julia
+tasks = [Threads.@spawn withvalues(() -> twiss(bl).q1, qf => (; Kn1=k)) for k in (0.34, 0.36, 0.38)]
+fetch.(tasks)
+```
+:::
+
 ## Reference
 
 ```{docstring} twiss

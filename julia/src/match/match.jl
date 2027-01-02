@@ -244,8 +244,9 @@ end
 `value(prob, x)` for each row `x = X[c, :]` (a candidate): `F[c, :]` and `G[c, :]`. Sources
 that can compute all candidates at once do so (e.g. a lazy dynamic aperture whose knobs are all
 variables of its ring's context, with [`batch_dynamic_aperture`](@ref)); the others are computed
-once per candidate. A candidate whose values cannot be computed has `Inf` in its rows. The knobs do
-not change.
+once per candidate, several at the same time if Julia has several threads (not with function knobs or
+knobs of your own objects). Functions in the lattice and in the expressions must then be thread-safe.
+A candidate whose values cannot be computed has `Inf` in its rows. The knobs do not change.
 
 `fidelity` (a `NamedTuple`) replaces keyword arguments of the sources that take them, for this
 call, e.g. `fidelity=(n_turns=100,)` computes a [`lz_dynamic_aperture`](@ref) with 100 turns.
@@ -548,6 +549,9 @@ another optimizer, see [`SciBmad.OptimizeProblem`](@ref).
 
 The solver [`CMAES`](@ref) (an evolution strategy) needs no derivatives and takes any targets and
 objectives: targets are constraints, and several objectives are minimized together (see there).
+
+`GN` and `LM` compute one setting of the knobs after the other, in one thread. `CMAES` computes several
+at the same time if Julia has several threads (see there).
 
 ## Keyword arguments
 - `solver`: [`GN()`](@ref GN) (default), [`LM()`](@ref LM) or [`CMAES()`](@ref CMAES), with their

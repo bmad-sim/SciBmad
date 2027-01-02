@@ -63,7 +63,7 @@ dataframe of the lattice functions at each specified integration step. By defaul
 functions of the Sagan-Rubin/Edwards-Teng coupling formalism are computed in the dataframe 
 at every integration step. The columns are read at locations of the beamline, e.g. 
 `tw.beta1[qd]` at the beginning of the element `qd` (see [`TwissColumn`](@ref)), and the 
-whole table is `tw.df`.
+whole table is `tw.df`. `twiss` computes in one thread, also if Julia has several.
 
 The `cols` keyword argument can be set to customize what quantities will be computed and 
 stored as columns in the returned dataframe. E.g., 

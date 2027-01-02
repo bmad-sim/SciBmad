@@ -549,22 +549,55 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
       merge!(known[k], b[k])
     end
   end
-  for k in 1:n
+  # (in several tasks if the knobs are scoped to each)
+  _in_tasks(n, all(k -> !isnothing(k.prop) && _in_lattice(k.obj), knobs)) do k
+    ok[k] = true # (it may be done again, see _in_tasks)
     v = try
       _with_knobs(knobs, view(Xw, k, :)) do
         _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k], fidelity)[1]
       end
     catch err
-      err isa InterruptException && rethrow()
+      err isa Union{InterruptException,_OneThread} && rethrow()
       ok[k] = false
-      continue
+      return
     end
     eltype(v) <: Real || error("An expression is complex (e.g. an h term): it needs `abs`, " *
                                "`real` or `imag` of it")
     vals[k, :] .= v
+    return
   end
   return vals, ok
 end
+
+# f(k) for k in 1:n, in one task per thread if several. An error ends all of them. If something can only be called in the
+# thread of the caller (_OneThread), all is done again there
+function _in_tasks(f, n, several)
+  n_tasks = several ? min(n, Threads.nthreads()) : 1
+  n_tasks > 1 || return foreach(f, 1:n)
+  next = Threads.Atomic{Int}(1)
+  function work()
+    while (k = Threads.atomic_add!(next, 1)) <= n
+      f(k)
+    end
+  end
+  tasks = [Threads.@spawn work() for _ in 1:n_tasks]
+  errors = Any[]
+  for task in tasks
+    try
+      wait(task)
+    catch err
+      next[] = n + 1 # (the others end after what they are doing)
+      push!(errors, err isa TaskFailedException ? task.exception : err)
+      istaskdone(task) || (try; wait(task); catch; end)
+    end
+  end
+  isempty(errors) && return
+  any(err -> err isa _OneThread, errors) && return foreach(f, 1:n)
+  throw(first(errors))
+end
+# Thrown by a function that can only be called in the thread of the caller: one of Python (see _glue.jl of PySciBmad)
+struct _OneThread <: Exception end
+Base.showerror(io::IO, ::_OneThread) = print(io, "A Python function was called in a thread that Python does not know")
 
 # A source that batches: the values of its leaves for each candidate X[c, :] of the knobs, from
 # one run; nothing for the others
