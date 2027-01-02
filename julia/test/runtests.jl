@@ -2540,6 +2540,53 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test J[:, 2] ≈ (8*(g(1e-4) - g(-1e-4)) - (g(2e-4) - g(-2e-4)))/12e-4 rtol=1e-7
   end
 
+  @testset "Lattice parameters to first order from one tracking, open lines" begin
+      # A line behind a ring (whose a has parameters too), from `initial` and from a map, with parameters in both: against
+      # tracking the parameters (as with a transport map in the line), and finite differences
+    function cells(x=zeros(4); by_parameters=false, rf=false)
+      line = [Quadrupole(Kn1=0.36 + x[1], L=0.5), Sextupole(Kn2=1.2 + x[2], L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+              Quadrupole(Kn1=-0.34 + x[3], L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+              Kicker(Kn0L=1e-4 + x[4], L=0.1)]
+      rf && push!(line, RFCavity(L=0.2, voltage=1e6, harmon=10, zero_phase=PhaseRef.AboveTransition))
+      by_parameters && push!(line, Marker(transport_map=(v, q, p=nothing) -> (v, q)))
+      return Beamline(line; species_ref=Species("electron"), E_ref=5e9)
+    end
+    start = (beta1=10.0, beta2=8.0, alpha1=0.3, dx=0.1, dpy=0.01, x=1e-3, py=1e-4, z=1e-3)
+    results = map((false, true)) do by_parameters
+      r, l = cells(; by_parameters), cells(; by_parameters)
+      rf, lf = cells(; by_parameters, rf=true), cells(; by_parameters, rf=true)
+      knobs(r, l) = [@knob(r.line[1].Kn1), @knob(l.line[2].Kn2), @knob(l.line[5].Kn1), @knob(l.line[9].Kn0L)]
+      ring, behind = lz_twiss(r; rf_on=false, spin=true), lz_twiss(rf)
+      line = lz_twiss(l; rf_on=false, spin=true, a_initial=ring.a[4])
+      first_, line_rf = lz_twiss(l; rf_on=false, initial=start), lz_twiss(lf; a_initial=behind.a[1])
+      part = lz_twiss(l; rf_on=false, initial=start, start=2, stop=8)
+      [SciBmad.value_and_jacobian([ring.q1, line.beta1[5], line.phi1[8], line.x[9], line.dbeta1[7], line.phi2[9, J1=1], line.dx[6], line.n0x[7]], knobs(r, l)),
+       SciBmad.value_and_jacobian([first_.beta1[5], first_.dbeta2[9], first_.x[7], first_.z[9], first_.slip[9], first_.dslip[9], part.beta2[7]], knobs(r, l)),
+       SciBmad.value_and_jacobian([line_rf.beta1[5], line_rf.phi3[8], line_rf.x[9]], knobs(rf, lf))]
+    end
+    for ((v, J), (w, K)) in zip(results...)
+      @test v ≈ w rtol=1e-11
+      @test all(i -> isapprox(J[i, :], K[i, :]; rtol=1e-9), axes(J, 1))
+    end
+      # An `a` with the orbit in its v0: the same as in its constant part. One that depends on z: an error
+    D = Descriptor(6, 2; np=4, po=1, ko=1, to=2, no=[fill(2, 6); fill(1, 4)])
+    a0 = twiss(cells(prms(D)); rf_on=false, initial=(beta1=10.0, beta2=8.0), tpsa=D, as_taylor_series=true, cols=["a"], at=[1]).df.a[1]
+    a1, a2, bad = DAMap(v0=[1e-3, 1e-4, 0, 0, 0], v=[copy(t) for t in a0.v], nv=5, np=5), deepcopy(a0), deepcopy(a0)
+    SciBmad.TI.seti!(a2.v[1], 1e-3, 0)
+    SciBmad.TI.seti!(a2.v[2], 1e-4, 0)
+    SciBmad.TI.seti!(bad.v[1], 1e-3, 5)
+    for by_parameters in (false, true)
+      g(a) = twiss(cells(prms(D); by_parameters); rf_on=false, damping=false, a_initial=a, cols=["x", "beta1"], at=[9]).df
+      @test scalar(g(a1).x[1]) ≈ track(cells(); v0=[1e-3 1e-4 0 0 0 0], rf_on=false, at=[9]).data.v[1, 1, end, end] rtol=1e-12
+      @test scalar(g(a1).beta1[1]) ≈ scalar(g(a2).beta1[1]) rtol=1e-12
+      @test_throws "depends on z" g(bad)
+    end
+    f(x) = (t = twiss(cells([0, x, 0, 0]); rf_on=false, initial=start, cols=["beta1", "z"], at=[5, 9]).df; [t.beta1[1], t.z[2]])
+    l = cells()
+    tw = lz_twiss(l; rf_on=false, initial=start)
+    @test SciBmad.value_and_jacobian([tw.beta1[5], tw.z[9]], [@knob(l.line[2].Kn2)])[2][:, 1] ≈ (f(1e-3) - f(-1e-3))/2e-3 rtol=1e-6
+  end
+
   @testset "Radiation in an open line without synchrotron motion" begin
       # The maps are functions of δ at the start, also where radiation changes pz. (The tracked pz was written over δ, which
       # the maps share: beta1 was off by 4e-4 here, and dbeta1 by 4%, by another amount at each order)
