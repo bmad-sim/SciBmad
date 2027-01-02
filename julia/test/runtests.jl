@@ -4,6 +4,7 @@ using GTPSA
 using DelimitedFiles
 using Random
 using Test
+include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
 
 @testset "SciBmad.jl" begin
     # See SciBmad's subpackages for all of the unit tests.
@@ -1747,8 +1748,7 @@ using Test
       # h does not depend on the spin (with spin it divided by zero)
     @test twiss(cell; rf_on=false, at=kw.at, cols=["h3000"]).df.h3000 ≈ t5.df.h3000 rtol=1e-9
 
-      # The slip as a Taylor series is the derivative in δ of the change of z, as the number (it was
-      # the whole change of z: dslip was the slip, and the slip of a TwissExpr 0)
+      # The slip as a Taylor series in δ
     ts = twiss(cell; rf_on=false, tpsa=Descriptor(6, 3), as_taylor_series=true, cols=["slip"], at=kw.at).df.slip
     @test scalar.(ts) ≈ t5.df.slip rtol=1e-12
     @test [t[[0, 0, 0, 0, 0, 1]] for t in ts] ≈ t5.df.dslip rtol=1e-9
@@ -1757,7 +1757,7 @@ using Test
     @test (slip(1e-5) .- slip(-1e-5))./2e-5 ≈ t5.df.dslip rtol=1e-6
 
       # Its amplitude dependence: the change of z in a turn Δz and the tunes q are derivatives of one
-      # function of J and δ (the map is symplectic), ∂Δz/∂J = -2π ∂q/∂δ, with the slip d(Δz/β)/dδ
+      # function of J and δ (the map is symplectic), ∂Δz/∂J = 2π ∂q/∂δ, with etac = -d(Δz/β)/dδ/(cT₀)
     mc2 = 0.51099895069e6
     bg = sqrt((30e6/mc2)^2 - 1)
     beta(x) = (1 + x)*bg/sqrt(1 + ((1 + x)*bg)^2)
@@ -2227,7 +2227,7 @@ using Test
       (rf ? (RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition),) : ())...]; species_ref=e, E_ref=5e9)
     nf = (; rf_on=false)
       # Each column alone with the orders it asks for, against a high order; over a turn the derivatives of the tunes
-    terms = ["phi1[J1=1]", "phi1[delta=1, J2=1]", "phi2[J1=1, J2=1]", "slip[J1=1]", "slip[delta=1, J2=1]", "slip[J1=2]", "phispin[J2=1]"]
+    terms = ["phi1[J1=1]", "phi1[delta=1, J2=1]", "phi2[J1=1, J2=1]", "slip[J1=1]", "slip[delta=1, J2=1]", "slip[J1=2]", "slip[delta=2, J1=1]", "phispin[J2=1]"]
     full = twiss(cell(); nf..., spin=true, tpsa=Descriptor(6, 7), as_taylor_series=false, cols=terms)
     for c in terms
       df = twiss(cell(); nf..., spin=startswith(c, "phispin"), cols=[c]).df
@@ -2235,14 +2235,15 @@ using Test
     end
     @test full.phi1[end, delta=1, J2=1] ≈ full.q1[delta=1, J2=1] && full.phi2[end, J1=1, J2=1] ≈ full.q2[J1=1, J2=1]
     @test full.phispin[end, J2=1] ≈ full.qspin[J2=1] && full.slip[3, J1=1] == full.df[full.df.index .== 3, "slip[J1=1]"][1]
-      # ∂Δz/∂J₁ = 2π ∂φ₁/∂δ, as the map is symplectic: ∂²/∂J₁∂δ is 2π ∂²φ₁/∂δ² (the slip is of z/β)
-    tw = twiss(cell(); nf..., cols=["slip[J1=1]", "slip[J2=1]", "phi1", "phi2", "dphi1_2", "dphi2_2"])
-    @test tw.slip[5, J1=1] ≈ 2pi*tw.phi1[5, delta=2] rtol=1e-6
-    @test tw.slip[end, J2=1] ≈ 2pi*tw.phi2[end, delta=2] rtol=1e-6
+      # ∂Δz/∂J₁ = 2π ∂φ₁/∂δ, as the map is symplectic (the slip is Δz/β, β = 1 to 1e-8)
+    tw = twiss(cell(); nf..., cols=["slip[J1=1]", "slip[J2=1]", "slip[delta=1, J1=1]", "dphi1", "dphi2", "dphi1_2"])
+    @test tw.slip[5, J1=1] ≈ 2pi*tw.dphi1[5] rtol=1e-6
+    @test tw.slip[end, J2=1] ≈ 2pi*tw.dphi2[end] rtol=1e-6
+    @test tw.slip[5, delta=1, J1=1] ≈ 2pi*tw.dphi1_2[5] rtol=1e-6
 
       # Tracked: particles on the torus of the amplitudes J₁, J₂ at the start, for a grid of phases of the oscillations. The
       # mean change of the phase in plane 1 and of z to element 8
-    tw = twiss(cell(); nf..., cols=["phi1[J1=1]", "slip[J1=1]"], at=[8])
+    tw = twiss(cell(); nf..., cols=["phi1[J1=1]", "slip[J1=1]", "slip[delta=1, J1=1]"], at=[8])
     function advance(J1, delta0; n=8)
       a = twiss(cell(); nf..., order=5, delta0, cols=["a"], as_taylor_series=true, at=[1, 8]).df.a
       function at(m, k, w)
@@ -2269,7 +2270,8 @@ using Test
     h = 2e-7
     slope(delta0) = (-5*advance(h, delta0) + 8*advance(2h, delta0) - 3*advance(3h, delta0))/2h # (at J₁ = 0)
     @test slope(0.0)[1] ≈ tw.phi1[8, J1=1] rtol=1e-4
-    @test (slope(5e-5) - slope(-5e-5))[2]/1e-4 ≈ tw.slip[8, J1=1] rtol=5e-4
+    @test slope(0.0)[2] ≈ tw.slip[8, J1=1] rtol=1e-4
+    @test (slope(5e-5) - slope(-5e-5))[2]/1e-4 ≈ tw.slip[8, delta=1, J1=1] rtol=5e-4
 
       # The derivatives in δ against finite differences, and as the terms of the Taylor series
     terms, dterms = ["phi1[J1=1]", "slip[J2=1]", "phispin[J1=1]"], ["phi1[delta=1, J1=1]", "slip[delta=1, J2=1]", "phispin[delta=1, J1=1]"]
@@ -2306,7 +2308,7 @@ using Test
     @test_throws "delta" twiss(cell(rf=true); cols=["dampdec1[delta=1, J1=1]"])
     @test_throws "twice" twiss(cell(); nf..., cols=["phi1[J1=1, J1=1]"])
     @test_throws "expected e.g." twiss(cell(); nf..., cols=["phi1[J4=1]"])
-    @test_throws "no derivatives in the amplitudes" twiss(cell(rf=true); cols=["slip[J1=1]"])
+    @test_throws "Cannot compute slip" twiss(cell(rf=true); cols=["slip[J1=1]"])
     @test_throws "order" twiss(cell(); nf..., tpsa=Descriptor(6, 2), cols=["phi1[J1=1]"])
   end
 
@@ -2476,7 +2478,7 @@ using Test
     first_order(o, n=4) = Descriptor(6, o; np=n, po=1, ko=1, to=o, no=[fill(o, 6); fill(1, n)])
     for (rf, rad) in ((false, false), (true, false), (true, true)), o in (2, 4), at in (:, [1, (1, 2), 5])
       D = first_order(o)
-      cols = [["beta1", "alpha2", "phi1", "x", "py", "c12", "r12", "n0x", "lx"]; rf ? ["phi3"] : ["dx", "slip", "z"];
+      cols = [["beta1", "alpha2", "phi1", "x", "py", "c12", "r12", "n0x", "lx"]; rf ? ["phi3"] : ["dx", "slip", "dslip", "z"];
               o == 4 ? (rf ? ["h300000"] : ["dbeta1_2", "h3000", "phi1[J1=1]"]) : String[]]
       f(by_parameters) = twiss(ring(prms(D); rf, rad, by_parameters); rf_on=rf, spin=true, tpsa=D, cols, at)
       once, all_ = f(false), f(true)
@@ -2796,12 +2798,13 @@ using Test
   end
 
   @testset "Slip against tracking" begin
-      # Δz/β after a turn on the closed orbit of δ, differentiated numerically. At 30 MeV the velocity depends on δ
-      # enough to see the term of the z of the orbit itself (1.5e-5 of the slip, with a kick)
+      # slip is Δz/β, Δz the change of z from the start. On the closed orbit of δ, its derivatives are found numerically.
+      # At this energy (β = 0.90) every factor of the velocity matters, also the term of the z of the orbit itself
     e = Species("electron")
-    b = Beamline([Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Kicker(Kn0L=2e-2, L=0.1), Drift(L=0.4),
-                  Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4)];
-                 species_ref=e, E_ref=30e6)
+    ring(; kick=2e-2, K=0.36, E=1.2e6) = Beamline([Quadrupole(Kn1=K, L=0.5), SBend(L=1.2, angle=pi/24), Kicker(Kn0L=kick, L=0.1),
+                  Drift(L=0.4), Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.2, angle=pi/24),
+                  Drift(L=0.4)]; species_ref=e, E_ref=E)
+    b = ring()
     m = 1/SciBmad.Beamlines.R_to_beta_gamma(e, b.p_over_q_ref)
     function f(d)
       v = SciBmad.find_closed_orbit(b; rf_on=false, v0=[0. 0. 0. 0. 0. d]).v0
@@ -2809,17 +2812,54 @@ using Test
       return (z - v[5])*sqrt((1 + d)^2 + m^2)/(1 + d)
     end
     h = 1e-4
-    slip = (f(-2h) - 8f(-h) + 8f(h) - f(2h))/12h
-    dslip = (-f(-2h) + 16f(-h) - 30f(0.0) + 16f(h) - f(2h))/12h^2
-    t1 = twiss(b; rf_on=false, cols=["slip"])
-    t3 = twiss(b; rf_on=false, chrom=3, cols=["slip", "dslip"])
-    s3 = twiss(b; rf_on=false, chrom=3, cols=["slip"], as_taylor_series=true).df.slip[end]
-    @test t1.df.slip[end] ≈ slip rtol=1e-9
-    @test t3.df.slip[end] ≈ slip rtol=1e-9
-    @test t3.df.dslip[end] ≈ dslip rtol=1e-7 # (was the slip)
-    @test [s3[[0,0,0,0,0,n]] for n in 0:1] ≈ [slip, dslip] rtol=1e-7 # (was the whole change of z)
-    @test value(lz_twiss(b; rf_on=false).dslip[end]) ≈ dslip rtol=1e-7
-    @test getterm(t3.etac, delta=1)/getterm(t3.etac) ≈ dslip/slip rtol=1e-7
+    slip = f(0.0)
+    dslip = (f(-2h) - 8f(-h) + 8f(h) - f(2h))/12h
+    dslip_2 = (-f(-2h) + 16f(-h) - 30f(0.0) + 16f(h) - f(2h))/12h^2
+    nf = (; rf_on=false)
+    t1 = twiss(b; nf..., cols=["slip", "dslip"])
+    t3 = twiss(b; nf..., chrom=3, cols=["slip", "dslip", "dslip_2"])
+    for t in (t1, t3)
+      @test t.slip[end] ≈ slip rtol=1e-11
+      @test t.dslip[end] ≈ dslip rtol=1e-9
+      @test t.slip[1] == t.dslip[1] == 0
+    end
+    @test t3.dslip_2[end] ≈ dslip_2 rtol=1e-7
+    for kw in ((; chrom=3), (; tpsa=Descriptor(6, 1)))
+      s = twiss(b; nf..., kw..., cols=["slip"], as_taylor_series=true).df.slip[end]
+      @test [s[[0,0,0,0,0,n]] for n in 0:1] ≈ [slip, dslip] rtol=1e-9
+    end
+    tl = lz_twiss(b; nf...)
+    @test value([tl.slip[end], tl.dslip[end], tl.dslip_2[end]]) ≈ [slip, dslip, dslip_2] rtol=1e-7
+    @test getterm(t3.etac, delta=1)/getterm(t3.etac) ≈ dslip_2/dslip rtol=1e-7
+    @test "dslip" in names(twiss(b; nf...).df) && !("slip" in names(twiss(b; nf...).df))
+      # Derivatives in knobs (the kicker moves the orbit)
+    J = SciBmad.value_and_jacobian([tl.slip[end], tl.slip[4], tl.dslip[end]], [@knob(b.line[3].Kn0L), @knob(b.line[1].Kn1)])[2]
+    g(; kw...) = (t = twiss(ring(; kw...); nf..., cols=["slip", "dslip"]); [t.slip[end], t.slip[4], t.dslip[end]])
+    @test J[:, 1] ≈ (g(kick=2e-2+1e-6) - g(kick=2e-2-1e-6))/2e-6 rtol=1e-6
+    @test J[:, 2] ≈ (g(K=0.36+1e-6) - g(K=0.36-1e-6))/2e-6 rtol=1e-6
+      # The amplitudes: the average change of z per turn at δ = 0, of two particles with opposite x (so that odd powers
+      # of the amplitude cancel). ∂Δz/∂J₁ is 2π ∂φ₁/∂δ, as the map is symplectic
+    b = ring(kick=0.0)
+    beta = 1/sqrt(1 + m^2)
+    t = twiss(b; nf..., order=4, cols=["slip", "phi1", "beta1", "alpha1"], as_taylor_series=true)
+    sJ = t.df.slip[end][[1,1,0,0,0,0]]
+    be, al = scalar(t.df.beta1[1]), scalar(t.df.alpha1[1])
+    J1 = 1e-8
+    x = sqrt(2*be*J1)
+    z = track(b; v0=[x -al*x/be 0 0 0 0; -x al*x/be 0 0 0 0], n_turns=2000, nf...).data.v[:,5,end,:]
+    w = [exp(-1/(u*(1 - u))) for u in (1:2000)/2001] # (converges fast, as all its derivatives vanish at the ends)
+    @test sJ ≈ sum(diff(z, dims=2)*w)/2/sum(w)/J1/beta rtol=1e-5
+    @test sJ ≈ 2pi*t.df.phi1[end][[0,0,0,0,0,1]]/beta rtol=1e-9
+      # A drift, where the arrival time is L/(βc)
+    p = Species("proton")
+    mp = massof(p)/1e8 # (β = 0.11)
+    t = twiss(Beamline([Drift(L=2.0)]; species_ref=p, pc_ref=1e8); nf..., chrom=3, initial=(beta1=1.0, beta2=1.0), cols=["slip", "dslip", "dslip_2"])
+    @test [t.slip[end], t.dslip[end], t.dslip_2[end]] ≈ 2*[0, mp^2/sqrt(1 + mp^2), -mp^2*(3 + 2mp^2)/sqrt(1 + mp^2)^3] rtol=1e-13
+      # With synchrotron motion z oscillates
+    br = Beamline([deepcopy_no_beamline.(b.line); RFCavity(L=0.2, voltage=1e5, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)];
+                  species_ref=e, E_ref=3e9)
+    @test twiss(br).dslip[end] ≈ twiss(br; nf...).dslip[end] rtol=1e-2
+    @test_throws "Cannot compute slip" twiss(br; cols=["slip"])
   end
 
   @testset "Rows where n0 points down" begin
@@ -2841,6 +2881,37 @@ using Test
       @test diff(near(1e-4)) < 1e-3*abs(down.df.dnx[2]) # (dnx is -141 there)
       @test 9 < diff(near(1e-4))/diff(near(1e-5)) < 11
     end
+  end
+
+  @testset "twiss with another TPSA library" begin
+      # The same numbers as with GTPSA, bitwise. (The library of the test uses GTPSA inside, but its types are others, without the
+      # supertypes of TPSAInterface)
+    TI, Def, Re = SciBmad.TI, WrappedTPSA.Def, WrappedTPSA.Re
+    @test !(Re <: TI.AbstractTPS)
+    numbers(x) = eltype(x) <: Number ? reduce(vcat, map(terms, vec(collect(x))); init=ComplexF64[]) :
+                 x isa Number ? terms(x) : ComplexF64[]
+    numbers(x::AmplitudeDependentValue) = terms(x.taylor_series)
+    terms(x::Number) = TI.is_tps(x) isa TI.IsTPS ? ComplexF64[TI.geti(x, i) for i in 0:TI.nmonos(x)-1] : ComplexF64[x]
+    numbers(tw::Twiss) = [[numbers(v) for v in values(tw.summ.sdict)]; [numbers(c) for c in eachcol(tw.df)]]
+    line(k, els...) = Beamline([Quadrupole(Kn1=k, L=0.5), Drift(L=1.0), SBend(L=1.0, angle=0.1), Sextupole(Kn2=0.3, L=0.2),
+                                Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0), SBend(L=1.0, angle=0.1), els...];
+                               species_ref=Species("electron"), E_ref=5e9)
+    cavity() = RFCavity(L=0.1, voltage=1e5, rf_frequency=4e8, zero_phase=PhaseRef.AboveTransition)
+    for (d, rf, kw) in ((Descriptor(6, 1), false, (;)), (Descriptor(6, 3), false, (;)), (Descriptor(6, 2), true, (;)),
+                        (Descriptor(6, 2), false, (; spin=true)), (Descriptor(6, 4), false, (; cols=["h3000", "h2200"])),
+                        (Descriptor(6, 2), false, (; cols=["H1", "B1", "E1", "r16"])))
+      tw, tw2 = (twiss(line(0.36, (rf ? [cavity()] : [])...); rf_on=rf, tpsa, kw...) for tpsa in (d, Def(d)))
+      @test numbers(tw) == numbers(tw2)
+      @test sprint(show, tw) == sprint(show, tw2)
+      TI.totalord(d) == 1 || @test tw2.q1.taylor_series isa Re
+      TI.totalord(d) == 3 && @test tw.q1[delta=1] == tw2.q1[delta=1] == tw2.dq1 && tw.q1[J1=1] == tw2.q1[J1=1]
+    end
+      # A parameter of the lattice
+    d = Descriptor(6, 2; np=1, po=1)
+    k = 0.36 + only(prms(d))
+    tw, tw2 = twiss(line(k); rf_on=false, tpsa=d), twiss(line(Re(k)); rf_on=false, tpsa=Def(d))
+    @test numbers(tw) == numbers(tw2)
+    @test SciBmad.jac([tw.q1, tw.q2]) == SciBmad.jac([tw2.q1, tw2.q2])
   end
 
   @testset "Regressions" begin
