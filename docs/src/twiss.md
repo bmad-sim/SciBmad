@@ -180,7 +180,7 @@ The default columns computed by `twiss` are:
 | `x`, `px`, `y`, `py`, `z`, `pz` | The orbit (`pz` is δ) | m, 1 |
 | `dx`, `dpx`, `dy`, `dpy` | The dispersion: the derivatives of the orbit with respect to δ | m, 1 |
 | `gammac`, `c11`, `c12`, `c21`, `c22` | The coupling: the factor γ and the coupling matrix C of the Sagan-Rubin formalism (all zero, and γ = 1, without coupling) | |
-| `slip` | The change of the arrival time per unit δ from the start of the table, times −c (at its end, −c T `etac`, with T the time through the beamline; with synchrotron motion an approximation) | m |
+| `dslip` | The change of the arrival time per unit δ from the start of the table, times −c (at its end, −c T `etac`, with T the time through the beamline; with synchrotron motion an approximation) | m |
 
 (twiss.rows)=
 ## Choosing rows and columns
@@ -217,6 +217,7 @@ this page):
 | Columns | Meaning |
 |---|---|
 | `d<column>_<n>`, e.g. `dbeta1`, `dx_2` | The n-th derivative of any numeric column with respect to δ (`_1` can be left out), see [Chromatic and amplitude-dependent quantities](#twiss.orders) |
+| `slip` | The change of the arrival time from the start of the table, times −c (without synchrotron motion). As the phase advances it is a function of δ and of the amplitudes; `dslip` is its derivative with respect to δ |
 | `w1`, `w2` | The Montague chromatic functions $W = \sqrt{a^2 + b^2}$, with $b = \frac{1}{\beta}\frac{\partial\beta}{\partial\delta}$ (`w1b`, `w2b`) and $a = \frac{\partial\alpha}{\partial\delta} - \frac{\alpha}{\beta}\frac{\partial\beta}{\partial\delta}$ (`w1a`, `w2a`) |
 | `r11` … `r66` | The linear transfer matrix from the start of the table to the row |
 | `m11` … `m66` | The transfer matrix once through a periodic beamline, from the row back to it |
@@ -245,7 +246,7 @@ twc.dq1, twc.dq2  # (-0.10506231945773534, -0.1180234082730797)
 
 `dq1` is the first derivative of `q1` with respect to δ. This naming works for any quantity:
 `d<quantity>_<n>` is its n-th derivative with respect to δ, and `_1` can be left out. The
-dispersion `dx` is itself the derivative of the orbit `x`. Derivatives of columns are asked for in
+dispersion `dx` is itself the derivative of the orbit `x`, and `dslip` that of `slip`. Derivatives of columns are asked for in
 `cols`, e.g. the second derivative of `x` (the second-order dispersion) and the first derivative
 of `beta1`:
 
