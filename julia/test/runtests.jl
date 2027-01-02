@@ -2026,12 +2026,14 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
   end
 
   @testset "Slip against tracking" begin
-      # Δz/β after a turn on the closed orbit of δ, differentiated numerically. At 30 MeV the velocity depends on δ
-      # enough to see the term of the z of the orbit itself (1.5e-5 of the slip, with a kick)
+      # slip is Δz/β, Δz the change of z from the start. On the closed orbit of δ, its derivatives are found numerically.
+      # At 30 MeV the velocity depends on δ enough to see the term of the z of the orbit itself (1.5e-5 of dslip, with
+      # a kick)
     e = Species("electron")
-    b = Beamline([Quadrupole(Kn1=0.36, L=0.5), SBend(L=1.2, angle=pi/24), Kicker(Kn0L=2e-2, L=0.1), Drift(L=0.4),
-                  Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4)];
-                 species_ref=e, E_ref=30e6)
+    ring(; kick=2e-2, K=0.36, E=30e6) = Beamline([Quadrupole(Kn1=K, L=0.5), SBend(L=1.2, angle=pi/24), Kicker(Kn0L=kick, L=0.1),
+                  Drift(L=0.4), Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=1.0, L=0.2), SBend(L=1.2, angle=pi/24),
+                  Drift(L=0.4)]; species_ref=e, E_ref=E)
+    b = ring()
     m = 1/SciBmad.Beamlines.R_to_beta_gamma(e, b.p_over_q_ref)
     function f(d)
       v = SciBmad.find_closed_orbit(b; rf_on=false, v0=[0. 0. 0. 0. 0. d]).v0
@@ -2039,17 +2041,48 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       return (z - v[5])*sqrt((1 + d)^2 + m^2)/(1 + d)
     end
     h = 1e-4
-    slip = (f(-2h) - 8f(-h) + 8f(h) - f(2h))/12h
-    dslip = (-f(-2h) + 16f(-h) - 30f(0.0) + 16f(h) - f(2h))/12h^2
-    t1 = twiss(b; rf_on=false, cols=["slip"])
-    t3 = twiss(b; rf_on=false, chrom=3, cols=["slip", "dslip"])
-    s3 = twiss(b; rf_on=false, chrom=3, cols=["slip"], as_taylor_series=true).df.slip[end]
-    @test t1.df.slip[end] ≈ slip rtol=1e-9
-    @test t3.df.slip[end] ≈ slip rtol=1e-9
-    @test t3.df.dslip[end] ≈ dslip rtol=1e-7 # (was the slip)
-    @test [s3[[0,0,0,0,0,n]] for n in 0:1] ≈ [slip, dslip] rtol=1e-7 # (was the whole change of z)
-    @test value(lz_twiss(b; rf_on=false).dslip[end]) ≈ dslip rtol=1e-7
-    @test getterm(t3.etac, delta=1)/getterm(t3.etac) ≈ dslip/slip rtol=1e-7
+    slip = f(0.0)
+    dslip = (f(-2h) - 8f(-h) + 8f(h) - f(2h))/12h
+    dslip_2 = (-f(-2h) + 16f(-h) - 30f(0.0) + 16f(h) - f(2h))/12h^2
+    nf = (; rf_on=false)
+    t1 = twiss(b; nf..., cols=["slip", "dslip"])
+    t3 = twiss(b; nf..., chrom=3, cols=["slip", "dslip", "dslip_2"])
+    for t in (t1, t3)
+      @test t.slip[end] ≈ slip rtol=1e-11
+      @test t.dslip[end] ≈ dslip rtol=1e-9
+      @test t.slip[1] == t.dslip[1] == 0
+    end
+    @test t3.dslip_2[end] ≈ dslip_2 rtol=1e-7
+    for kw in ((; chrom=3), (; tpsa=Descriptor(6, 1)))
+      s = twiss(b; nf..., kw..., cols=["slip"], as_taylor_series=true).df.slip[end]
+      @test [s[[0,0,0,0,0,n]] for n in 0:1] ≈ [slip, dslip] rtol=1e-9
+    end
+    tl = lz_twiss(b; nf...)
+    @test value([tl.slip[end], tl.dslip[end], tl.dslip_2[end]]) ≈ [slip, dslip, dslip_2] rtol=1e-7
+    @test getterm(t3.etac, delta=1)/getterm(t3.etac) ≈ dslip_2/dslip rtol=1e-7
+    @test "dslip" in names(twiss(b; nf...).df) && !("slip" in names(twiss(b; nf...).df))
+      # Derivatives in knobs (the kicker moves the orbit)
+    J = SciBmad.value_and_jacobian([tl.slip[end], tl.slip[4], tl.dslip[end]], [@knob(b.line[3].Kn0L), @knob(b.line[1].Kn1)])[2]
+    g(; kw...) = (t = twiss(ring(; kw...); nf..., cols=["slip", "dslip"]); [t.slip[end], t.slip[4], t.dslip[end]])
+    @test J[:, 1] ≈ (g(kick=2e-2+1e-6) - g(kick=2e-2-1e-6))/2e-6 rtol=1e-6
+    @test J[:, 2] ≈ (g(K=0.36+1e-6) - g(K=0.36-1e-6))/2e-6 rtol=1e-6
+      # The amplitudes: the average change of z per turn at δ = 0, of two particles with opposite x (so that odd powers
+      # of the amplitude cancel). It is 2π ∂φ₁/∂δ, as the map is symplectic (β = 1 to 1e-8)
+    b = ring(kick=0.0, E=3e9)
+    t = twiss(b; nf..., order=4, cols=["slip", "phi1", "beta1", "alpha1"], as_taylor_series=true)
+    sJ = t.df.slip[end][[1,1,0,0,0,0]]
+    be, al = scalar(t.df.beta1[1]), scalar(t.df.alpha1[1])
+    J1 = 1e-8
+    x = sqrt(2*be*J1)
+    z = track(b; v0=[x -al*x/be 0 0 0 0; -x al*x/be 0 0 0 0], n_turns=2000, nf...).data.v[:,5,end,:]
+    w = [exp(-1/(u*(1 - u))) for u in (1:2000)/2001] # (converges fast, as all its derivatives vanish at the ends)
+    @test sJ ≈ sum(diff(z, dims=2)*w)/2/sum(w)/J1 rtol=1e-5
+    @test sJ ≈ 2pi*t.df.phi1[end][[0,0,0,0,0,1]] rtol=1e-6
+      # With synchrotron motion z oscillates
+    br = Beamline([deepcopy_no_beamline.(b.line); RFCavity(L=0.2, voltage=1e5, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)];
+                  species_ref=e, E_ref=3e9)
+    @test twiss(br).dslip[end] ≈ twiss(br; nf...).dslip[end] rtol=1e-2
+    @test_throws "Cannot compute slip" twiss(br; cols=["slip"])
   end
 
   @testset "Rows where n0 points down" begin

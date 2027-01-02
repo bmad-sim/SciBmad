@@ -7,7 +7,7 @@ const TENG_EDWARDS_COAST = [
   "phi2"   ,
   "dy"     ,
   "y"      ,
-  "slip"   ,
+  "dslip"  ,
   "alpha1" ,
   "alpha2" ,
   "px"     ,
@@ -32,7 +32,7 @@ const TENG_EDWARDS = [
   "phi2"   ,
   "dy"     ,
   "y"      ,
-  "slip"   ,
+  "dslip"  ,
   "phi3"   ,
   "alpha1" ,
   "alpha2" ,
@@ -188,8 +188,10 @@ linear dispersion).
 - `dampdec1`: Horizontal-like damping decrement
 - `dampdec2`: Vertical-like damping decrement
 - `dampdec3`: Longitudinal-like damping decrement
-- `slip`   : Derivative of Δz/β with δ, Δz the change of z from the start of the table and β the
-    velocity: -c times the change of the arrival time per unit δ [m]
+- `slip`   : Δz/β, with Δz the change of z from the start of the table and β the velocity: -c times the
+    change of the arrival time. As the phases it is a function of δ and the amplitudes, e.g. with
+    `as_taylor_series=true`; the number is its value on the orbit (without synchrotron motion) [m]
+- `dslip`  : Derivative of `slip` with δ: -c times the change of the arrival time per unit δ [m]
 - `x`      : Orbit canonical x coordinate
 - `px`     : Orbit canonical px coordinate
 - `y`      : Orbit canonical y coordinate
@@ -1006,7 +1008,7 @@ function _twiss_summ(twi, cache)
     summ[:q3] = oper(_phi3(j, twi, cache, Val{true}()))
   end
 
-  etac = -_slip(j, twi, cache, Val{true}()) / (C_LIGHT * twi.t_ref[end])
+  etac = -_dslip(j, twi, cache, Val{true}()) / (C_LIGHT * twi.t_ref[end])
   alphac = -_z_slip(j, twi, cache, Val{true}()) / twi.s[end] +
             _velocity_slip(j, twi, cache, Val{true}())
   if coast && TI.is_tps(alphac) isa TI.IsTPS

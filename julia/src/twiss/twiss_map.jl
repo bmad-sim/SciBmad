@@ -11,6 +11,8 @@ const _TWISS_FCN_MAP = Dict{String,Function}(
   "phi2"   => _phi2   ,
   "phi3"   => _phi3   ,
   "slip"   => _slip   ,
+  "dslip"  => _dslip  ,
+  "dslip_1" => _dslip ,
   "x"      => _x      ,
   "px"     => _px     ,
   "y"      => _y      ,
@@ -94,6 +96,8 @@ const _TWISS_COLUNIT_MAP = Dict{String,String}(
   "phi2"   => "[2π]"  ,
   "phi3"   => "[2π]"  ,
   "slip"   => "[m]"   ,
+  "dslip"  => "[m]"   ,
+  "dslip_1" => "[m]"  ,
   "x"      => "[m]"   ,
   "px"     => "[1]"   ,
   "y"      => "[m]"   ,
@@ -255,7 +259,7 @@ function _twiss_map_fcn(col, twi)
         Try setting the twiss keyword argument `rf_on=false`
       ")
     end
-    if cfcn in (_x, _px, _y, _py, _n0x, _n0y, _n0z, _nx, _ny, _nz)
+    if cfcn in (_x, _px, _y, _py, _slip, _n0x, _n0y, _n0z, _nx, _ny, _nz)
       if order > dord # these guys require order <= no6
         error(lazy"Chromatic order must be at least $order to compute d$(_INVERTED_TWISS_FCN_MAP[cfcn])_$(order)")
       end

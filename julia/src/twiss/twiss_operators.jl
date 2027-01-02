@@ -805,8 +805,27 @@ function _velocity_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   end
 end
 
-# The slip: the derivative in δ of Δz/β, with Δz the change of z from the start and β the velocity
+# The slip Δz/β, with Δz the change of z from the start and β the velocity: a function of δ, the amplitudes and the
+# parameters, as the phases
 function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
+  if !iscoasting(twi)
+    error("Cannot compute slip: with synchrotron motion z oscillates (`dslip` is an approximation of its derivative in δ)")
+  end
+  z_slip = _phi(j, twi, cache, Val{true}(), 3)
+  if !(TI.is_tps(z_slip) isa TI.IsTPS) # (canonise=0: the derivative in δ)
+    z_slip = z_slip*TI.mono(_tpsa(twi.a0[j].v[5]), 6)
+  end
+  # What the orbit has of Δz, which factorise does not take out of a0
+  z0 = TI.par(twi.a0[j].v[5] - twi.a0[1].v[5], zeros(Int, nvars(twi)))
+  tilde_m = 1/twi.beta_gamma_ref[j]
+  rel_p = _slip_rel_p(j, twi, cache, z_slip)
+  beta = rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)
+  slip = (z0 + z_slip) / beta
+  return as_tps ? slip : TI.scalar(slip)
+end
+
+# Its derivative in δ
+function _dslip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   # convert z (bmad) to tau (mad)
   # Need to include parameter/delta dependence in Lorentz beta...
   beta_gamma_ref = twi.beta_gamma_ref[j]
@@ -818,10 +837,10 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   beta = rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)
 
   if iscoasting(twi)
-    z0 = scalar(twi.a0[j].v[5]) - scalar(twi.a0[1].v[5]) # Δz of the orbit, which phi3 does not contain
     if TI.is_tps(phi3) isa TI.IsTPS
-      return TI.deriv((z0 + phi3) / beta, 6)
+      return TI.deriv(_slip(j, twi, cache, Val{true}()), 6)
     else # phi3 is the derivative of Δz, and that of 1/β is -tilde_m^2*beta/rel_p^3
+      z0 = TI.scalar(twi.a0[j].v[5]) - TI.scalar(twi.a0[1].v[5])
       return phi3 / beta - z0*tilde_m*tilde_m*beta/rel_p^3
     end
   end 
