@@ -2,17 +2,17 @@
     AmplitudeDependentValue
 
 A value for the whole ring (e.g. a tune) as a Taylor series in δ (or the longitudinal action J₃
-with synchrotron motion) and the actions J₁, J₂, and in GTPSA parameters if there are any.
+with synchrotron motion) and the actions J₁, J₂, and in parameters of the TPSA if there are any.
 
 - `q[delta=2]`, `q[J1=2, J2=1]`: a derivative, here ∂²q/∂δ² and ∂³q/∂J₁²∂J₂ (`q[delta=1]` is the
   chromaticity)
 - `getterm(q; delta=2)`: the coefficient of that term of the Taylor series, i.e. the derivative
   divided by the factorials (∂²q/∂δ²/2), as the series is printed
 
-With `as_taylor_series=true` the result is a Taylor series in the GTPSA parameters.
+With `as_taylor_series=true` the result is a Taylor series in the parameters.
 """
 struct AmplitudeDependentValue
-  taylor_series::TPS64{GTPSA.Dynamic}
+  taylor_series::Number # (a TPS of any library: TPSAInterface does not require a supertype)
   coast::Bool
   # Degree in the phase space variables of the map terms that give the value without amplitudes:
   # 1 for the orbital tunes and the slip (from the linear part of the map), 0 for the spin tune
@@ -68,12 +68,12 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   end
 
   if !TI.isvalidm(tps, mono)
-    error(lazy"Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): GTPSA truncation order(s) must be higher")
+    error(lazy"Unable to get term (delta=$delta, J1=$J1, J2=$J2, J3=$J3): truncation order(s) must be higher")
   end
   # The term comes from terms of the map of order v = degree0 + 2(J1 + J2 + J3) in the phase space
   # variables and d = delta (+ delta0) in δ. With lower truncation orders it would be zero or wrong,
   # silently
-  v, d, s = _term_orders(a.degree0, a.delta0, delta, J1 + J2 + J3)
+  v, d, s = _term_orders(a.degree0, a.delta0 == 1, delta + a.delta0, J1 + J2 + J3)
   if !_has_orders(tps, a.coast, v, d, s)
     error(LazyString(
       lazy"The term (delta=$delta, J1=$J1, J2=$J2, J3=$J3) is not resolved by the truncation: ",
@@ -99,17 +99,17 @@ function _adv_get(a, delta, J1, J2, J3, ::Val{as_taylor_series}) where {as_taylo
   end
 end
 
-# The orders (v, d, s) (as _col_orders) of the terms of the map for a derivative in δ and J of all the amplitudes
-function _term_orders(degree0, delta0, delta, J)
+# The orders (v, d, s) (as _col_orders) of the terms of the map for a derivative in δ and J of all the amplitudes, of_z if it
+# is one of the change of z
+function _term_orders(degree0, of_z, delta, J)
   v = degree0 + 2*J
-  d = delta + delta0
-  # (canonise finds the change of z with J from that of the phase with δ: ∂²φ/∂δ² for the slip)
-  return (v, d + (delta0 == 1 && J > 0), v + d)
+  # (canonise finds the change of z with J from that of the phase with δ)
+  return (v, delta + (of_z && J > 0), v + delta)
 end
 
-# The columns that are functions of the amplitudes, with degree0 and delta0 (see AmplitudeDependentValue)
-const _ADVANCES = Dict("phi1" => (1, 0), "phi2" => (1, 0), "phi3" => (1, 0), "dampdec1" => (1, 0), "dampdec2" => (1, 0),
-                       "dampdec3" => (1, 0), "phispin" => (0, 0), "slip" => (0, 1))
+# The columns that are functions of the amplitudes, with degree0 (see AmplitudeDependentValue) and of_z
+const _ADVANCES = Dict("phi1" => (1, false), "phi2" => (1, false), "phi3" => (1, false), "dampdec1" => (1, false),
+                       "dampdec2" => (1, false), "dampdec3" => (1, false), "phispin" => (0, false), "slip" => (0, true))
 
 # The column with a derivative of the column `name` in δ and the amplitudes, e.g. "phi1[delta=1, J1=2]", or "dbeta1" for one
 # in δ alone
@@ -161,7 +161,7 @@ function _orders_needed(coast, v, d, s)
                       lazy"it needs `order` of at least $v and `chrom` of at least $chrom"
 end
 # The orders (v, d, s) (as _col_orders) of the keywords order and chrom: every quantity with chrom
-# derivatives in δ. The dispersion, the slip and r_i6 are derivatives in δ themselves (of the orbit and of
+# derivatives in δ. The dispersion, dslip and r_i6 are derivatives in δ themselves (of the orbit and of
 # z): δ to one order more
 _explicit_orders(order, chrom) = (order, chrom + 1, order + chrom)
 
@@ -190,8 +190,8 @@ function _show_adv(t)
   nn = TI.ndiffs(tps)
   first = true
   nhv = coast ? 4 : 6
-  if scalar(tps) != 0
-    val = scalar(tps)
+  if TI.scalar(tps) != 0
+    val = TI.scalar(tps)
     if sign(val) == -1
       print(io, "-")
     end
