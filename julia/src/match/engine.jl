@@ -5,10 +5,11 @@
 # alone (a parameter-only Descriptor), and the expression trees are evaluated with these. The
 # lattice is always restored.
 #
-# Truncation orders: for a quantity that needs phase space order v and derivatives of total order
-# n in the knobs, all six variables get order v+n. The one-turn map then has every term that the
-# parameter dependent closed orbit turns into a term of lower order in x (e.g. x^2), and twiss
-# tracks only once (see `_order_of_vars`).
+# Truncation orders: without derivatives in knobs, those that the quantities need (_col_orders). For a
+# quantity that needs the total order v and derivatives of total order n in the knobs, all six
+# variables get order v+n. The one-turn map then has every term that the parameter dependent closed
+# orbit turns into a term of lower order in x (e.g. x^2), and twiss tracks only once (see
+# `_order_of_vars`). With lower orders of the variables it tracks several times, which was slower.
 
 # The leaves of one source (e.g. a TwissExpr), all computed by one _run_group!
 struct _Group
@@ -223,7 +224,7 @@ function _redescribe(m::DAMap, zer)
   return DAMap(v0=m.v0, v=v, q=q, s=m.s, nv=nv, np=TI.ndiffs(zer) - nv)
 end
 
-function _kwarg_value(v, st, dzero)
+function _kwarg_value(v, st, D)
   if v isa _TwissLeaf && v.col in _MAP_COLS
     return st.maps[v]
   elseif v isa _Getter
@@ -232,7 +233,7 @@ function _kwarg_value(v, st, dzero)
     error("As a keyword argument of a lazy twiss, an expression must be a map of another " *
           "lazy twiss (e.g. `tw.a[end]`) or `lazy(f)`")
   elseif v isa DAMap
-    return _redescribe(v, dzero)
+    return _redescribe(v, TI.init_tps(Float64, D isa Tuple ? _twiss_tpsa(D, isodd(NNF.nvars(v))) : D))
   end
   return v
 end
@@ -269,7 +270,7 @@ function _check_open_line(bl, v0::Matrix, kw)
 end
 
 # One twiss call for all quantities used of a TwissExpr
-function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
+function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, pzero)
   bl = getfield(tw, :bl)
   cols = unique!(String[l.col for l in leaves if l.index != 0 && l.col != "s"])
   needmaps = any(l -> l.index != 0 && l.col in _MAP_COLS, leaves)
@@ -283,7 +284,7 @@ function _run_group!(st::_EvalState, tw::TwissExpr, leaves, D, dzero, pzero)
   # (the rows: exactly the locations of the expressions)
   at = _Locations([(l.index, l.step) for l in leaves if l.index != 0])
   # (invokelatest: the values of the keywords are known only at run time; see twiss below)
-  kw = Dict{Symbol,Any}(k => Base.invokelatest(_kwarg_value, v, st, dzero)
+  kw = Dict{Symbol,Any}(k => Base.invokelatest(_kwarg_value, v, st, D)
                         for (k, v) in getfield(tw, :kwargs))
   for (k, v) in kw
     v isa TI.AbstractTPS && error(lazy"The keyword `$k` of the lazy twiss depends on a knob: its derivatives are not computed")
@@ -416,7 +417,8 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
   end
   foreach(_check_controller, seeds)
   n = isempty(seeds) ? 0 : (jac && !isempty(vary) ? 1 : 0) + nd
-  V = n + maximum(_source_order(g.src, g.leaves) for g in c.groups; init=1)
+  orders_needed = mapreduce(g -> _source_orders(g.src, g.leaves), (a, b) -> max.(a, b), c.groups; init=(1, 1, 1))
+  V = n + last(orders_needed)
   x0 = Float64[_knob_value(k) for k in seeds]
   st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}())
   isnothing(known) || merge!(st.vals, known)
@@ -428,12 +430,11 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
       pzero = zero(st.pvars[1])
       po = max(n, maximum(orders))
       D = Descriptor(6, V; np=length(orders), po, ko=po, to=V, no=[fill(V, 6); orders])
+      GTPSA.desc_current = D
+      dk = prms(D)
     else
-      D = Descriptor(6, V)
+      D = orders_needed
     end
-    GTPSA.desc_current = D
-    dk = prms(D)
-    dzero = zero(first(vars(D)))
     # Vectors with varied entries hold the Taylor series in copies, and get the original back
     saved = Tuple{Any,Symbol,Any}[]
     try
@@ -450,7 +451,7 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
       _check_overwritten(seeds)
       for g in c.groups
         !isnothing(known) && haskey(known, first(g.leaves)) && continue
-        _run_group!(st, g.src, g.leaves, D, dzero, pzero)
+        _run_group!(st, g.src, g.leaves, D, pzero)
       end
       for g in c.getters
         st.vals[g] = _to_p(g.f(), (0, 0, 0, 0, 0, 0), pzero)

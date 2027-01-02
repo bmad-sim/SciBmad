@@ -323,6 +323,9 @@ function twiss(
     return _twiss_part_table(tw, bl, i_start, i_stop, locs, ls)
   end
 
+  # (from the matching engine: the orders (v, d, s) that it needs, for a beam with or without synchrotron motion)
+  orders_needed = tpsa isa Tuple ? tpsa : nothing
+  tpsa = isnothing(orders_needed) ? tpsa : nothing
   if !isnothing(initial)
     # The start of an open line by its Twiss parameters: a_initial is made from them below (with
     # the Descriptor), the orbit is v0
@@ -398,7 +401,7 @@ function twiss(
     order = something(order, 1)
     chrom = something(chrom, 0)
   end
-  orders = _twiss_auto_orders(cols, something(chrom, 0))
+  orders = something(orders_needed, _twiss_auto_orders(cols, something(chrom, 0)))
   explicit_orders && (orders = max.(orders, _explicit_orders(order, chrom)))
 
   if !isnothing(a_initial)
@@ -781,7 +784,7 @@ function _initial_v0(initial, delta0)
   names = initial isa AbstractDict ? Symbol.(keys(initial)) : propertynames(initial)
   for k in names # (other columns of a table row are ignored, e.g. name and phi1; typos are not)
     k in _INITIAL_KEYS || haskey(_TWISS_FCN_MAP, String(k)) ||
-      (try _col_order(String(k)); true catch; false end) || # (e.g. dbeta1, dx_2, h3000)
+      (try _expr_orders(String(k)); true catch; false end) || # (e.g. dbeta1, dx_2, h3000)
       error(lazy"`initial` has no parameter `$k`")
   end
   for k in (:beta1, :beta2)

@@ -1702,9 +1702,9 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       # TwissExpr takes the order a term needs, for the spin tune one less than for the tunes
     tes = lz_twiss(fodo; spin=true)
     t6s = twiss(fodo; tpsa=Descriptor(6, 6), at=[], spin=true)
-    @test SciBmad._leaf_order(tes.qspin[delta=1, J1=1]) == 3 &&
-          SciBmad._leaf_order(tes.q1[delta=1, J1=1]) == 4 &&
-          SciBmad._leaf_order(tes.qspin[delta=1]) == 1
+    @test last(SciBmad._leaf_orders(tes.qspin[delta=1, J1=1])) == 3 &&
+          last(SciBmad._leaf_orders(tes.q1[delta=1, J1=1])) == 4 &&
+          last(SciBmad._leaf_orders(tes.qspin[delta=1])) == 1
     @test value([tes.qspin[delta=1], tes.qspin[delta=2], tes.qspin[J1=1],
                  tes.qspin[delta=1, J1=1]]) ≈
           [t6s.qspin[delta=1], t6s.qspin[delta=2], t6s.qspin[J1=1],
@@ -2307,6 +2307,34 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test_throws "expected e.g." twiss(cell(); nf..., cols=["phi1[J4=1]"])
     @test_throws "Cannot compute slip" twiss(cell(rf=true); cols=["slip[J1=1]"])
     @test_throws "order" twiss(cell(); nf..., tpsa=Descriptor(6, 2), cols=["phi1[J1=1]"])
+  end
+
+  @testset "Truncation orders of the matching engine" begin
+      # Without derivatives in knobs, those of the quantities: bitwise the same as in a table of the column alone, and the
+      # same as with the uniform orders that the derivatives in knobs use
+    e = Species("electron")
+    cell(rf=false) = Beamline([Quadrupole(Kn1=0.36, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+      Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+      Kicker(Kn0L=1e-4, L=0.1),
+      (rf ? (RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition),) : ())...]; species_ref=e, E_ref=5e9)
+    bl, rfl = cell(), cell(true)
+    tw, tr = lz_twiss(bl; rf_on=false, spin=true), lz_twiss(rfl)
+    for (ex, col) in ((tw.beta1[5], "beta1"), (tw.dbeta1_3[5], "dbeta1_3"), (tw.phi1[5, J1=1], "phi1[J1=1]"), (tw.w1a[5], "w1a"))
+      @test value(ex) == twiss(bl; rf_on=false, spin=true, cols=[col], at=[5]).df[1, col]
+    end
+    line = lz_twiss(cell(); rf_on=false, a_initial=tw.a[end])
+    start = lz_twiss(bl; rf_on=false, initial=(beta1=10.0, beta2=8.0, dx=0.1), start=2, stop=8)
+    a = twiss(bl; rf_on=false, cols=["a"], as_taylor_series=true, at=[5]).df.a[1]
+    map_ = lz_twiss(cell(); rf_on=false, a_initial=a)
+    for (b, exprs) in ((bl, [tw.q1, tw.q1[delta=2], tw.q1[delta=1, J1=1], tw.etac[J1=1], tw.alphac[delta=1], tw.qspin[J1=1],
+                             tw.slip[end, J2=1], tw.dn0x[4], abs(tw.dh2200[3]), tw.dr16[4], tw.lx[3]]),
+                       (rfl, [tr.q3, tr.q1[J3=1], abs(tr.h220000[3]), tr.etac]),
+                       (bl, [line.beta1[5], line.dbeta1_2[6], line.phi1[4, J1=1]]), (bl, [map_.beta1[5], map_.x[6]]),
+                       (bl, [start.beta1[5], start.dbeta1[end], start.dx_2[end]]))
+      uniform = SciBmad.value_and_jacobian(exprs, [@knob(b.line[1].Kn1)])[1]
+      @test all(isapprox.([value(ex) for ex in exprs], uniform, rtol=1e-9))
+      @test all(isapprox.(value.(exprs), uniform, rtol=1e-9))
+    end
   end
 
   @testset "z without synchrotron motion" begin
