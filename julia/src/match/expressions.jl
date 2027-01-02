@@ -292,7 +292,7 @@ function _col_order(col)
       return sum(parse(Int, c) for c in mh.captures[1]) - 1 + n
     elseif haskey(_TWISS_FCN_MAP, ccol) && !(ccol in ("index", "name", "kind", "s")) &&
            !(ccol in _MATRIX_COLS) && !(ccol in _MAP_COLS)
-      if ccol in ("x", "px", "y", "py", "n0x", "n0y", "n0z", "nx", "ny", "nz")
+      if ccol in ("x", "px", "y", "py", "slip", "n0x", "n0y", "n0z", "nx", "ny", "nz")
         return n
       elseif ccol in ("w1", "w2", "w1a", "w1b", "w2a", "w2b")
         return n + 2
