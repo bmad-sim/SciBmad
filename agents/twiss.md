@@ -42,28 +42,16 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
    terms of lower order in x, so `a` from it is only right to first order in them (docs FODO,
    dispersion 1.8 m at its start: dq1/dδ -0.0759 instead of 0.0875617, which tracking differences,
    `order=2` and Tao (0.087581) give; ESR from IP6, dispersion 5e-8, was right to 4e-8, the same
-   ring started at its largest dispersion gave 1.4166 instead of 1.1693). `twiss` therefore refines
-   the fixed point (Nov 2026): it tracks `a0` (the translation to the fixed point) and takes `a`
-   from the one-turn map around it, ⌈log2(maximum order)⌉ times (the error of the fixed point is
-   squared each time; the linear part is that at the previous fixed point, so its error lags one
-   step: after k steps it is O(δ^(2^k)) in x·δ^(2^k) terms, which the truncation drops when
-   2^k ≥ maximum order. The minimum, measured Nov 22 2026 on the docs FODO with a skew quadrupole,
-   `chrom=3` against `order=3`: 0 steps dq1 0.12 off, 1 step dq1 exact but dq1_2 1.15 and
-   dbeta1_2 1693 off, 2 steps all ≤ 2e-9, 3 steps no change). It must be `a0` and not `a`: with
-   these Descriptors `a` carries incomplete
-   second order terms (x·y but not x²), and composing with the first order part of the orbit
-   in δ turns them into wrong first order terms (uncoupled lattices were right either way, coupled
-   ones with dispersion wrong). Now `chrom=n` equals `order=n` to 1e-13 (n = 2, 3; coupled, with
-   spin), the Descriptors of `parametric-nf.md` are right with a kicked orbit and with dispersion
-   (dq1/dkqf 0.572409 against 0.572409 from tracking, 0.5566 before), also in 6D. Cost: ESR
-   `chrom=2` 683 -> 774 ms (`order=2`: 1300 ms). Test "Chromatic and parametric functions with a
-   parameter dependent closed orbit" (12 of 16 fail without the refinement). Uniform orders (as
-   `value_and_jacobian` uses) never needed it. Taking the rows from the last tracking of `a0`
-   (3.) instead of tracking `a` once more: ESR `chrom=2` 775 -> 690 ms, with 5 rows 337 -> 258 ms;
-   round-off against tracking `a` (10 cases: `chrom` 2 and 3, coupled, spin, `delta0`, sparse
-   `at`, parameters with the variables at order 1, 6D, ESR: ≤ 1.4e-12 of each column's scale),
-   and as close to `order=2` as before (1e-15 to 2.5e-13); composing with `a` instead of
-   inv(`a0`) ∘ `a` fails 17 of 27 checks of that test.
+   ring started at its largest dispersion gave 1.4166 instead of 1.1693). `twiss` therefore finds
+   the closed orbit as a function of the parameters, `a0`, and tracks it once with the full TPSA (Dec 2026,
+   `_twiss_closed_orbit`): from the linear map, then trackings of the orbit alone, one order each, up to order
+   to - v (total order minus that of the variables). A wrong term of order p+1 in `a0` first shows at the total
+   order v+p+1. It must be `a0` and not `a`: `a` carries incomplete second order terms (x·y but not x²).
+   Rows: (tracked `a0` at the row) ∘ (inv(`a0`) ∘ `a`). Without parameters (synchrotron motion and none of the
+   lattice) nothing moves the orbit, and one tracking of the identity is enough whatever the orders.
+   Before: `a0` from trackings of the full map, ⌈log2(maximum order)⌉ times (Nov 2026).
+   Orders of every column: `_col_orders`; `chrom=n` is the number of derivatives in δ. Tests "Every column at its
+   own truncation orders", "Every Taylor coefficient at every truncation".
    **δ of a coasting beam (`delta0`):** in the maps δ is a parameter without a value (their sixth
    component has no constant part). `_twiss_track` adds the δ of the orbit to the tracked sixth
    coordinate, `_twiss_map` takes it off the tracked map again, and `TwissInternal.delta0` gives

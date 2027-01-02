@@ -52,7 +52,7 @@ function Base.getproperty(tw::Twiss, s::Symbol)
       n = isnothing(m.captures[2]) ? 1 : parse(Int, m.captures[2])
       if !(q isa AmplitudeDependentValue) || !q.coast
         error(LazyString(
-          lazy"The chromaticity `$s` needs `chrom` (or `order`) of at least $(n+1) and a ",
+          lazy"The chromaticity `$s` needs `chrom` of at least $n and a ",
           "coasting beam (`rf_on=false` if there are RF cavities)"))
       end
       return q[delta=n]
@@ -195,11 +195,6 @@ nvars(twi::TwissInternal) = NNF.nvars(twi.a0[1])
 nhvars(twi::TwissInternal) = NNF.nhvars(twi.a0[1])
 iscoasting(twi::TwissInternal) = NNF.iscoasting(twi.a0[1])
 totalord(twi::TwissInternal) = NNF.totalord(twi.a0[1])
-# The highest power of the i-th differential in the TPSA
-function noi(twi::TwissInternal, i)
-  t = first(twi.a0[1].v)
-  return findlast(n -> _has_power(t, i, n), 1:TI.totalord(t))
-end
 
 struct TwissCache{M,T,F,A,VF,CM}
  map::M

@@ -820,7 +820,7 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   tilde_m = 1/twi.beta_gamma_ref[j]
   rel_p = _slip_rel_p(j, twi, cache, z_slip)
   beta = rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)
-  slip = (z0 + z_slip) / beta
+  slip = _cut_slip((z0 + z_slip) / beta)
   return as_tps ? slip : TI.scalar(slip)
 end
 

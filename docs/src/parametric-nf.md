@@ -128,8 +128,8 @@ v, J = sb.value_and_jacobian([tw.dq1, tw.dq2], [sb.Knob(sf, "Kn2"), sb.Knob(sd, 
 J  # [[ddq1/dksf, ddq1/dksd], [ddq2/dksf, ddq2/dksd]]
 ```
 
-No truncation order has to be chosen: each quantity knows the order it needs, here the second
-order in δ for the chromaticities.
+No truncation order has to be chosen: each quantity knows the orders it needs, here one
+derivative with respect to δ for the chromaticities.
 
 Any parameter that can be set with `object.parameter = value` can be a knob: an element's
 strength, length or misalignment, or a variable of [context](defexpr.md) (see

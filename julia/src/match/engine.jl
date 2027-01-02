@@ -8,7 +8,7 @@
 # Truncation orders: for a quantity that needs phase space order v and derivatives of total order
 # n in the knobs, all six variables get order v+n. The one-turn map then has every term that the
 # parameter dependent closed orbit turns into a term of lower order in x (e.g. x^2), and twiss
-# tracks only once (see `_check_cachable`).
+# tracks only once (see `_order_of_vars`).
 
 # The leaves of one source (e.g. a TwissExpr), all computed by one _run_group!
 struct _Group

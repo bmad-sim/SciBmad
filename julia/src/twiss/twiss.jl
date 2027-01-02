@@ -73,19 +73,17 @@ tw = twiss(bl; cols=["beta1"])
 will compute only the horizontal-like beta function. We can also specify so-called 
 "resonance driving terms"/"detune coefficients" of the nonlinear effective Hamiltonian,
 ```julia
-tw = twiss(bl; cols=["beta1", "h3000"], order=2)
+tw = twiss(bl; cols=["beta1", "h3000"])
 ```
-where the total order of the `twiss` call has also been set appropriately to compute `h3000` 
-(without `order` and `chrom`, the orders that the columns need are chosen).
+The truncation orders of the Taylor series are chosen from the columns.
 
 An arbitrary order chromatic derivative of any scalar-valued column can be taken using the 
 syntax `d<column>_<order>`. If `order==1`, then the `_1` can be omitted. E.g., the linear and 
 2nd order dispersions, as well as ∂β₁/∂δ can be computed with
 ```julia
-tw = twiss(bl; cols=["dx", "dx_2","dbeta1"], chrom=2)
+tw = twiss(bl; cols=["dx", "dx_2","dbeta1"])
 ```
-where the `chrom` keyword argument, which specifies solely the truncation order of δ, has been 
-set appropriately. 
+The summary values are not columns: `chrom=1` gives the chromaticities, `tw.dq1` and `tw.dq2`.
 
 Chromatic derivatives need a beam without synchrotron motion: `rf_on=false` if there are RF
 cavities.
@@ -112,16 +110,22 @@ keyword arguments:
     transformed back to the reference curve coordinates. Default is `false`
 - `rf_on::Bool`: If `false`, then any `RFParams` in any `LatElement`s are ignored for the 
     entirety of the Twiss tracking and calculation. Default is `true`
-- `order::Integer`: TPSA truncation order for all phase space coordinates used in the Twiss 
-    calculation. If neither `order` nor `chrom` is given, both are chosen from `cols` (as 
-    [`TwissExpr`](@ref) does): 1 for the default columns, higher for chromatic derivatives 
-    (`chrom`) and resonance driving terms (`order`). Default is 1 if only `chrom` is given
-- `chrom::Integer`: TPSA truncation order for only δ, default is `order` if `order` is given
+- `order::Integer`: The order in the phase space coordinates of the Taylor series of the map. The
+    columns set the lowest one (e.g. 2 for "h3000"); a higher `order` gives the summary values as 
+    functions of the amplitudes: the tunes to first order in the actions (`tw.q1[J1=1]`) need 3, 
+    each further order 2 more. Default is 1
+- `chrom::Integer`: The number of derivatives in δ that every quantity is computed with, for beams
+    without synchrotron motion. With `chrom=1` these are the chromaticities (`tw.dq1`, `tw.q1[delta=1]`),
+    and the first derivative of the slip factor (`tw.etac[delta=1]`); the dispersion is a quantity 
+    of its own, computed by default. The columns set the lowest one (e.g. 1 for "dbeta1" and 
+    "dx_2"). Default is 0
 - `tpsa`: The definition of the TPSA to use for the Twiss calculation, from any TPSA library that 
     satisfies [TPSAInterface](https://github.com/bmad-sim/TPSAInterface.jl): currently GTPSA, 
-    whose definition is a `Descriptor`. Required to provide to do parametric normal form and 
-    lattice function calculations. Default is 
-    `Descriptor(6, max(order, chrom); no=[order, order, order, order, order, chrom])`.
+    whose definition is a `Descriptor`. Needed for parametric normal forms and lattice functions.
+    Default is, without synchrotron motion, 
+    `Descriptor(5, order; np=1, po=chrom+1, to=order+chrom, no=[order, order, order, order, 1, chrom+1])`
+    (δ is a parameter of the TPSA, its 6th differential, and `z` is only needed to first order), or 
+    lower orders if only columns are asked for; else `Descriptor(6, order)`.
 - `initial`: The lattice functions at the start of an "open" line (e.g. a transfer line), by name:
     `beta1`, `beta2` (required), `alpha1`, `alpha2`, the coupling `c11`, `c12`, `c21`, `c22`, the
     dispersion `dx`, `dpx`, `dy`, `dpy`, and the orbit `x`, `px`, `y`, `py`, `z`, `pz` (all 0 if
@@ -220,12 +224,12 @@ linear dispersion).
     row: ∂zᵢ/∂zⱼ, with z = (x, px, y, py, z, pz) at the row and zⱼ at the start, around the orbit
 - `m<ij>`  : Component [i,j] of the periodic matrix at the row (periodic tables only: from the row
     once through the beamline, or the part from `start` to `stop`, back to the row)
-- `w1a`    : Horizontal-like Montague function "a" component, requires `chrom > 1` and/or `order > 1`
-- `w2a`    : Vertical-like Montague function "a" component, requires `chrom > 1` and/or `order > 1`
-- `w1b`    : Horizontal-like Montague function "b" component, requires `chrom > 1` and/or `order > 1`
-- `w2b`    : Vertical-like Montague function "b" component, requires `chrom > 1` and/or `order > 1`
-- `w1`     : Horizontal-like Montague function, requires `chrom > 1` and/or `order > 1`
-- `w2`     : Vertical-like Montague function, requires `chrom > 1` and/or `order > 1`
+- `w1a`    : Horizontal-like Montague function "a" component, from ∂α/∂δ and ∂β/∂δ
+- `w2a`    : Vertical-like Montague function "a" component, from ∂α/∂δ and ∂β/∂δ
+- `w1b`    : Horizontal-like Montague function "b" component, from ∂α/∂δ and ∂β/∂δ
+- `w2b`    : Vertical-like Montague function "b" component, from ∂α/∂δ and ∂β/∂δ
+- `w1`     : Horizontal-like Montague function, from ∂α/∂δ and ∂β/∂δ
+- `w2`     : Vertical-like Montague function, from ∂α/∂δ and ∂β/∂δ
 - `H1`     : De Moivre-Ripken H¹ matrix (see E. Forest, _From Tracking Code to Analysis_)
 - `H2`     : De Moivre-Ripken H² matrix (see E. Forest, _From Tracking Code to Analysis_)
 - `H3`     : De Moivre-Ripken H³ matrix (see E. Forest, _From Tracking Code to Analysis_)
@@ -362,18 +366,14 @@ function twiss(
   transfer = any(c -> occursin(r"^d?[rm][1-6][1-6](?:_[1-9])?$", c),
                  Iterators.flatten((base_cols, cols)))
 
-  # Without `order` and `chrom`, the truncation orders are those the columns need (as TwissExpr
-  # chooses them); with synchrotron motion both are the same
+  # The truncation orders are those that the columns need, and with `order` and `chrom` the summary values
   explicit_orders = !isnothing(order) || !isnothing(chrom)
   if explicit_orders
     order = something(order, 1)
-    chrom = something(chrom, order)
-  else
-    order, chrom = _twiss_auto_orders(cols)
-    if !coast
-      order = chrom = max(order, chrom)
-    end
+    chrom = something(chrom, 0)
   end
+  orders = _twiss_auto_orders(cols, something(chrom, 0))
+  explicit_orders && (orders = max.(orders, _explicit_orders(order, chrom)))
 
   if !isnothing(a_initial)
     if !isnothing(tpsa) && _tpsa(first(a_initial.v)) != tpsa
@@ -388,14 +388,12 @@ function twiss(
   end
 
   if isnothing(tpsa)
-    storedesc = GTPSA.desc_current
-    tpsa = Descriptor(6, max(order, chrom); no=[order, order, order, order, order, chrom])
-    GTPSA.desc_current = storedesc # Don't reset the global
+    tpsa = _twiss_tpsa(orders, coast)
   elseif explicit_orders
     @info "`tpsa` has been explicitly provided: ignoring `order`/`chrom` inputs"
   end
 
-  if !coast && chrom != order
+  if !coast && explicit_orders && chrom != 0
     error("""
     You specified `chrom`, but this beamline has synchrotron motion. Please turn off RF 
     cavities to get delta-dependent lattice functions.
@@ -445,11 +443,10 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   beta_gamma_ref = Vector{Float64}(undef, length(s)) # Store the reference energy at each step
   t_ref = Vector{eltype(s)}(undef, length(s)) # Store the reference time at each step (type of the lengths, e.g. TPS for parametric lengths)
 
-  # The maps are tracked with track, which saves them at the rows (the steps step_save) with the
-  # reference there. If the GTPSA truncation order is uniform, the identity is tracked once: the
-  # maps from the start to the rows, the last one the one-turn map, give a and its value at every
-  # row (a composed with them). Else a is computed from the one-turn map, and the tracking of its
-  # fixed point a0 (below) gives a at the rows too. With a_initial, a_initial is tracked.
+  # The maps are tracked with track, which saves them at the rows (the steps step_save) with the reference there. With
+  # a_initial (an open line), a itself is tracked. A ring is tracked once with the identity if all oscillating variables
+  # have the total order: the last map, the one-turn map, gives a, and the others composed with it a at the rows.
+  # Else the closed orbit as a function of the parameters, a0, is found first and tracked instead (below)
   locations = (s, idxs, names, kinds, ele_steps)
   maps = nothing
   r_and_tunes = nothing
@@ -465,7 +462,10 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
   a0_rows = nothing
   if isnothing(a_initial)
     eye = _twiss_make_identity(v0_and_coast[1], tpsa, Val{coast}(), Val{spin}())
-    if _check_cachable(tpsa)
+    coast || _check_tpsa_rf(tpsa)
+    if _order_of_vars(tpsa, coast) == TI.totalord(tpsa) || NNF.nparams(eye) == 0
+      # A term of order n of maps ∘ a only needs terms of the maps up to order n, as a has no constant part. (And without
+      # parameters nothing moves the orbit: whatever the orders, the terms up to that of all variables are right)
       if sparse && !spin && TI.ndiffs(tpsa) == 6 && TI.totalord(tpsa) == 1
         tr = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations,
                           collect(0:n_steps_total), in_body_coordinates, delta_orbit, p_over_q_ref)
@@ -476,38 +476,35 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
                           in_body_coordinates, delta_orbit, p_over_q_ref)
         maps = _twiss_maps(eye, tr, axes(tr.data.v, 3))
       end
-      m_turn = maps[end]
+      a, r, tunes = _a_r_tunes(maps[end])
     else
-      tr0 = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
-                         in_body_coordinates, delta_orbit, p_over_q_ref)
-      m_turn = _twiss_map(eye, view(tr0.bunch.v, 1, :), _view_q(tr0.bunch.q))
-    end
-    a, r, tunes = _a_r_tunes(m_turn)
-    if isnothing(maps)
-      # With phase space variables below the maximum order, the one-turn map around the closed
-      # orbit lacks terms (e.g. x^2) that the fixed point's dependence on δ and on parameters
-      # turns into terms of lower order in x, so a is only right to first order in them. Tracking
-      # the fixed point itself (a0, a translation) loses nothing: the one-turn map around it
-      # gives a again, with the error of the fixed point squared each time (a Newton iteration).
-      # The last tracking saves a0 at the rows: composed with inv(a0) ∘ a, which has no constant
-      # part (so nothing is lost either), it gives a there
-      n_refine = ceil(Int, log2(TI.totalord(tpsa)))
-      for k in 1:n_refine
-        a0 = factorise(a; compute_r=Val{false}()).a0
-        if k < n_refine
-          tr0 = _twiss_track(a0, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
-                             in_body_coordinates, delta_orbit, p_over_q_ref)
-        else
-          tr = _twiss_track(a0, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
-                            in_body_coordinates, delta_orbit, p_over_q_ref)
-          maps = _twiss_maps(a0, tr, axes(tr.data.v, 3))
-          a0_rows = a0
-          tr0 = tr
-        end
-        m0 = inv(a0) ∘ _twiss_map(a0, view(tr0.bunch.v, 1, :), _view_q(tr0.bunch.q))
-        b, r, tunes = _a_r_tunes(m0)
-        a = a0 ∘ b
+      # The closed orbit moves with the parameters (δ without synchrotron motion, those of the lattice): x = x_β + η δ. The x²
+      # of a sextupole then gives 2η δ x_β, but the maps of the identity lack x² if x has a lower order than x δ. The
+      # tracking of the orbit a0 itself makes these terms. Then maps ∘ (inv(a0) ∘ a) lacks nothing, as inv(a0) ∘ a does not
+      # move the orbit.
+      # The linear map (also for the whole turns of the phases) gives a0 to first order. Taylor series of the
+      # lattice have the TPSA of the user, which all trackings must have then
+      own = NNF.nparams(eye) > coast # (parameters besides δ)
+      if own
+        tr1 = _twiss_track(eye, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[], in_body_coordinates,
+                           delta_orbit, p_over_q_ref)
+        m1 = _twiss_map(eye, view(tr1.bunch.v, 1, :), _view_q(tr1.bunch.q))
+      else
+        eye1 = _twiss_make_identity(v0_and_coast[1], _descriptor(6, 1), Val{coast}(), Val{false}())
+        tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, zero(s[1]), no_locations,
+                                sparse || orbit_only ? collect(0:n_steps_total) : Int[],
+                                in_body_coordinates, delta_orbit, p_over_q_ref)
+        m1 = _twiss_map(eye1, view(tr_steps.bunch.v, 1, :), nothing)
       end
+      a0_rows = _twiss_closed_orbit(eye, m1, own, delta_orbit,
+        x -> _twiss_track(x, nothing, bl, rf_on, batch_index, zero(s[1]), no_locations, Int[],
+                          in_body_coordinates, p_over_q_ref).bunch.v)
+      tr = _twiss_track(a0_rows, bl, rf_on, batch_index, zero(s[1]), locations, step_save,
+                        in_body_coordinates, delta_orbit, p_over_q_ref)
+      maps = _twiss_maps(a0_rows, tr, axes(tr.data.v, 3))
+      m0 = inv(a0_rows) ∘ _twiss_map(a0_rows, view(tr.bunch.v, 1, :), _view_q(tr.bunch.q))
+      b, r, tunes = _a_r_tunes(m0)
+      a = a0_rows ∘ b
     end
     a_initial, r_and_tunes = a, (r, tunes)
   end
@@ -533,10 +530,7 @@ function _twiss_core(::Val{coast}, ::Val{spin}, ::Val{as_taylor_series},
     if isnothing(tr_steps) && !sparse && !isnothing(maps) && isnothing(a0_rows)
       tr_steps = tr # (the identity, tracked to every step)
     elseif isnothing(tr_steps)
-      storedesc = GTPSA.desc_current
-      tpsa1 = Descriptor(6, 1)
-      GTPSA.desc_current = storedesc
-      eye1 = _twiss_make_identity(v0_and_coast[1], tpsa1, Val{coast}(), Val{false}())
+      eye1 = _twiss_make_identity(v0_and_coast[1], _descriptor(6, 1), Val{coast}(), Val{false}())
       # (with the numbers of TPS parameters of the lattice, and a time of that type)
       tr_steps = _twiss_track(eye1, bl, rf_on, batch_index, 0.0, no_locations,
                               collect(0:n_steps_total), in_body_coordinates, delta_orbit,
@@ -616,39 +610,99 @@ function co_and_coast(bl, v0, rf_on, coast_tol, batch_index)
   return (co_sol.v0, co_sol.coasting_beam)
 end
 
-# The truncation orders (order, chrom) that the columns need, as TwissExpr chooses them
-# (_col_order): driving terms (and their δ-derivatives) need all variables to that order, the other
-# columns (chromatic derivatives, Montague functions) only δ
 # A column that only needs the orbit (see orbit_only in twiss). For a coasting beam z and the map
 # a0 are not: factorise canonises a first, which changes the dependence of their time-like row on δ
 _orbit_col(col, coast) = col in ("index", "name", "kind", "s", "x", "px", "y", "py", "pz") ||
                          (coast ? occursin(r"^d(?:x|px|y|py)(?:_[1-9])?$", col) :
                                   col in ("z", "a0"))
 
-function _twiss_auto_orders(cols)
-  order = 1
-  chrom = 1
+# The truncation orders (v, d, s) that the columns need (_col_orders): of the phase space variables,
+# of δ, and the total order. With chrom, for this number of derivatives in δ of each (of beta1 for dbeta1_2,
+# but dx is a quantity of its own)
+function _twiss_auto_orders(cols, chrom=0)
+  orders = (1, 1, 1)
   for col in cols
-    n = try
-      _col_order(col)
-    catch # not a column of TwissExpr (e.g. a matrix): order 1, or twiss reports it
-      1
-    end
-    if occursin(r"^d?h[0-9]{4,6}(?:_[1-9])?$", col)
-      order = max(order, n)
-    else
-      chrom = max(chrom, n)
-    end
+    m = match(r"^d(.+?)(?:_[1-9])?$", col)
+    quantity = isnothing(m) || haskey(_TWISS_FCN_MAP, col) ? col : m.captures[1]
+    orders = max.(orders, try
+      max.(_col_orders(col), _col_orders(quantity) .+ (0, chrom, chrom))
+    catch # not a column with orders (twiss reports it if it is none)
+      (1, 1, 1)
+    end)
   end
-  return order, max(order, chrom)
+  return orders
 end
 
-function _check_cachable(tpsa)
-  # check if we can cache_and_concat: the maps from the start composed with a lose no term if
-  # all phase space variables have the maximum order (a has no constant part, so a term of total
-  # order n of the composition only needs terms of the maps up to order n). Parameters may have
-  # lower orders
-  return all(i -> _has_power(tpsa, i, TI.totalord(tpsa)), 1:6)
+# The TPSA of the orders (v, d, s). Without synchrotron motion δ is a parameter of it (its 6th
+# differential in any case), so that the order v is that of the phase space variables alone. No map
+# depends on z then, but for z itself
+function _twiss_tpsa((v, d, s), coast)
+  coast || return _descriptor(6, max(v, s))
+  return _descriptor(5, v; np=1, po=d, to=max(v, d, s), no=[v, v, v, v, 1, d])
+end
+
+# A Descriptor, without making it GTPSA's current one
+function _descriptor(args...; kw...)
+  current = GTPSA.desc_current
+  d = Descriptor(args...; kw...)
+  GTPSA.desc_current = current
+  return d
+end
+
+# With synchrotron motion δ and x turn into each other through z and the dispersion: next to parameters of the lattice they
+# need the same orders. (Without such parameters the terms above the common order are left out)
+function _check_tpsa_rf(tpsa)
+  n = TI.ndiffs(tpsa)
+  has(i, k, l, m) = TI.isvalidm(tpsa, [(j == i) + (j == k)*l + (j == n)*m for j in 1:n])
+  all(has(1, k, l, m) == has(6, k, l, m) for k in 7:n, l in 0:TI.totalord(tpsa)-1, m in 0:1) ||
+    error("With synchrotron motion δ is a variable as x, px, y, py and z: with parameters of the lattice they need the ",
+          "same orders in `tpsa`, e.g. `Descriptor(6, 1; np=2)`, or give `rf_on=false`")
+end
+
+# The highest order up to which the TPSA has all monomials of the oscillating variables (x, px, y, py, and with
+# synchrotron motion z, δ). What is above it is incomplete (e.g. x px without x²), and wrong after a composition
+_order_of_vars(tpsa, coast) =
+  something(findlast(n -> all(i -> _has_power(tpsa, i, n), 1:(coast ? 4 : 6)), 1:TI.totalord(tpsa)), 0)
+
+# The closed orbit as a function of the parameters (δ without synchrotron motion, those of the lattice), as a map a0 like
+# eye. m1: the one-turn map around the orbit of eye, of which the linear terms are used; track_v: tracks coordinates that
+# are Taylor series in the parameters alone (in a TPSA of δ alone, or with own that of eye). Each tracking gives one
+# order more. a0 is needed to order p = to-v: a term of order p+1 that is wrong moves the orbit, which changes x^(v+1),
+# not in the TPSA, to x^v times it: of order v+p+1 > to
+function _twiss_closed_orbit(eye, m1, own, delta_orbit, track_v)
+  coast = NNF.iscoasting(eye)
+  tpsa = _tpsa(first(eye.v))
+  n = NNF.nhvars(eye)
+  params = NNF.nvars(eye)+1:TI.ndiffs(tpsa)
+  p = TI.totalord(tpsa) - _order_of_vars(tpsa, coast)
+  M(js) = [TI.geti(m1.v[i], j) for i in 1:n, j in js]
+  Ri = inv(I - M(1:n))
+  eta = Ri*M(params)
+  # The differentials of the TPSA of the orbit that are the parameters
+  orbit_tpsa, js = own ? (tpsa, params) : (_descriptor(1, p), 1:1)
+  k = [TI.mono(orbit_tpsa, j) for j in js]
+  x = [sum(eta[i,j]*k[j] for j in eachindex(k)) for i in 1:n]
+  x0 = coast ? [eye.v0[1:4]; 0.0] : eye.v0[1:6] # (z of a coasting beam starts at 0, whatever it is after a turn)
+  for _ in 2:p
+    v = coast ? [x0[1:4] .+ x; 0*k[1]; delta_orbit + k[1]] : x0 .+ x
+    out = track_v(reshape(v, 1, 6))
+    dx = [out[1,i] - x0[i] - x[i] for i in 1:n]
+    x = [x[i] + sum(Ri[i,j]*dx[j] for j in 1:n) for i in 1:n]
+  end
+  # (as from normal: from the origin of the normal form coordinates, the orbit is the constant part)
+  a0 = one(eye)
+  a0.v0 .= 0
+  ords = zeros(Int, TI.ndiffs(tpsa))
+  for i in 1:n
+    TI.foreach_term(x[i]) do mono, c
+      ords[params] .= view(mono, js)
+      0 < sum(ords) <= p && TI.isvalidm(a0.v[i], ords) && TI.setm!(a0.v[i], c, ords)
+    end
+  end
+  for i in eachindex(x0)
+    TI.seti!(a0.v[i], x0[i], 0)
+  end
+  return NNF.factorise_a0(a0)
 end
 
 function _twiss_make_identity(v0, tpsa, ::Val{coast}, ::Val{spin}) where {coast,spin}
@@ -860,7 +914,7 @@ _view_q(q) = isnothing(q) ? nothing : view(q, 1, :)
 # Tracks the map m (its coordinates: the orbit plus the map) through bl with track, saving it at the
 # rows (locations, at the steps step_save) with the reference there. (Always with the reference,
 # so that all of twiss's tracking compiles the same kernels)
-function _twiss_track(m, bl, rf_on, batch_index, t_ref0, locations, step_save, in_body_coordinates,
+function _twiss_track(m::DAMap, bl, rf_on, batch_index, t_ref0, locations, step_save, in_body_coordinates,
                       delta_orbit, p_over_q_ref; scalar_params=false)
   if NNF.nvars(m) == 5
     v = reshape([(i < 5 ? m.v0[i]+copy(m.v[i]) : (i == 6 ? delta_orbit+m.v[i] : copy(m.v[i])))
@@ -869,6 +923,12 @@ function _twiss_track(m, bl, rf_on, batch_index, t_ref0, locations, step_save, i
     v = reshape([m.v0[i]+copy(m.v[i]) for i in 1:6], 1, 6)
   end
   q = isnothing(m.q) ? nothing : [copy(m.q[1]) copy(m.q[2]) copy(m.q[3]) copy(m.q[4])]
+  return _twiss_track(v, q, bl, rf_on, batch_index, t_ref0, locations, step_save,
+                      in_body_coordinates, p_over_q_ref; scalar_params)
+end
+# (the coordinates v and the quaternion q, or nothing)
+function _twiss_track(v::Matrix, q, bl, rf_on, batch_index, t_ref0, locations, step_save,
+                      in_body_coordinates, p_over_q_ref; scalar_params=false)
   # t_ref must hold the type of the lengths (p_over_q_ref: that of bl, at t = 0, from twiss)
   b0 = Bunch(v=v, q=q, t_ref=t_ref0, species=bl.species_ref, p_over_q_ref=p_over_q_ref)
   config = TrackConfig(; in_body_coordinates, rf_on, batch_start=batch_index,
@@ -904,7 +964,7 @@ function canonise_phase_damp(tpsa, coast, damping)
     phase = MVector{3,Float64}(0,0,0)
     damp = damping ? MVector{3,Float64}(0,0,0) : nothing
   else
-    if coast && !any(i -> _has_power(tpsa, i, 2), 1:4)
+    if coast && _order_of_vars(tpsa, coast) == 1
       canonise = 1
     else
       canonise = 2
@@ -941,8 +1001,11 @@ function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, a, ca
   damping && _clear!(damp)
   facj = _canonise(a; canonise=canonise, phase=phase, damp=damp, damping=damping)
   fac[j] = facj
+  # A term of the phases comes from the terms of a with one variable more: without those that a lacks
+  v = _order_of_vars(_tpsa(first(a.v)), coast)
+  known(t) = v < TI.totalord(first(a.v)) ? _cut_vars(t, v - 1, coast) : copy(t)
   for (k, phi) in enumerate((phi1, phi2, phi3_or_slip))
-    phi[j] = j != 1 ? copy(phase[k]) : zero(phase[k])
+    phi[j] = j == 1 ? zero(phase[k]) : k == 3 && coast ? _cut_slip(phase[k]) : known(phase[k])
     if j != 1 && k <= 2 && !isnothing(turns)
       phi[j] += round(turns[k][j] - TI.scalar(phi[j]))
     elseif j != 1 && (k <= 2 || !coast)
@@ -950,11 +1013,41 @@ function _store_twiss!(fac, phi1, phi2, phi3_or_slip, damp1, damp2, damp3, a, ca
     end
   end
   if damping
-    damp1[j] = j != 1 ? copy(damp[1]) : zero(damp[1])
-    damp2[j] = j != 1 ? copy(damp[2]) : zero(damp[2])
-    damp3[j] = j != 1 ? copy(damp[3]) : zero(damp[3])
+    damp1[j] = j != 1 ? known(damp[1]) : zero(damp[1])
+    damp2[j] = j != 1 ? known(damp[2]) : zero(damp[2])
+    damp3[j] = j != 1 ? known(damp[3]) : zero(damp[3])
   end
   return
+end
+
+# Without the terms of an order above n in the oscillating variables
+_cut_vars(m::DAMap, n, coast) = DAMap(m.v0, [_cut_vars(t, n, coast) for t in m.v],
+  isnothing(m.q) ? nothing : NNF.Quaternion((_cut_vars(m.q[k], n, coast) for k in 1:4)...), m.s)
+function _cut_vars(t, n, coast)
+  TI.is_tps(t) isa TI.IsTPS || return t
+  out = zero(t)
+  TI.foreach_term(t) do mono, v
+    sum(view(mono, 1:(coast ? 4 : 6))) <= n && TI.setm!(out, v, mono)
+  end
+  return out
+end
+
+# The change of z of a coasting beam from factorise without the terms of the amplitudes that it does
+# not resolve: they contain dφ/dδ of the phases φ, for which a term of the map with one order more in
+# δ and one less in a variable is needed
+function _cut_slip(t)
+  TI.is_tps(t) isa TI.IsTPS || return copy(t)
+  out = zero(t)
+  TI.foreach_term(t) do mono, v
+    i = findfirst(!=(0), view(mono, 1:4))
+    needed = Int.(mono)
+    if !isnothing(i)
+      needed[i] -= 1
+      needed[6] += 1
+    end
+    TI.isvalidm(t, needed) && TI.setm!(out, v, mono)
+  end
+  return out
 end
 
 # (in place: the TPS of an MVector can't be replaced)
@@ -1015,11 +1108,15 @@ function _twiss_summ(twi, cache)
   if coast && TI.is_tps(alphac) isa TI.IsTPS
     alphac = TI.deriv(alphac, 6)
   end
-  summ[:etac] = oper(etac)
-  summ[:alphac] = oper(alphac)
+  # (of a coasting beam: terms of the change of z without the variables, one more order in δ)
+  oper_slip = x -> (TI.is_tps(x) isa TI.IsTPS ?
+                    AmplitudeDependentValue(x, coast, coast ? 0 : 1, coast ? 1 : 0) : x)
+  summ[:etac] = oper_slip(etac)
+  summ[:alphac] = oper_slip(alphac)
 
   if !isnothing(twi.r_and_tunes) && length(twi.r_and_tunes[2]) == 4
     qspin = twi.r_and_tunes[2][end]
+    qspin = _cut_vars(qspin, _order_of_vars(_tpsa(qspin), coast), coast)
     if !(TI.is_tps(q1) isa TI.IsTPS) && !coast
       qspin = TI.scalar(qspin)
     else

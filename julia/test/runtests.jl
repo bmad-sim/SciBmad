@@ -98,8 +98,8 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     qf = Multipole(Kn1L=0.8); qd = Multipole(Kn1L=-0.7); d = Drift(L=1.0)
     bl = Beamline([qf, d, qd, d]; species_ref=Species("electron"), pc_ref=1e9)
     cols = ["dbeta1_2", "dbeta1_3"]
-    ts = twiss(bl; rf_on=false, chrom=4, cols=cols)
-    tt = twiss(bl; rf_on=false, chrom=4, cols=cols, as_taylor_series=true)
+    ts = twiss(bl; rf_on=false, chrom=3, cols=cols)
+    tt = twiss(bl; rf_on=false, chrom=3, cols=cols, as_taylor_series=true)
     @test ts.dbeta1_2 ≈ scalar.(tt.dbeta1_2)
     @test ts.dbeta1_3 ≈ scalar.(tt.dbeta1_3)
   end
@@ -490,9 +490,9 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       end
     end
 
-    # chrom=2: δ derivatives against central differences in δ (the start orbit moving with the
+    # chrom=1: δ derivatives against central differences in δ (the start orbit moving with the
     # dispersion, the start optics fixed)
-    tc = twiss(ring; initial=ini, chrom=2, cols=["beta1", "dbeta1", "dc12", "dx_2"])
+    tc = twiss(ring; initial=ini, chrom=1, cols=["beta1", "dbeta1", "dc12", "dx_2"])
     @test tc.df.beta1 ≈ tw.df.beta1 atol=1e-13
     h = 1e-6
     mv(s) = merge(ini, (x=ini.x + s*h*ini.dx, px=ini.px + s*h*ini.dpx, y=ini.y + s*h*ini.dy,
@@ -610,7 +610,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
 
     lin() = (tt = twiss(fodo); (tt.q1, tt.q2, tt.beta1[1]))
     fd_lin = [fd(lin, :kqf, 1e-6), fd(lin, :kqd, 1e-6)]
-    chrom() = (tt = twiss(fodo; chrom=2); (tt.q1[delta=1], tt.q2[delta=1]))
+    chrom() = (tt = twiss(fodo; chrom=1); (tt.q1[delta=1], tt.q2[delta=1]))
     fd_chrom = [fd(chrom, :ksf, 1e-5), fd(chrom, :ksd, 1e-5)]
     fd_dh2000 = fd(() -> twiss(fodo; order=2, cols=["dh2000"]).dh2000[1], :ksf, 1e-5)
 
@@ -725,7 +725,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test v ≈ [t3.q1[delta=1], t3.q2[delta=1], t3.q1[delta=2], t3.df.dbeta1[2], t3.df.dx_2[1],
                t3.q1[J1=1]] rtol=1e-9
     @test close_to(J, fdjac(e, ks; h=1e-5))
-    @test v[1] ≈ twiss(ring; rf_on=false, chrom=2, at=[]).q1[delta=1] rtol=1e-9
+    @test v[1] ≈ twiss(ring; rf_on=false, chrom=1, at=[]).q1[delta=1] rtol=1e-9
       # h terms are complex
     th = twiss(ring; rf_on=false, order=2, cols=["h3000", "h2100"], at=[1, 5])
     @test value([abs(tc.h3000[1]), real(tc.h2100[5]), imag(tc.h2100[5]), abs2(tc.h3000[1])]) ≈
@@ -1191,9 +1191,9 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     ringrf = Beamline([qf, sf, d, b, d, qd, sd, d, b, d, rf]; species_ref=Species("electron"),
                       pc_ref=3e9)
     orb = ["x", "px", "y", "py", "pz"]
-    @test same(ring; cols=vcat(orb, ["dx", "dpy", "dx_2"]), chrom=2)
+    @test same(ring; cols=vcat(orb, ["dx", "dpy", "dx_2"]), chrom=1)
     @test same(ring; cols=orb, order=3, at=[3, 7])
-    @test same(ring; cols=vcat(orb, ["dx"]), delta0=1e-4, chrom=2)
+    @test same(ring; cols=vcat(orb, ["dx"]), delta0=1e-4, chrom=1)
     @test same(ringrf; cols=vcat(orb, ["z", "a0"]), order=2)
     a = twiss(ring; cols=["a"], as_taylor_series=true, at=[1]).a[1]
     line = Beamline([qf, d, qd, d, sf, d, qd]; species_ref=Species("electron"), pc_ref=3e9)
@@ -1304,7 +1304,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       v = [getproperty(tw, Symbol(c))[1] for c in orb]
       @test all(near(rmat(tw, l), fdmat(bl, v, l; kw...)) for l in (4, 6, 8))
     end
-    tw = twiss(ring; chrom=2, cols=vcat(rc, orb)) # (mixed orders)
+    tw = twiss(ring; chrom=1, cols=vcat(rc, orb)) # (mixed orders)
     v = [getproperty(tw, Symbol(c))[1] for c in orb]
     @test near(rmat(tw, 8), fdmat(ring, v, 8; rf_on=false))
     a = twiss(ring; cols=["a"], as_taylor_series=true, at=[1]).a[1]
@@ -1333,7 +1333,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     te = lz_twiss(ring)
     @test value_and_jacobian([te.r12[6]], [@knob(qf.Kn1)])[2][1] ≈ fd rtol=1e-7
       # The dependence on δ of a coasting beam (also with the variables at lower order)
-    for kw in ((chrom=2,), (order=2,)), c in ("r11", "r12", "r16", "r56")
+    for kw in ((chrom=1,), (order=2, chrom=1)), c in ("r11", "r12", "r16", "r56")
       s = getproperty(twiss(ring; kw..., cols=[c], at=[6], as_taylor_series=true),
                       Symbol(c))[6][[0, 0, 0, 0, 0, 1]]
       rd(d0) = getproperty(twiss(ring; cols=[c], at=[6], delta0=d0), Symbol(c))[6]
@@ -1355,7 +1355,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       return M
     end
     for (bl, tkw, kw) in ((ring, (;), (rf_on=false,)), (ringrf, (;), (;)),
-                          (ring, (chrom=2,), (rf_on=false,)))
+                          (ring, (chrom=1,), (rf_on=false,)))
       tw = twiss(bl; tkw..., cols=vcat(mc, orb))
       v = [getproperty(tw, Symbol(c))[6] for c in orb]
       @test near(rmat(tw, "m", 6), fdturn(bl, v, 6; kw...))
@@ -1376,7 +1376,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test dm12 ≈ fd rtol=1e-7
     @test value_and_jacobian([te.m12[6]], [@knob(qf.Kn1)])[2][1] ≈ fd rtol=1e-7
     for c in ("m11", "m16", "m52", "m56")
-      s = getproperty(twiss(ring; chrom=2, cols=[c], at=[6], as_taylor_series=true),
+      s = getproperty(twiss(ring; chrom=1, cols=[c], at=[6], as_taylor_series=true),
                       Symbol(c))[6][[0, 0, 0, 0, 0, 1]]
       md(d0) = getproperty(twiss(ring; cols=[c], at=[6], delta0=d0), Symbol(c))[6]
       @test s ≈ (md(h) - md(-h))/2h rtol=1e-6 atol=1e-9
@@ -1466,15 +1466,15 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
                    SBend(L=1.2, angle=pi/132), Drift(L=0.1), hk];
                   species_ref=Species("electron"), pc_ref=18e9)
     cols = ["dbeta1", "dbeta2", "dalpha1", "dc12", "dx_2", "w1", "dx"]
-    tc = twiss(bl; chrom=2, cols=cols)
-    to = twiss(bl; order=2, cols=cols)
+    tc = twiss(bl; chrom=1, cols=cols)
+    to = twiss(bl; tpsa=Descriptor(6, 2), cols=cols)
     @test abs(tc.dx[1]) > 1 # dispersion at the start
     for c in cols
       @test tc.df[!, c] ≈ to.df[!, c] rtol=1e-9
     end
     @test [tc.q1[delta=1], tc.q2[delta=1]] ≈ [to.q1[delta=1], to.q2[delta=1]] rtol=1e-10
-    t3 = twiss(bl; chrom=3, cols=["dbeta1_2", "dx_3"], at=[1, 5])
-    o3 = twiss(bl; order=3, cols=["dbeta1_2", "dx_3"], at=[1, 5])
+    t3 = twiss(bl; chrom=2, cols=["dbeta1_2", "dx_3"], at=[1, 5])
+    o3 = twiss(bl; tpsa=Descriptor(6, 3), cols=["dbeta1_2", "dx_3"], at=[1, 5])
     @test t3.df.dbeta1_2 ≈ o3.df.dbeta1_2 rtol=1e-9
     @test t3.df.dx_3 ≈ o3.df.dx_3 rtol=1e-9
     @test [t3.q1[delta=2], t3.q2[delta=2]] ≈ [o3.q1[delta=2], o3.q2[delta=2]] rtol=1e-9
@@ -1500,14 +1500,14 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       # delta0: the functions around the closed orbit at δ (the map is tracked at δ, also with
       # higher orders), against tracking and against the expansion in δ from δ = 0
     co = find_closed_orbit(bl; v0=[0. 0. 0. 0. 0. 1e-4]).v0
-    o4 = twiss(bl; order=4, cols=["dx_2", "dx_3"], at=[1])
-    for kw in ((;), (order=2,), (chrom=2,))
+    o4 = twiss(bl; tpsa=Descriptor(6, 4), cols=["dx_2", "dx_3"], at=[1])
+    for kw in ((;), (order=2,), (chrom=1,))
       td = twiss(bl; delta0=1e-4, cols=["x", "px", "pz", "dx"], at=[1], kw...)
       @test sort([td.q1[], td.q2[]]) ≈ mode_tunes(1e-4) rtol=1e-8
       @test [td.x[1], td.px[1], td.pz[1]] ≈ [co[1], co[2], 1e-4] rtol=1e-11
       @test td.dx[1] ≈ tc.dx[1] + 1e-4*o4.dx_2[1] + 0.5e-8*o4.dx_3[1] rtol=1e-9
     end
-    td = twiss(bl; delta0=1e-4, chrom=2, at=[])
+    td = twiss(bl; delta0=1e-4, chrom=1, at=[])
     @test td.q1[delta=1] ≈ o4.q1[delta=1] + 1e-4*o4.q1[delta=2] + 0.5e-8*o4.q1[delta=3] rtol=1e-8
     @test abs(mode_tunes(1e-4)[2] - mode_tunes(0.0)[2]) > 1e-6
       # A parameter that moves the closed orbit, with the variables at order 1
@@ -1642,7 +1642,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test twiss(cell; at=v).df.index == [2, 3, 5, 6]
     @test tsub.beta1[[qd, b]] == [tsub.beta1[qd]; tsub.beta1[[b]]] == tw.beta1[[qd, b]]
     @test twiss(sub; at=[qd, b]).df.index == [3, 5, 6]
-    tc = twiss(cell; chrom=2, at=[])
+    tc = twiss(cell; chrom=1, at=[])
     @test tc.dq1 == tc.q1[delta=1] && tc.dq2 == tc.q2[delta=1]
     @test tc.dq1 ≈ value(te.dq1) rtol=1e-12
   end
@@ -1661,26 +1661,26 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       oc = Multipole(Kn3L=50.0)
     end
     fodo = Beamline([qf, sf, b, d, qd, sd, b, d, oc]; species_ref=Species("electron"), pc_ref=18e9)
-    for (cols, kw) in ((["h3000"], (order=2,)), (["dx_2", "dbeta1"], (chrom=2,)),
-                       (["h2200", "beta1"], (order=3,)), (["w1", "dbeta1_2"], (chrom=3,)))
+    for (cols, kw) in ((["h3000"], (order=2,)), (["dx_2", "dbeta1"], (chrom=1,)),
+                       (["h2200", "beta1"], (order=3,)), (["w1", "dbeta1_2"], (chrom=1,)))
       @test twiss(fodo; cols).df == twiss(fodo; cols, kw...).df
     end
-    t6 = twiss(fodo; order=6, at=[])
-    for (term, ok, bad) in (((delta=1,), (chrom=2,), (order=1,)),
-                            ((delta=2,), (chrom=3,), (chrom=2,)),
+    t6 = twiss(fodo; tpsa=Descriptor(6, 6), at=[])
+    for (term, ok, bad) in (((delta=1,), (chrom=1,), (order=1,)),
+                            ((delta=2,), (chrom=2,), (chrom=1,)),
                             ((J1=1,), (order=3,), (order=2,)),
                             ((delta=1, J1=1), (order=4,), (order=3,)),
-                            ((J1=1, J2=1), (order=5,), (order=4, chrom=5)))
+                            ((J1=1, J2=1), (order=5,), (order=4, chrom=4)))
       @test getterm(twiss(fodo; at=[], ok...).q1; term...) ≈ getterm(t6.q1; term...) rtol=1e-8
       @test_throws ErrorException getterm(twiss(fodo; at=[], bad...).q1; term...)
     end
     @test_throws ErrorException twiss(fodo; order=2, at=[]).q1[J1=1]
       # The spin tune comes from the constant part of the spin map: its terms need one order less
-    t6 = twiss(fodo; order=6, at=[], spin=true)
-    for (term, ok, bad) in (((delta=1,), (order=1,), ()), ((delta=2,), (chrom=2,), (order=1,)),
-                            ((J1=1,), (order=2,), (order=1, chrom=2)),
-                            ((delta=1, J1=1), (order=3,), (order=1, chrom=3)),
-                            ((J1=2,), (order=4,), (order=3, chrom=4)))
+    t6 = twiss(fodo; tpsa=Descriptor(6, 6), at=[], spin=true)
+    for (term, ok, bad) in (((delta=1,), (order=1,), ()), ((delta=2,), (chrom=1,), (order=1,)),
+                            ((J1=1,), (order=2,), (order=1, chrom=1)),
+                            ((delta=1, J1=1), (order=3,), (order=1, chrom=2)),
+                            ((J1=2,), (order=4,), (order=3, chrom=3)))
       @test getterm(twiss(fodo; at=[], spin=true, ok...).qspin; term...) ≈
             getterm(t6.qspin; term...) rtol=1e-8
       bad == () || @test_throws ErrorException getterm(twiss(fodo; at=[], spin=true, bad...).qspin;
@@ -1688,7 +1688,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     end
       # Indexing gives a derivative (the coefficient of getterm times the factorials), in tables
       # and in TwissExpr alike; dq1_n is q1[delta=n]
-    t5 = twiss(fodo; order=5, at=[])
+    t5 = twiss(fodo; tpsa=Descriptor(6, 5), at=[])
     te = lz_twiss(fodo)
     @test t5.q1[delta=2] == 2*getterm(t5.q1; delta=2) && t5.q2[delta=3] == 6*getterm(t5.q2; delta=3)
     @test t5.q1[J1=2] == 2*getterm(t5.q1; J1=2) && t5.q1[J1=1, J2=1] == getterm(t5.q1; J1=1, J2=1)
@@ -1700,7 +1700,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test_throws ErrorException te.dq1[J1=1] # (it was q1[J1=1], without the δ)
       # TwissExpr takes the order a term needs, for the spin tune one less than for the tunes
     tes = lz_twiss(fodo; spin=true)
-    t6s = twiss(fodo; order=6, at=[], spin=true)
+    t6s = twiss(fodo; tpsa=Descriptor(6, 6), at=[], spin=true)
     @test SciBmad._leaf_order(tes.qspin[delta=1, J1=1]) == 3 &&
           SciBmad._leaf_order(tes.q1[delta=1, J1=1]) == 4 &&
           SciBmad._leaf_order(tes.qspin[delta=1]) == 1
@@ -1708,6 +1708,81 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
                  tes.qspin[delta=1, J1=1]]) ≈
           [t6s.qspin[delta=1], t6s.qspin[delta=2], t6s.qspin[J1=1],
            t6s.qspin[delta=1, J1=1]] rtol=1e-8
+  end
+
+  @testset "Every column at its own truncation orders; slip with δ and amplitudes" begin
+      # Each column alone, with the orders twiss chooses for it (_col_orders), and the terms of the
+      # summary values at the lowest orders accepted, equal those of a complete order 5 (one lower
+      # is an error); a cell with coupling, dispersion in both planes, a kicked orbit and spin
+    @elements begin
+      qf = Quadrupole(Kn1=0.36, L=0.5)
+      sf = Sextupole(Kn2=1.2, L=0.2)
+      d = Drift(L=0.1)
+      b = SBend(L=1.2, angle=pi/24)
+      qd = Quadrupole(Kn1=-0.33, L=0.5, tilt1=0.02)
+      sd = Sextupole(Kn2=-1.2, L=0.2, tilt2=0.1)
+      k = Kicker(Kn0L=2e-5, L=0.1)
+    end
+    cell = Beamline([qf, sf, b, d, qd, sd, b, d, k]; species_ref=Species("electron"), E_ref=30e6)
+    kw = (; rf_on=false, spin=true, at=[1, 4, 7])
+    cols = ["beta1", "dbeta1", "dbeta2_2", "alpha1", "dphi1", "dphi2_2", "dc11", "x", "dx", "dpy", "dx_2",
+            "dx_3", "ddx", "slip", "dslip", "dslip_2", "r12", "dr11", "r16", "dr16", "dr56", "dm12", "m56",
+            "w1", "w2b", "dw1", "n0x", "dn0x", "dn0z_2", "h3000", "h2200", "dh2000", "dh2100"]
+    t5 = twiss(cell; kw..., tpsa=Descriptor(6, 5), cols)
+    for c in cols
+      @test twiss(cell; kw..., cols=[c]).df[!, c] ≈ t5.df[!, c] rtol=1e-9 atol=1e-12
+    end
+    for (q, term, ok, bad) in ((:q1, (delta=2,), (chrom=2,), (chrom=1,)),
+                               (:q2, (J1=1,), (order=3,), (order=2, chrom=2)),
+                               (:q1, (delta=1, J2=1), (order=3, chrom=1), (order=3,)),
+                               (:etac, (delta=1,), (chrom=1,), (order=1,)),
+                               (:etac, (J1=1,), (order=2, chrom=1), (order=2,)),
+                               (:alphac, (delta=1, J2=1), (order=2, chrom=2), (order=2, chrom=1)),
+                               (:qspin, (delta=2,), (chrom=1,), (order=1,)),
+                               (:qspin, (delta=1, J1=1), (order=2, chrom=1), (order=2,)))
+      @test getterm(getproperty(twiss(cell; kw..., ok...), q); term...) ≈
+            getterm(getproperty(t5, q); term...) rtol=1e-9
+      @test_throws ErrorException getterm(getproperty(twiss(cell; kw..., bad...), q); term...)
+    end
+      # h does not depend on the spin (with spin it divided by zero)
+    @test twiss(cell; rf_on=false, at=kw.at, cols=["h3000"]).df.h3000 ≈ t5.df.h3000 rtol=1e-9
+
+      # The slip as a Taylor series in δ
+    ts = twiss(cell; rf_on=false, tpsa=Descriptor(6, 3), as_taylor_series=true, cols=["slip"], at=kw.at).df.slip
+    @test scalar.(ts) ≈ t5.df.slip rtol=1e-12
+    @test [t[[0, 0, 0, 0, 0, 1]] for t in ts] ≈ t5.df.dslip rtol=1e-9
+    @test value(lz_twiss(cell; rf_on=false).slip[4]) ≈ t5.df.slip[2] rtol=1e-12
+    slip(delta0) = twiss(cell; rf_on=false, delta0, cols=["slip"], at=kw.at).df.slip
+    @test (slip(1e-5) .- slip(-1e-5))./2e-5 ≈ t5.df.dslip rtol=1e-6
+
+      # Its amplitude dependence: the change of z in a turn Δz and the tunes q are derivatives of one
+      # function of J and δ (the map is symplectic), ∂Δz/∂J = 2π ∂q/∂δ, with etac = -d(Δz/β)/dδ/(cT₀)
+    mc2 = 0.51099895069e6
+    bg = sqrt((30e6/mc2)^2 - 1)
+    beta(x) = (1 + x)*bg/sqrt(1 + ((1 + x)*bg)^2)
+    dbi = bg^-2/(sqrt(1 + bg^-2)) # -d(1/β)/dδ
+    cT0 = sum(e -> e.L, cell.line)/beta(0)
+    for (q, J) in ((t5.q1, (J1=1,)), (t5.q2, (J2=1,)))
+      @test -getterm(t5.etac; J...)*cT0 ≈ 2pi*(q[delta=2]/beta(0) - q[delta=1]*dbi) rtol=1e-7
+    end
+      # and by tracking: the average change of z per turn on tori of given J and δ (a smooth window)
+    a = twiss(cell; rf_on=false, tpsa=Descriptor(6, 5), as_taylor_series=true, cols=["a"], at=[1]).df.a[1]
+    n = 1500
+    w = [exp(-1/(x*(1 - x))) for x in (1:n-1)./n]
+    function dtau(J1, delta) # the change of z/β
+      X = [sqrt(2*J1), 0, 0, 0, 0, delta]
+      v0 = zeros(1, 6)
+      for i in 1:4
+        SciBmad.TI.foreach_term((m, c) -> v0[1,i] += c*prod(X.^m), a.v[i])
+      end
+      v0[1,6] = delta
+      z = track(cell; v0, rf_on=false, n_turns=n, at=[1]).data.v[1, 5, 1, end-n+1:end]
+      return sum(w.*diff(z))/sum(w)/beta(delta)
+    end
+    J, h = 2e-8, 1e-3
+    d1(J1) = (8*(dtau(J1, h) - dtau(J1, -h)) - (dtau(J1, 2h) - dtau(J1, -2h)))/(12h)
+    @test -d1(0.0)/cT0 ≈ t5.etac[delta=0] rtol=1e-6
+    @test -(4*(d1(J) - d1(0.0)) - (d1(2J) - d1(0.0)))/(2J)/cT0 ≈ t5.etac[J1=1] rtol=1e-4
   end
 
   @testset "Phases and tunes with few rows" begin
@@ -1727,7 +1802,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
                     species_ref=Species("electron"), E_ref=18e9)
     num(x) = x isa AmplitudeDependentValue ? scalar(x.taylor_series) : x
     a = twiss(ring; rf_on=false, cols=["a"], as_taylor_series=true, at=[1]).a[1]
-    for kw in ((;), (rf_on=false,), (rf_on=false, order=2), (rf_on=false, chrom=2), (spin=true,),
+    for kw in ((;), (rf_on=false,), (rf_on=false, order=2), (rf_on=false, chrom=1), (spin=true,),
                (rf_on=false, a_initial=a))
       full = twiss(ring; kw...)
       @test num(full.q1) > 0.9 && num(full.q2) > 0.7
@@ -1930,7 +2005,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
                     species_ref=Species("electron"), pc_ref=18e9)
     t0 = twiss(ring; rf_on=false)
     phase_trombone!(ring[tr]; phi1=0.1, phi2=-0.05)
-    @test_throws ErrorException twiss(ring; rf_on=false, chrom=2)
+    @test_throws ErrorException twiss(ring; rf_on=false, chrom=1)
     ring[tr].MapParams = nothing
     phase_trombone!(ring[tr]; phi1=0.1, phi2=-0.05, rf_on=false)
     t1 = twiss(ring; rf_on=false)
@@ -1939,7 +2014,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     for c in (:beta1, :beta2, :alpha1, :alpha2, :dx, :dpx)
       @test all(isapprox.(getproperty(t1, c), getproperty(t0, c); rtol=1e-10, atol=1e-12))
     end
-    @test twiss(ring; rf_on=false, chrom=2).dq1 isa Real
+    @test twiss(ring; rf_on=false, chrom=1).dq1 isa Real
   end
 
   @testset "Momentum compaction and slip factor" begin
@@ -1956,7 +2031,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test t1.etac ≈ 2.28225e-2 rtol=1e-5
     tilde_m = massof(e)/10e6
     @test t1.alphac - t1.etac ≈ tilde_m^2/(1 + tilde_m^2) rtol=1e-8
-    t4 = twiss(ring; order=4, chrom=4)
+    t4 = twiss(ring; chrom=3)
     @test t4.alphac[delta=0] ≈ t1.alphac rtol=1e-12
     @test t4.etac[delta=0] ≈ t1.etac rtol=1e-12
     L = 3.6
@@ -2010,6 +2085,77 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test maximum(abs.(coefs(flat.qspin.taylor_series) .- coefs(tilted.qspin.taylor_series))) < 1e-8
     for c in (:nx, :ny, :nz)
       @test maximum(abs.(coefs(getproperty(flat, c)[1]) .- coefs(getproperty(tilted, c)[1]))) < 1e-5
+    end
+  end
+
+  @testset "Every Taylor coefficient at every truncation" begin
+      # What twiss returns is right in every term, whatever the orders: the terms that they do not give are not there.
+      # Against uniform orders, with an orbit, dispersion, coupling and octupoles
+    e = Species("electron")
+    ring(k=0.0, q=0.0) = Beamline([Quadrupole(Kn1=0.36 + k, L=0.5), Sextupole(Kn2=1.2, L=0.2), SBend(L=1.2, angle=pi/24), Drift(L=0.4),
+      Quadrupole(Kn1=-0.34, L=0.5), Sextupole(Kn2=-1.5, L=0.2, tilt2=0.2), SBend(L=1.2, angle=pi/24), Multipole(Ks1L=0.02, Kn3L=30.0),
+      Kicker(Kn0L=1e-4 + q, L=0.1), Drift(L=0.4)]; species_ref=e, E_ref=5e9)
+    cols = ["beta1", "alpha2", "c11", "phi2", "x", "z", "dx", "slip", "w1a", "r12", "r16", "dbeta1", "dx_2"]
+    terms(t::GTPSA.TPS) = (D = Dict{Vector{Int},ComplexF64}(); SciBmad.TI.foreach_term((m, v) -> D[Int.(m)] = v, t); D)
+    terms(t::AmplitudeDependentValue) = terms(t.taylor_series)
+    terms(t::Number) = Dict(Int[] => ComplexF64(t))
+    series(tw, cols) = [[terms(tw.df[i,c]) for c in cols for i in axes(tw.df, 1)]; [terms(v) for v in values(tw.summ.sdict)]]
+    # The largest error of a coefficient, relative to the largest of its order in the series
+    function err(tw, ref, cols)
+      m = 0.0
+      for (a, r) in zip(series(tw, cols), series(ref, cols)), (mono, v) in a
+        scale = maximum(abs(x) for (k, x) in r if sum(k; init=0) == sum(mono; init=0); init=1.0)
+        m = max(m, abs(v - get(r, mono, 0.0))/scale)
+      end
+      return m
+    end
+    kw = (rf_on=false, as_taylor_series=true, at=[1, 4, 8])
+    ref = twiss(ring(); kw..., tpsa=Descriptor(6, 6), cols)
+    for o in ((; chrom=2), (; order=2), (; order=2, chrom=2), (; order=3), (; order=3, chrom=2), (; tpsa=Descriptor(5, 1; np=1, po=3)),
+              (; tpsa=Descriptor(6, 3; no=[1, 1, 1, 1, 1, 3])), (; tpsa=Descriptor(6, 3; no=[2, 2, 2, 2, 2, 3])),
+              (; tpsa=Descriptor(5, 2; np=1, po=2, to=3, no=[2, 2, 1, 1, 1, 2])))
+      tw = twiss(ring(); kw..., o..., cols)
+      @test err(tw, ref, cols) < 1e-8
+      @test GTPSA.scalar(tw.z[1]) == 0 # (it started at the change over a turn)
+    end
+      # The terms that must be there: chrom derivatives in δ of every quantity, asked for alone
+    d(t, n) = t isa GTPSA.TPS ? t[[0, 0, 0, 0, 0, n]] : 0.0
+    for c in [cols; "h3000"], n in 1:2
+      full = twiss(ring(); kw..., tpsa=Descriptor(6, 5), cols=[c]).df[2,c]
+      @test d(twiss(ring(); kw..., chrom=n, cols=[c]).df[2,c], startswith(c, "d") && c != "dx" ? 0 : n) ≈ d(full, startswith(c, "d") && c != "dx" ? 0 : n) rtol=1e-8 atol=1e-9
+    end
+      # TPSAs of the user with synchrotron motion, or with a low order in δ: what they give is right
+    rfline = Beamline([[deepcopy_no_beamline(x) for x in ring().line]; RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)];
+                      species_ref=e, E_ref=5e9)
+    for (bl, k, Ds) in ((rfline, (;), (Descriptor(6, 3; no=[1, 1, 1, 1, 1, 3]), Descriptor(5, 1; np=1, po=3), Descriptor(6, 2; no=[2, 2, 2, 2, 1, 2]))),
+                        (ring(), (; rf_on=false), (Descriptor(6, 3; no=[1, 1, 1, 1, 1, 1]), Descriptor(6, 3; no=[2, 1, 3, 3, 1, 1]))))
+      full = twiss(bl; k..., cols=["beta1", "x"]).df
+      for D in Ds
+        @test twiss(bl; k..., tpsa=D, cols=["beta1", "x"]).df.beta1 ≈ full.beta1 rtol=1e-10
+      end
+    end
+      # (with parameters of the lattice, δ needs the orders of x then: it was wrong in the second order terms)
+    D = Descriptor(5, 1; np=3, po=2, ko=2, to=3)
+    bl = Beamline([[deepcopy_no_beamline(x) for x in ring(prms(D)[2]).line]; deepcopy_no_beamline(rfline.line[end])]; species_ref=e, E_ref=5e9)
+    @test_throws "same orders" twiss(bl; tpsa=D)
+    @test abs(twiss(ring(); rf_on=false, order=3, at=[]).q1[J1=1]) > 1
+    @test abs(twiss(ring(); rf_on=false, order=2, chrom=1, at=[]).etac[J1=1]) > 0
+    @test_throws "not resolved" twiss(ring(); rf_on=false, order=2, at=[]).etac[J1=1]
+    spin = ["n0x", "nx", "ny", "dnx"]
+    ref = twiss(ring(); kw..., spin=true, tpsa=Descriptor(6, 5), cols=spin)
+    @test err(twiss(ring(); kw..., spin=true, order=2, chrom=1, cols=spin), ref, spin) < 1e-8
+    @test err(twiss(ring(); kw..., spin=true, tpsa=Descriptor(6, 3; no=[2, 2, 2, 2, 2, 3]), cols=spin), ref, spin) < 1e-8
+      # Two parameters of the lattice that move the orbit, with lower orders of the variables, without and with
+      # synchrotron motion (there the closed orbit is needed as a function of the parameters too)
+    f(D; rf=false) = (k = prms(D)[end-1:end]; bl = ring(k[1], k[2]);
+      rf && (bl = Beamline([[deepcopy_no_beamline(x) for x in bl.line]; RFCavity(L=0.2, voltage=1e6, rf_frequency=5e8, zero_phase=PhaseRef.AboveTransition)];
+                           species_ref=e, E_ref=5e9)); twiss(bl; rf_on=rf, tpsa=D, cols=["beta1", "x"], at=[4]).df)
+    for (rf, D, Dr) in ((false, Descriptor(5, 1; np=3, po=2, ko=2, to=3), Descriptor(6, 5; np=2, po=4, ko=4, to=5)),
+                        (true, Descriptor(6, 1; np=2, po=2, ko=2, to=3), Descriptor(6, 4; np=2, po=3, ko=3, to=4)))
+      a, r = f(D; rf), f(Dr; rf)
+      for m in ([1, 1], [0, 2], [2, 0], [0, 1])
+        @test a.beta1[1][[0, 0, 0, 0, 0, 0, m...]] ≈ r.beta1[1][[0, 0, 0, 0, 0, 0, m...]] rtol=1e-9
+      end
     end
   end
 
@@ -2316,7 +2462,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     ring = include(joinpath(@__DIR__, "lattices", "esr.jl"))
 
     # Descriptor(6,2): 6 phase-space variables, order 2 → enables chromatic derivatives
-    tw = twiss(ring; chrom=2, cols=["dbeta1", "dbeta2", "dalpha1", "dalpha2"])
+    tw = twiss(ring; chrom=1, cols=["dbeta1", "dbeta2", "dalpha1", "dalpha2"])
 
     N = size(ref, 1)
     # Chromatic functions range up to ~5000 m; atol covers near-zero cases
@@ -2981,7 +3127,7 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     @test res.converged && all(r -> r.feasible, res.runs)
     @test [ctx.ksf1, ctx.ksd1, ctx.ksf2, ctx.ksd2] == res.x
     d1 = dynamic_aperture(cells; kw..., verbose=false)
-    t1 = twiss(cells; chrom=2)
+    t1 = twiss(cells; chrom=1)
     @test [t1.dq1, t1.dq2, d1.reach, -d1.area[1], -d1.area[end]] ≈ res.values
     @test t1.dq1 >= 0.5 && t1.dq2 >= 0.5 && d1.reach >= 0.02
     @test d1.area[1] > 1.5*d0.area[1] && d1.area[end] > 5*d0.area[end]

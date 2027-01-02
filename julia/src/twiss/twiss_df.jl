@@ -1,5 +1,13 @@
 function _twiss_df(colnames, twi, include_start, include_end, ::Val{as_taylor_series}) where {as_taylor_series}
   cols, colunits = _twiss_map(colnames, twi)
+  # A TPSA of the user can have some terms, but not all, of an order above v in the variables (e.g. x px without x²).
+  # They are wrong, and not returned
+  t = first(twi.a0[1].v)
+  v = _order_of_vars(_tpsa(t), iscoasting(twi))
+  n = iscoasting(twi) ? 4 : 6
+  if v < TI.totalord(t) && any(TI.isvalidm(t, [(k == i)*v + (k == j) for k in 1:TI.ndiffs(t)]) for i in 1:n, j in 1:n)
+    cols = [(args...) -> _cut_vars(col(args...), v, iscoasting(twi)) for col in cols]
+  end
   ncols = length(cols)
   # (assigned once: captured in the comprehension below, a reassigned nrows would be boxed)
   nrows = length(twi.s) - !include_start - !include_end

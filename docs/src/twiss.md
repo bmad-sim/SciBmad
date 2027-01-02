@@ -230,17 +230,17 @@ this page):
 ## Chromatic and amplitude-dependent quantities
 
 Beyond first order, the Taylor series give the dependence of the optics on δ (chromatic
-quantities) and the nonlinear motion: amplitude-dependent tunes and resonance driving terms. For
-example the chromaticities, the first derivatives of the tunes with respect to δ, need the
-expansion to second order in δ, which the keyword argument `chrom` sets:
+quantities) and the nonlinear motion: amplitude-dependent tunes and resonance driving terms. The
+keyword argument `chrom` is the number of derivatives with respect to δ that every quantity is
+computed with. For example, `chrom=1` gives the chromaticities, the first derivatives of the tunes:
 
 ```{code-cell} julia
-twc = twiss(fodo, chrom=2)
+twc = twiss(fodo, chrom=1)
 twc.dq1, twc.dq2 # (-0.10506231945773534, -0.1180234082730797)
 ```
 
 ```{code-cell} python
-twc = sb.twiss(fodo, chrom=2)
+twc = sb.twiss(fodo, chrom=1)
 twc.dq1, twc.dq2  # (-0.10506231945773534, -0.1180234082730797)
 ```
 
@@ -251,37 +251,34 @@ dispersion `dx` is itself the derivative of the orbit `x`, and `dslip` that of `
 of `beta1`:
 
 ```{code-cell} julia
-twd = twiss(fodo, chrom=2, cols=["dx_2", "dbeta1"])
+twd = twiss(fodo, cols=["dx_2", "dbeta1"])
 twd.dx_2[qd], twd.dbeta1[qd] # (4.366, 0.7423)
 ```
 
 ```{code-cell} python
-twd = sb.twiss(fodo, chrom=2, cols=["dx_2", "dbeta1"])
+twd = sb.twiss(fodo, cols=["dx_2", "dbeta1"])
 twd.dx_2[qd], twd.dbeta1[qd]  # (4.366, 0.7423)
 ```
 
-How far the expansion goes is set by two truncation orders: `chrom` for δ alone, and `order`
-for all six phase space coordinates (`chrom` defaults to `order`).
-
-The orbit and the dispersion are known to the order of the expansion in δ. The other quantities
-(tunes, β, α, phase advances, ...) come from the first-order terms of the map, so they are known
-to one order less in δ. With `chrom=2`, for example, the dispersion is known to second order in δ
-(`dx_2`), but the tunes only to first order (the chromaticities).
+`twiss` computes with the lowest truncation orders that the requested columns need, so derivatives
+that are columns need no `chrom`. Summary values such as the chromaticities are not columns: for
+these give `chrom`. The two keyword arguments `chrom` (derivatives with respect to δ, by default 0)
+and `order` (the order in the phase space coordinates, by default 1) only raise the orders.
 
 The expansion in δ needs a beam without synchrotron motion, in which δ stays constant. For a
 beamline with RF cavities, also give `rf_on=false`, which turns the cavities off (see
 [Synchrotron motion and radiation](#twiss.rf)).
 
-With `chrom` or `order` of 2 or more, the tunes are not numbers but Taylor series, and indexing
+With `chrom` of 1 or more or `order` of 2 or more, the tunes are not numbers but Taylor series, and indexing
 them gives their derivatives:
 
 ```{code-cell} julia
-tw3 = twiss(fodo, chrom=3)
+tw3 = twiss(fodo, chrom=2)
 tw3.q1
 ```
 
 ```{code-cell} python
-tw3 = sb.twiss(fodo, chrom=3)
+tw3 = sb.twiss(fodo, chrom=2)
 tw3.q1
 ```
 
@@ -299,7 +296,7 @@ measure the amplitudes of modes 1 and 2. Indexing gives a derivative:
 $\partial^2 q_1/\partial\delta^2$, which can also be written `tw3.dq1_2`. For the coefficient of
 δ² as it is printed, i.e. the derivative divided by 2!, use `getterm(tw3.q1, delta=2)`.
 
-Derivatives with respect to the actions need `order`:
+Derivatives with respect to the actions need `order`. For the tunes it is 1 plus 2 for each of them:
 
 ```{code-cell} julia
 twiss(fodo, order=3).q1[J1=1] # 0.6817, ∂q1/∂J1
@@ -309,23 +306,18 @@ twiss(fodo, order=3).q1[J1=1] # 0.6817, ∂q1/∂J1
 sb.twiss(fodo, order=3).q1(J1=1)  # 0.6817, ∂q1/∂J1
 ```
 
-The truncation orders that some quantities need:
+What some summary values need:
 
 | Quantity | Needs |
 |---|---|
-| `dq1` ({jl}`q1[delta=1]`{py}`q1(delta=1)`), `dbeta1`, `dx_2` | `chrom=2` |
-| `dq1_2` ({jl}`q1[delta=2]`{py}`q1(delta=2)`), `dbeta1_2`, `dx_3` | `chrom=3` |
-| {jl}`q1[J1=1]`{py}`q1(J1=1)`, `h2200` | `order=3` |
-| {jl}`q1[delta=1, J1=1]`{py}`q1(delta=1, J1=1)` | `order=4` |
+| `dq1` ({jl}`q1[delta=1]`{py}`q1(delta=1)`) | `chrom=1` |
+| `dq1_2` ({jl}`q1[delta=2]`{py}`q1(delta=2)`) | `chrom=2` |
+| {jl}`q1[J1=1]`{py}`q1(J1=1)` | `order=3` |
+| {jl}`q1[delta=1, J1=1]`{py}`q1(delta=1, J1=1)` | `order=3, chrom=1` |
+| {jl}`qspin[J1=1]`{py}`qspin(J1=1)` | `order=2` |
+| {jl}`etac[J1=1]`{py}`etac(J1=1)` | `order=2, chrom=1` |
 
-In general, an n-th derivative with respect to δ needs `chrom` of at least n+1 (for the orbit and
-the dispersion, n). With derivatives with respect to the actions too, it needs `order` of at least
-n+1, plus 2 for each of them. Asking for a derivative that the truncation does not resolve is an
-error that says which order is needed.
-
-Without `order` and `chrom`, `twiss` uses the lowest orders that the requested columns need:
-`twiss(fodo, cols=["dx_2"])` uses `chrom=2`, and `twiss(fodo, cols=["h3000"])` `order=2`.
-Summary values are not columns, so for the chromaticities alone give `chrom`, as above.
+Asking for a derivative that the truncation does not resolve is an error that says what is needed.
 
 The maps can also be expanded in deviations of parameters of the lattice, e.g. a magnet
 strength: all of these quantities are then Taylor series in the parameters too, see
@@ -364,8 +356,8 @@ no radiation damping. Radiation damping is turned on per element with `rad_dampi
 [Integration Steps and Slices](#track.steps)), and then also gives the summary values `damp1`,
 `damp2`, `damp3`.
 
-As the chromatic quantities need a beam without synchrotron motion, `twiss(fodorf, chrom=2)` is an
-error. `twiss(fodorf, chrom=2, rf_on=false)` computes them with the RF cavities turned off.
+As the chromatic quantities need a beam without synchrotron motion, `twiss(fodorf, chrom=1)` is an
+error. `twiss(fodorf, chrom=1, rf_on=false)` computes them with the RF cavities turned off.
 
 (twiss.spin)=
 ## Spin
