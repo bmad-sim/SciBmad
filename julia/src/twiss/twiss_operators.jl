@@ -1132,8 +1132,9 @@ function _make_ri_lin!(twi, cache)
   ci = cache.persistent_cmap[:ci] 
   rc = twi.r_and_tunes[1]
   r = real(c ∘ rc ∘ ci)
+  isnothing(r.q) || NNF.setquat!(r.q, q=I) # (h is orbital: all maps here have the spin part 1)
   cache.persistent_map[:r] = r
-  r_lin = zero(r)
+  r_lin = one(r)
   tmp = zero(r.v[1])
 
    # Gets the linear part but retains nonlinear parameter dependence
@@ -1202,12 +1203,7 @@ function _make_h!(j, twi, cache)
     cache.map[:a1i] = inv(a1)
   end
   a1i = cache.map[:a1i]
-  if !haskey(cache.persistent_map, :tmp1)
-    cache.persistent_map[:tmp1] = zero(twi.fac[j].a)
-  end
-  a1_lin = cache.persistent_map[:tmp1]
-  NNF.clear!(a1_lin)
-  NNF.setray!(a1_lin.v, v_matrix=I) 
+  a1_lin = one(a1)
   NNF.setray!(a1_lin.v, v_matrix=NNF.jacobian(a1, NNF.HVARS))
   if ndiffs(twi) > 6
     # With GTPSA parameters the Courant-Snyder map depends on them (not on δ): h as a Taylor
@@ -1233,8 +1229,7 @@ function _make_h!(j, twi, cache)
   end
   
   half = a1 ∘ a2 ∘ r ∘ a2i ∘ a1i ∘ a1_lin
-  NNF.clear!(a1_lin)
-  NNF.setray!(a1_lin.v, v_matrix=I) 
+  a1_lin = one(a1)
   NNF.setray!(a1_lin.v, v_matrix=inv(NNF.jacobian(a1, NNF.HVARS)))
 
   exphc = ci ∘ ri_lin ∘ a1_lin ∘ half ∘ c  
