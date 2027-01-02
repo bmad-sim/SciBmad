@@ -2,8 +2,9 @@
 #
 # The knobs are set to value + GTPSA parameter, every TwissExpr used is computed with one twiss
 # call (only the columns and rows used), each quantity is reduced to a Taylor series in the knobs
-# alone (a parameter-only Descriptor), and the expression trees are evaluated with these. The
-# lattice is always restored.
+# alone (a parameter-only Descriptor), and the expression trees are evaluated with these. The knobs are
+# set in a withvalues of Beamlines (_with_knobs): only the task that does it sees them, and the lattice
+# itself does not change. So several tasks can evaluate expressions of one lattice at the same time.
 #
 # Truncation orders: without derivatives in knobs, those that the quantities need (_col_orders). For a
 # quantity that needs the total order v and derivatives of total order n in the knobs, all six
@@ -135,14 +136,30 @@ end
 
 _seed_index(st::_EvalState, k::Knob) = findfirst(s -> _sameknob(s, k), st.seeds)
 
-_scalarize_knob!(obj) = nothing
-_scalarize_knob!(obj::LatElement) = (scalarize!(obj); nothing)
-function _scalarize_knob!(obj::Controller)
-  for (target, _) in keys(obj.fcns)
-    _scalarize_knob!(target)
+# f() with the knobs set to x, only for this task. What is not in the lattice (function knobs, properties of the user's
+# own objects) cannot be scoped: it is set back afterwards
+function _with_knobs(f, knobs, x)
+  return withvalues() do
+    # (all are read before one is set: a function knob can read what another one sets)
+    old = [isnothing(k.prop) ? _knob_value(k) : getproperty(k.obj, k.prop) for k in knobs]
+    try
+      for (k, x0) in zip(knobs, old) # (an entry is set in a copy of its vector)
+        k.index != 0 && getproperty(k.obj, k.prop) === x0 && setproperty!(k.obj, k.prop, copy(x0))
+      end
+      foreach(_setknob!, knobs, x)
+      f()
+    finally
+      for (k, x0) in zip(knobs, old)
+        isnothing(k.prop) ? k.set(x0) : _in_lattice(k.obj) || setproperty!(k.obj, k.prop, x0)
+      end
+    end
   end
-  return
 end
+_in_lattice(obj) = obj isa Union{LatElement,Context,Controller,Beamline,Branch,Lattice}
+
+# The values and derivatives (_evaluate) with the knobs set to x
+_evaluate_at(exprs, knobs, x, jac; kwargs...) =
+  _with_knobs(() -> _evaluate(exprs, knobs, jac; kwargs...), knobs, _knob_values(knobs, x))
 
 # An error if a Controller gives another lattice when it is set again to the same values: one that changes the present
 # values of its parameters. (An evaluation sets the knobs several times. In a withvalues, so that nothing is changed)
@@ -377,9 +394,11 @@ end
 
 # Values of the expressions and, if jac, their derivatives in the knobs vary. known: values of
 # leaves computed already (of whole sources, by a batched run), whose sources are not run.
+# fidelity: see _at_level.
 # (@constprop: with complex_ok=false, inference then knows the values are real)
 Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{Knob},
-                                               jac::Bool; complex_ok::Bool=false, known=nothing)
+                                               jac::Bool; complex_ok::Bool=false, known=nothing,
+                                               fidelity=nothing)
   for e in exprs
     e isa Union{LatticeExpr,Real} || error(LazyString(
       lazy"Expected expressions (LatticeExpr), got a $(typeof(e)). (A vector of expressions ",
@@ -422,58 +441,31 @@ Base.@constprop :aggressive function _evaluate(exprs::Vector{Any}, vary::Vector{
   x0 = Float64[_knob_value(k) for k in seeds]
   st = _EvalState(seeds, x0, nothing, IdDict{Any,Any}(), IdDict{Any,Any}())
   isnothing(known) || merge!(st.vals, known)
-  desc_old = GTPSA.desc_current
-  pzero = nothing
-  try
+  function run(D)
+    pzero = isnothing(st.pvars) ? nothing : zero(st.pvars[1])
+    for g in c.groups
+      !isnothing(known) && haskey(known, first(g.leaves)) && continue
+      _run_group!(st, _at_level(g.src, fidelity), g.leaves, D, pzero)
+    end
+    for g in c.getters
+      st.vals[g] = _to_p(g.f(), (0, 0, 0, 0, 0, 0), pzero)
+    end
+  end
+  # (withdesc: numbers next to a TPS get its Descriptor, only for this task)
+  GTPSA.withdesc() do
     if n > 0
       st.pvars = vars(Descriptor(length(orders), n; no=orders))
-      pzero = zero(st.pvars[1])
       po = max(n, maximum(orders))
       D = Descriptor(6, V; np=length(orders), po, ko=po, to=V, no=[fill(V, 6); orders])
-      GTPSA.desc_current = D
-      dk = prms(D)
+      GTPSA.withdesc(D) do
+        _with_knobs(seeds, x0 .+ prms(D)) do
+          _check_overwritten(seeds)
+          run(D)
+        end
+      end
     else
-      D = orders_needed
+      withvalues(() -> run(orders_needed)) # (a function of the user can set something in the lattice)
     end
-    # Vectors with varied entries hold the Taylor series in copies, and get the original back
-    saved = Tuple{Any,Symbol,Any}[]
-    try
-      for (i, k) in enumerate(seeds)
-        if k.index != 0 && !any(s -> s[1] === k.obj && s[2] === k.prop, saved)
-          a = getproperty(k.obj, k.prop)
-          push!(saved, (k.obj, k.prop, a))
-          setproperty!(k.obj, k.prop, copyto!(similar(a, typeof(x0[i] + dk[i])), a))
-        end
-      end
-      for (i, k) in enumerate(seeds)
-        _setknob!(k, x0[i] + dk[i])
-      end
-      _check_overwritten(seeds)
-      for g in c.groups
-        !isnothing(known) && haskey(known, first(g.leaves)) && continue
-        _run_group!(st, g.src, g.leaves, D, pzero)
-      end
-      for g in c.getters
-        st.vals[g] = _to_p(g.f(), (0, 0, 0, 0, 0, 0), pzero)
-      end
-    finally
-      # (with D still current: a number set next to a TPS is converted with the current one)
-      for (i, k) in enumerate(seeds)
-        k.index == 0 && _setknob!(k, x0[i])
-        _scalarize_knob!(k.obj)
-      end
-      for (obj, prop, a) in saved
-        setproperty!(obj, prop, a)
-      end
-      # A function knob may have set parameters of any element (which then hold Taylor series)
-      if any(k -> isnothing(k.prop), seeds)
-        for g in c.groups, bl in _source_beamlines(g.src), ele in bl.line
-          scalarize!(ele)
-        end
-      end
-    end
-  finally
-    GTPSA.desc_current = desc_old
   end
   # Complex values (e.g. h terms) are values (complex_ok), but not residuals of a match
   rs = Any[_peval(e, st) for e in exprs]
@@ -500,6 +492,12 @@ end
 
 # The keywords of a source that a fidelity level (see CMAES) can set
 _fidelity_keys(src) = ()
+# The source with the keywords of the fidelity level that it takes
+function _at_level(src, fidelity)
+  keys_ = isnothing(fidelity) ? () : filter(k -> k in _fidelity_keys(src), keys(fidelity))
+  isempty(keys_) && return src
+  return typeof(src)(getfield(src, :bl), merge(getfield(src, :kwargs), Dict{Symbol,Any}(k => fidelity[k] for k in keys_)))
+end
 
 # The sources of the expressions exprs
 function _sources(exprs)
@@ -525,7 +523,7 @@ end
 
 # The values of the expressions for each candidate X[c, :] of the knobs (rows of vals), and
 # whether they could be computed (ok[c]). Sources that batch (_run_group_batch) are run once for
-# all candidates, the others once per candidate. The knobs are set back afterwards. fidelity:
+# all candidates, the others once per candidate. The knobs do not change. fidelity:
 # keyword arguments that replace those of the sources that take them, during the evaluation
 function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMatrix;
                          fidelity=nothing)
@@ -541,49 +539,32 @@ function _evaluate_batch(exprs::Vector{Any}, knobs::Vector{Knob}, X::AbstractMat
   end
   n = size(Xw, 1)
   known = [IdDict{Any,Any}() for _ in 1:n]
-  x0 = Float64[_knob_value(k) for k in knobs]
   vals = fill(NaN, n, length(exprs))
   ok = fill(true, n)
-  saved = Tuple{Dict{Symbol,Any},Symbol,Any}[] # (the keyword arguments replaced, and the old ones)
-  try
-    if !isnothing(fidelity)
-      _check_fidelity(exprs, fidelity)
-      for g in c.groups, k in keys(fidelity)
-        k in _fidelity_keys(g.src) || continue
-        kw = getfield(g.src, :kwargs)
-        push!(saved, (kw, k, get(kw, k, _NoValue())))
-        kw[k] = fidelity[k]
-      end
-    end
-    for g in c.groups
-      b = _run_group_batch(g.src, g.leaves, knobs, Xw)
-      isnothing(b) && continue
-      for k in 1:n
-        merge!(known[k], b[k])
-      end
-    end
+  isnothing(fidelity) || _check_fidelity(exprs, fidelity)
+  for g in c.groups
+    b = _run_group_batch(_at_level(g.src, fidelity), g.leaves, knobs, Xw)
+    isnothing(b) && continue
     for k in 1:n
-      v = try
-        setknobs!(knobs, view(Xw, k, :))
-        _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k])[1]
-      catch err
-        err isa InterruptException && rethrow()
-        ok[k] = false
-        continue
+      merge!(known[k], b[k])
+    end
+  end
+  for k in 1:n
+    v = try
+      _with_knobs(knobs, view(Xw, k, :)) do
+        _evaluate(exprs, Knob[], false; complex_ok=true, known=known[k], fidelity)[1]
       end
-      eltype(v) <: Real || error("An expression is complex (e.g. an h term): it needs `abs`, " *
-                                 "`real` or `imag` of it")
-      vals[k, :] .= v
+    catch err
+      err isa InterruptException && rethrow()
+      ok[k] = false
+      continue
     end
-  finally
-    setknobs!(knobs, x0)
-    for (kw, k, v) in reverse(saved)
-      v isa _NoValue ? delete!(kw, k) : (kw[k] = v)
-    end
+    eltype(v) <: Real || error("An expression is complex (e.g. an h term): it needs `abs`, " *
+                               "`real` or `imag` of it")
+    vals[k, :] .= v
   end
   return vals, ok
 end
-struct _NoValue end
 
 # A source that batches: the values of its leaves for each candidate X[c, :] of the knobs, from
 # one run; nothing for the others
@@ -611,11 +592,13 @@ Not exported, because DifferentiationInterface exports a function of the same na
 The current values of the expressions ([`LatticeExpr`](@ref)s) `exprs` and their exact derivatives
 in the `knobs` ([`Knob`](@ref)s, or `obj => :property` pairs): `jacobian[i, j]` is the derivative of
 `exprs[i]` (in the order of `vec(exprs)`) in `knobs[j]`. For a single expression, the value and its
-gradient are returned. With `x`, the knobs are first set to the values `x` (and stay there).
+gradient are returned. With `x`, they are those at the values `x` of the knobs.
+
+The lattice does not change, and several tasks can call it at the same time.
 
 The derivatives are computed by automatic differentiation: the knobs are made parameters of the
 truncated power series (GTPSA) of one `twiss` call per [`lz_twiss`](@ref), with the truncation
-orders the expressions need, and the knobs are set back to their values afterwards.
+orders the expressions need.
 """
 function value_and_jacobian(e::Union{LatticeExpr,Real}, knobs)
   vals, J = _evaluate(Any[e], _knobs(knobs), true; complex_ok=true)
@@ -626,8 +609,8 @@ function value_and_jacobian(e::AbstractArray, knobs)
   return reshape(vals, size(e)), J
 end
 function value_and_jacobian(e, knobs, x)
-  setknobs!(knobs, x)
-  return value_and_jacobian(e, knobs)
+  ks = _knobs(knobs)
+  return _with_knobs(() -> value_and_jacobian(e, ks), ks, _knob_values(ks, x))
 end
 
 """
@@ -637,9 +620,10 @@ Sets the `knobs` to the values `x` (a periodic knob to its value wrapped into it
 """
 function setknobs!(knobs, x)
   ks = _knobs(knobs)
-  length(ks) == length(x) || error(lazy"$(length(ks)) knobs but $(length(x)) values")
-  for (k, xk) in zip(ks, x)
-    _setknob!(k, _wrap(k, xk))
-  end
+  foreach(_setknob!, ks, _knob_values(ks, x))
   return knobs
+end
+function _knob_values(knobs, x)
+  length(knobs) == length(x) || error(lazy"$(length(knobs)) knobs but $(length(x)) values")
+  return map(_wrap, knobs, x)
 end

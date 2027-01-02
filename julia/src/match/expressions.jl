@@ -104,13 +104,9 @@ function _setknob!(k::Knob, v)
     # An entry of a vector: in place if the vector can hold v, else in a copy that can
     a = getproperty(k.obj, k.prop)
     T = promote_type(eltype(a), typeof(v))
-    if T === eltype(a)
-      a[k.index] = v
-    else
-      b = T[x + zero(v) for x in a] # (next to a TPS v: TPSs of its TPSA)
-      b[k.index] = v
-      setproperty!(k.obj, k.prop, b)
-    end
+    b = T === eltype(a) ? a : T[x + zero(v) for x in a] # (next to a TPS v: TPSs of its TPSA)
+    b[k.index] = v
+    setproperty!(k.obj, k.prop, b) # (also if it is a: a Controller then sets its elements)
   end
   return nothing
 end
@@ -226,7 +222,7 @@ const _TWISS_SUMMARY = (:q1, :q2, :q3, :etac, :alphac, :qspin, :damp1, :damp2, :
 
 # A quantity of a source (a lazily computed result, such as a TwissExpr). A source has
 # _source(leaf), _source_inputs (its keyword arguments that are expressions, computed first),
-# _source_orders (the orders it needs, see _col_orders), _source_beamlines, _leaf_vector and
+# _source_orders (the orders it needs, see _col_orders), _leaf_vector and
 # _run_group! (engine.jl)
 abstract type _Leaf <: LatticeExpr end
 
@@ -247,7 +243,6 @@ end
 
 _source(l::_TwissLeaf) = l.tw
 _source_inputs(tw::TwissExpr) = values(getfield(tw, :kwargs))
-_source_beamlines(tw::TwissExpr) = (getfield(tw, :bl),)
 _leaf_vector(::TwissExpr) = _TwissLeaf[]
 
 Base.propertynames(tw::TwissExpr) = [_TWISS_SUMMARY..., :dq1, :dq2,

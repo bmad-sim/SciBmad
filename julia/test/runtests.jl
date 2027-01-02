@@ -1977,15 +1977,18 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
     k = Knob(get1, set1; lower=-0.5, upper=0.5, periodic=true)
     w = -0.5 + mod(0.55 + 0.5, 1)
     prob = SciBmad.OptimizeProblem(vary=[k]; targets, minimize=[tw.beta1[1]])
+    k0 = get1()
     f, g = value(prob, [0.55])
-    @test get1() === w && (f, g) == value(prob, [w])
+    @test get1() === k0 && (f, g) == value(prob, [w])
+    setknobs!(prob, [0.55])
+    @test get1() === w
     @test f ≈ value(prob, [-0.45])[1] && isapprox(g, value(prob, [-0.45])[2]; atol=1e-14)
     set1(-0.45)
     F, G = value(prob, [0.55; w; 1.55;;])
     @test F[1, :] == F[2, :] && G[1, :] == G[2, :]
     @test F[3, :] ≈ F[2, :] && isapprox(G[3, :], G[2, :]; atol=1e-14)
     @test get1() == -0.45 # (set back)
-    value(prob, [0.1]) # (unchanged inside the bounds: 0.1 + 0.5 - 0.5 is not 0.1)
+    setknobs!(prob, [0.1]) # (unchanged inside the bounds: 0.1 + 0.5 - 0.5 is not 0.1)
     @test get1() === 0.1
       # (mod(-1e-17, 1.0) rounds up to the period: the result is the lower bound)
     @test SciBmad._wrap(Knob(get1, set1; lower=0, upper=1, periodic=true), -1e-17) === 0.0
@@ -2335,6 +2338,125 @@ include(joinpath(pkgdir(SciBmad), "test", "wrapped_tpsa.jl"))
       @test all(isapprox.([value(ex) for ex in exprs], uniform, rtol=1e-9))
       @test all(isapprox.(value.(exprs), uniform, rtol=1e-9))
     end
+  end
+
+  @testset "Simultaneous evaluations and optimizations of one lattice" begin
+      # Every kind of knob: of an element (placed twice, captured by a DefExpr), a variable of the context, an entry
+      # of a vector there, a length, a Controller, functions with values of their own, an object of the user. In
+      # another process with several threads; the numbers must be those of one call after the other
+    code = """
+      using SciBmad
+      using SciBmad: value_and_jacobian, OptimizeProblem, residuals_and_jacobian
+      mutable struct Mine; k::Any; end
+      mine, own = Mine(0.0), Any[0.0]
+      qf = Quadrupole(Kn1=0.36, L=0.5); d = Drift(L=1.0); qs = Sextupole(Kn2=DefExpr(c -> c.s[2]), L=0.2)
+      qd = Quadrupole(Kn1=DefExpr(() -> -qf.Kn1 + mine.k), L=0.5); dc = Drift(L=DefExpr(c -> 0.5 + c.dl))
+      b = SBend(L=1.0, angle=pi/24)
+      ring = Beamline([qf, d, b, qs, qd, d, b, dc, qf, d, b, qd, d, b]; species_ref=Species("electron"), E_ref=5e9, context=Context(dl=0.0, s=[0.0, 1.0]))
+      c = ring.context
+      ctl = Controller((ring.line[5], :Ks1) => (ele; x) -> x; vars=(; x=0.0))
+      vec = Controller((ring.line[12], :Ks1) => (ele; s) -> s[1], (qs, :Ks2) => (ele; s) -> s[2]; vars=(; s=[0.0, 0.0]))
+      state() = (copy(vec.s), ring.line[12].Ks1, qs.Ks2, qf.Kn1, ring.line[9].Kn1, qd.Kn1, d.L, c.dl, copy(c.s), ctl.x, ring.line[5].Ks1, mine.k, own[1], qs.x_offset)
+      t, u = lz_twiss(ring; rf_on=false), lz_twiss(ring; rf_on=false, delta0=1e-3)
+      e = [t.q1, t.q2, u.q1, t.dbeta1[4], t.beta1[6]]
+      kinds = [[@knob(qf.Kn1)], [@knob(c.dl), @knob(qf.Kn1)], [@knob(c.s[2]), @knob(c.dl)], [@knob(d.L)], [@knob(ctl.x), @knob(c.s)], [@knob(vec.s)],
+               [@knob(mine.k), @knob(qf.Kn1)], [Knob(() -> own[1], v -> (own[1] = v; qs.x_offset = v/10))]]
+      before = state()
+      calls = [(k, [SciBmad._knob_value(j) for j in SciBmad._knobs(k)] .+ i*1e-3) for k in kinds for i in 1:4]
+      f((k, x)) = value_and_jacobian(e, k, x)
+      serial = map(f, calls)
+      isequal(state(), before) || error("the lattice was changed: ", state(), before)
+      allunique(serial) || error("the calls do not differ")
+        # (against the values set in the lattice, and the derivatives of these)
+      set(k, x) = (x0 = [SciBmad._knob_value(j) for j in SciBmad._knobs(k)]; setknobs!(k, x); tw = twiss(ring; rf_on=false, at=[]); w = [scalar(tw.q1), scalar(tw.q2), scalar(twiss(ring; rf_on=false, delta0=1e-3, at=[]).q1)]; setknobs!(k, x0); w)
+      for ((k, x), (v, J)) in zip(calls, serial)
+        w = set(k, x)
+        D = reduce(hcat, [(set(k, x .+ 1e-5 .* (eachindex(x) .== j)) .- set(k, x .- 1e-5 .* (eachindex(x) .== j)))./2e-5 for j in eachindex(x)])
+        isapprox(v[1:3], w; rtol=1e-11) && isapprox(J[1:3, :], D; rtol=1e-6, atol=1e-8) || error("not those of the lattice with these values: ", [k_.name for k_ in SciBmad._knobs(k)], " ", v[1:3] .- w, " ", J[1:3, :], " ", D)
+      end
+      isequal(state(), before) || error("the lattice was not set back")
+        # (the last two kinds are not in the lattice: one task at a time)
+      private = 1:4*(length(kinds)-2)
+      for _ in 1:3
+        tasks = [Threads.@spawn f(x) for x in calls[private]]
+        isequal(fetch.(tasks), serial[private]) || error("evaluations differ from the serial ones: ", [i for (i, (a, b)) in enumerate(zip(fetch.(tasks), serial[private])) if !isequal(a, b)])
+      end
+      isequal(state(), before) || error("the lattice was changed by simultaneous calls")
+        # Optimizations from several starts, with different targets
+      solve(g, solver, second=Knob(c, :dl; lower=-0.2, upper=0.3)) = (r = optimize!(; vary=[Knob(qf, :Kn1; lower=0.2, upper=0.5), second],
+                                        targets=[t.q1 == g, t.q2 == g - 0.02], solver, maxiter=8, set_knobs=false); (r.x0, r.x, r.values, r.iterations))
+      jobs = Any[(g, s) for g in (0.14, 0.15, 0.16) for s in (GN(), LM(), CMAES(rng=SciBmad.Random.Xoshiro(1)))]
+      serial = [solve(j...) for j in jobs]
+      isequal(fetch.([Threads.@spawn solve(j...) for j in jobs]), serial) || error("optimizations differ from the serial ones")
+      isequal(state(), before) || error("the lattice was changed by an optimization")
+      print(Threads.nthreads(), " ok")
+      """
+    @test read(`$(Base.julia_cmd()) -t 4 --project=$(Base.active_project()) -e $code`, String) == "4 ok"
+
+    qf, qd, d = Quadrupole(Kn1=0.36, L=0.5), Quadrupole(Kn1=-0.35, L=0.5), Drift(L=1.0)
+    mk() = Beamline([qf, d, qd, d]; species_ref=Species("electron"), E_ref=5e9)
+    bl = mk()
+    t = lz_twiss(bl; rf_on=false)
+    vary = [@knob(qf.Kn1), @knob(qd.Kn1)]
+    goal = value([t.q1, t.q2]) .+ 0.01
+    prob = SciBmad.OptimizeProblem(; vary, targets=[t.q1 == goal[1], t.q2 == goal[2]])
+      # The knobs are set at the end, or not
+    for solver in (GN(), LM())
+      res = optimize!(prob; solver, set_knobs=false)
+      @test res.converged && (qf.Kn1, qd.Kn1) === (0.36, -0.35)
+      setknobs!(prob, res.x)
+      @test value([t.q1, t.q2]) ≈ goal
+      setknobs!(prob, res.x0)
+    end
+    @test SciBmad.residuals(prob, [0.37, -0.36]) ≈ SciBmad.residuals_and_jacobian(prob, [0.37, -0.36])[1] && SciBmad.penalty(prob, [9.0, 9.0]) == Inf
+    @test (qf.Kn1, qd.Kn1) === (0.36, -0.35)
+      # An error: the lattice as before
+    fails = lazy(() -> (qf.Kn1 = 0.5; error("in the getter")))
+    @test_throws "in the getter" optimize!(; vary, targets=[t.q1 == goal[1], fails == 0.4])
+    @test (qf.Kn1, qd.Kn1) === (0.36, -0.35)
+      # Function knobs that share something (the common and the difference mode of two quadrupoles, each keeps the other one):
+      # the derivatives are those of the two quadrupoles by the chain rule
+    mean_, half = Knob(() -> (qf.Kn1 + qd.Kn1)/2, v -> (h = (qf.Kn1 - qd.Kn1)/2; qf.Kn1 = v + h; qd.Kn1 = v - h)),
+                  Knob(() -> (qf.Kn1 - qd.Kn1)/2, v -> (m = (qf.Kn1 + qd.Kn1)/2; qf.Kn1 = m + v; qd.Kn1 = m - v))
+    J = value_and_jacobian([t.q1, t.q2], vary)[2]
+    @test value_and_jacobian([t.q1, t.q2], [mean_, half])[2] ≈ J*[1 1; 1 -1] && (qf.Kn1, qd.Kn1) === (0.36, -0.35)
+    @test optimize!(; vary=[mean_, half], targets=[t.q1 == goal[1], t.q2 == goal[2]], set_knobs=false).converged
+      # What is not in the lattice is set back, also after an error
+    x = Any[0.0]
+    own = Knob(() -> x[1], v -> (x[1] = v; qd.x_offset = v))
+    fails = lazy(() -> error("in the getter"))
+    @test_throws "in the getter" value_and_jacobian([t.q1, fails], [own], [0.01])
+    @test x[1] === 0.0
+      # A wrong number of values, or an error in the setter, is not a lattice without solution
+    @test_throws "2 knobs but 1 values" value(prob, [0.36])
+    @test_throws "2 knobs but 1 values" SciBmad.penalty(prob, [0.36])
+    @test_throws "in the setter" value(SciBmad.OptimizeProblem(vary=Knob(() -> 0.0, v -> error("in the setter")), targets=[t.q1 == 0.1]), [0.1])
+      # An interrupt at any evaluation: the best values so far, or no change
+    for solver in (GN(reuse_jacobian=false), LM(reuse_jacobian=false)), set_knobs in (true, false)
+      reached = Float64[]
+      for n in 2:4
+        calls = Ref(0)
+        interrupts = lazy(() -> ((calls[] += 1) == n && throw(InterruptException()); 0.0))
+        @test_throws InterruptException optimize!(; vary, targets=[t.q1 == goal[1], t.q2 + interrupts == goal[2]], solver, set_knobs)
+        push!(reached, sum(abs2, value([t.q1, t.q2]) .- goal))
+        setknobs!(vary, [0.36, -0.35])
+      end
+      @test set_knobs ? issorted(reached; rev=true) && reached[end] < 1e-6*reached[1] : allequal(reached)
+    end
+
+      # A callback sees and changes the lattice itself; the fidelity levels do not change the source
+    seen, k0 = Float64[], qf.Kn1
+    res = optimize!(vary=Knob(qf, :Kn1; lower=0.35, upper=0.37), minimize=(t.q1 - 0.05)^2, solver=CMAES(), maxiter=2,
+                    callback=r -> (push!(seen, qf.Kn1); qd.x_offset = 1e-3))
+    @test seen == [k0, k0] && qd.x_offset == 1e-3 && qf.Kn1 == res.x[1]
+      # A deferred expression stays when an evaluation makes the parameter a knob
+    q = Quadrupole(Kn1=DefExpr(() -> qf.Kn1), L=0.5)
+    u = lz_twiss(Beamline([q, d, qd, d]; species_ref=Species("electron"), E_ref=5e9); rf_on=false)
+    qf.Kn1 = 0.36
+    x = [u.q1 == 0.1]
+    @test SciBmad.residuals(SciBmad.OptimizeProblem(; vary=[Knob(qd, :Kn1)], targets=x), [-0.34]) isa Vector && q.Kn1 == 0.36
+    qf.Kn1 = 0.35
+    @test q.Kn1 == 0.35
   end
 
   @testset "z without synchrotron motion" begin

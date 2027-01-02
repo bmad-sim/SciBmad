@@ -207,11 +207,10 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
 - Engine (`_evaluate_once`): collect the leaves per `TwissExpr` (dependencies such as
   `a_initial=tw.a[end]` first); the knobs that carry derivatives are those varied (order 1) plus
   those of `deriv` (their own orders); one Descriptor for all `twiss` calls with **all six
-  variables at order v+n** (v: the largest order a quantity needs, `_col_order`/`_leaf_order`; n:
-  the total order in the knobs), which uses the single-tracking path of `twiss`; set `GTPSA.desc_current`, set each knob
-  to value + parameter, one `twiss(...; at, cols, tpsa)` per `TwissExpr`, then in
-  `finally` set the numbers back (with the Descriptor still current), `scalarize!` the elements
-  touched and restore `desc_current`. Each leaf is reduced to a Taylor series in the knobs alone
+  variables at order v+n** (v: the largest total order a quantity needs, `_leaf_orders`; without knobs the orders of the quantities; n:
+  the total order in the knobs), which uses the single-tracking path of `twiss`. In a `GTPSA.withdesc` and a
+  `withvalues` (`_with_knobs`: only this task sees them, nothing in the lattice changes; Dec 2026) set each knob
+  to value + parameter, and one `twiss(...; at, cols, tpsa)` per `TwissExpr`. Each leaf is reduced to a Taylor series in the knobs alone
   (`_to_p`: the part without phase space dependence, in a parameter-only Descriptor), and the
   trees are evaluated with these (`_peval`); `deriv` is `GTPSA.deriv` there.
 - Rows: a location is (beamline index, step); the end of an element is the beginning of the next
@@ -292,9 +291,9 @@ Sections quoted by name ("Verification", "twiss 4.", ...) are in the core or in 
   for its damping scale, so a knob in volts (dq3/dV ~ 1e-8) took 45 evaluations instead of 4;
   the bounds are now relative to the largest entry (Nov 23 2026, test "the units of the unknowns
   do not change the iteration"). `value(prob, x)`, `value_and_jacobian` and
-  `penalty` leave the knobs at `x` (documented in `optimize.md`).
-- A knob on a parameter set to a deferred expression replaces the expression by a constant, also
-  in `value`/`value_and_jacobian` (maintainer, Nov 22 2026: making it a knob sets it, as
+  `penalty` do not change the knobs (since 0.10).
+- A knob on a parameter set to a deferred expression replaces the expression by a constant in
+  `optimize!` and `setknobs!` (until 0.9 also in `value`/`value_and_jacobian`; maintainer, Nov 22 2026: making it a knob sets it, as
   `qf.Kn1 = 0.38` does, which breaks the dependence by design; not a bug). On an element that is
   in no Beamline it errors only because DEFAULT_CONTEXT lacks the variable. Setting a number into
   a parameter group that held a `DefExpr` stores a constant `DefExpr`, so `rawget(...) isa
