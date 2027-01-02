@@ -3,7 +3,7 @@ throwunreachable() = error("Unreachable error hit, please submit a minimal worki
 @inline _index(j, twi, cache, ::Val{as_tps}) where {as_tps} = twi.index[j]
 @inline _name(j, twi, cache, ::Val{as_tps})  where {as_tps} = twi.name[j]
 @inline _kind(j, twi, cache, ::Val{as_tps})  where {as_tps} = twi.kind[j]
-@inline _s(j, twi, cache, ::Val{as_tps})     where {as_tps} = as_tps ? twi.s[j] : scalar(twi.s[j]) # a TPS for parametric lengths
+@inline _s(j, twi, cache, ::Val{as_tps})     where {as_tps} = as_tps ? twi.s[j] : TI.scalar(twi.s[j]) # a TPS for parametric lengths
 
 @inline _a(j, twi, cache, ::Val{false}) = NNF.jacobian(twi.fac[j].a, NNF.VARS_CPARAM)
 @inline _a(j, twi, cache, ::Val{true}) = twi.fac[j].a
@@ -13,7 +13,7 @@ throwunreachable() = error("Unreachable error hit, please submit a minimal worki
 @inline _a1(j, twi, cache, ::Val{true}) = twi.fac[j].a1
 @inline _a2(j, twi, cache, ::Val{false}) = NNF.jacobian(twi.fac[j].a2, NNF.VARS_CPARAM)
 @inline _a2(j, twi, cache, ::Val{true}) = twi.fac[j].a2
-@inline _as(j, twi, cache, ::Val{false}) = scalar.(twi.fac[j].as.q)
+@inline _as(j, twi, cache, ::Val{false}) = TI.scalar.(twi.fac[j].as.q)
 @inline _as(j, twi, cache, ::Val{true}) = twi.fac[j].as
 
 #NOTE: the H's and B's essentially define the structure of the lattice functions (LFs)
@@ -235,7 +235,7 @@ function _gammac(j, twi, cache, ::Val{as_tps}) where {as_tps}
   if haskey(cache.float, :gammac)
     return cache.float[:gammac]
   elseif haskey(cache.tps, :gammac)
-    return as_tps ? cache.tps[:gammac] : scalar(cache.tps[:gammac])
+    return as_tps ? cache.tps[:gammac] : TI.scalar(cache.tps[:gammac])
   elseif !haskey(cache.map, :H1) && !haskey(cache.matrix, :H1)
     _H1(j, twi, cache, Val{as_tps}())
   end
@@ -248,7 +248,7 @@ function _gammac(j, twi, cache, ::Val{as_tps}) where {as_tps}
     H1 = cache.map[:H1]
     gammac = TI.cutdiff(sqrt(TI.divdiff(H1.v[1], 1)), 1)
     cache.tps[:gammac] = gammac
-    return as_tps ? gammac : scalar(gammac)
+    return as_tps ? gammac : TI.scalar(gammac)
   else
     throwunreachable()
   end
@@ -270,7 +270,7 @@ function _ckl(j, twi, cache, ::Val{as_tps}, kl) where {as_tps}
   if haskey(cache.float, sym)
     return cache.float[sym]
   elseif haskey(cache.tps, sym)
-    return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+    return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   elseif !haskey(cache.float, :gammac) && !haskey(cache.tps, :gammac)
     _gammac(j, twi, cache, Val{as_tps}())
   end
@@ -300,7 +300,7 @@ function _ckl(j, twi, cache, ::Val{as_tps}, kl) where {as_tps}
     cache.tps[:c21] = c21
     cache.tps[:c12] = c12
     cache.tps[:c22] = c22
-    return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+    return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   else
     throwunreachable()
   end
@@ -323,7 +323,7 @@ function _rik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
   if haskey(cache.matrix, :rmat)
     return cache.matrix[:rmat][i, k]
   elseif haskey(cache.tps, sym)
-    return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+    return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   end
   m = twi.transfer[j]
   if !iscoasting(twi) && ndiffs(twi) == 6
@@ -348,7 +348,7 @@ function _rik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
     end
     cache.tps[_R_SYMS[6, 6]] = one(m.v[6])
   end
-  return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+  return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
 end
 
 # Without the terms that r_i6 lacks: r_iq is known where the product with the variable q is in the
@@ -368,7 +368,7 @@ function _mik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
   if haskey(cache.matrix, :mmat)
     return cache.matrix[:mmat][i, k]
   elseif haskey(cache.tps, sym)
-    return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+    return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   end
   m = twi.transfer[j]
   if !iscoasting(twi) && ndiffs(twi) == 6
@@ -401,7 +401,7 @@ function _mik(j, twi, cache, ::Val{as_tps}, i, k) where {as_tps}
     end
     cache.tps[_M_SYMS[6, 6]] = one(m.v[6])
   end
-  return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+  return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
 end
 
 # The coefficient of the variable k in t, to first order in the variables 1:nv, as a Taylor series
@@ -550,7 +550,7 @@ function _betak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) wher
   if haskey(cache.float, sym) 
     return cache.float[sym]
   elseif haskey(cache.tps, sym)
-    return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+    return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   elseif !haskey(cache.matrix, :N) && !haskey(cache.map, :N)
     _N(j, twi, cache, Val{as_tps}()) # Forces computation of N and storage in cache
   end
@@ -565,7 +565,7 @@ function _betak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) wher
     N = cache.map[:N]
     betak = TI.cutdiff(TI.divdiff(N.v[2*k-1], 2*k-1)^2, 2*k-1)
     cache.tps[sym] = betak
-    return as_tps ? betak : scalar(betak)
+    return as_tps ? betak : TI.scalar(betak)
   else
     throwunreachable()
   end
@@ -586,7 +586,7 @@ function _alphak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) whe
   if haskey(cache.float, sym) 
     return cache.float[sym]
   elseif haskey(cache.tps, sym)
-    return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+    return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   elseif !haskey(cache.matrix, :N) && !haskey(cache.map, :N)
     _N(j, twi, cache, Val{as_tps}()) # Forces computation of N and storage in cache
   end
@@ -601,7 +601,7 @@ function _alphak(j, twi::TwissInternal, cache::TwissCache, ::Val{as_tps}, k) whe
     N = cache.map[:N]
     alphak = -TI.cutdiff(TI.divdiff(N.v[2*k], 2*k-1)*TI.divdiff(N.v[2*k-1], 2*k-1), 2*k-1)
     cache.tps[sym] = alphak
-    return as_tps ? alphak : scalar(alphak)
+    return as_tps ? alphak : TI.scalar(alphak)
   else
     throwunreachable()
   end
@@ -632,13 +632,13 @@ function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if haskey(cache.float, sym)
     return cache.float[sym]
   elseif haskey(cache.tps, sym)
-    return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+    return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   end
 
   if k == 5 && iscoasting(twi)
-    as_tps || ndiffs(twi) > 6 || return scalar(twi.a0[j].v[5])
-    z = cache.tps[:z] = _coasting_z(j, twi)
-    return as_tps ? z : scalar(z)
+    as_tps || ndiffs(twi) > 6 || return TI.scalar(twi.a0[j].v[5])
+    z = cache.tps[:z] = TI.par(_coasting_z(j, twi), zeros(Int, nvars(twi))) + twi.z_start
+    return as_tps ? z : TI.scalar(z)
   end
 
   o = twi.a0[j].v[k]
@@ -655,22 +655,22 @@ function _orbit(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
       TI.seti!(vk, 0, k)
     end
     cache.tps[sym] = vk
-    return as_tps ? vk : scalar(vk)
+    return as_tps ? vk : TI.scalar(vk)
   else
-    cache.float[sym] = scalar(o)
-    return scalar(o)
+    cache.float[sym] = TI.scalar(o)
+    return TI.scalar(o)
   end
 end
 
-# z of the orbit of a coasting beam as a function of δ and of the parameters. factorise takes this dependence out of a
-# with the slip, and returns it in the last phase (for canonise = 0 only the part linear in δ, as a number). What is left
-# in a is that at the start, which has no meaning in the a of a ring, and what the row has more
+# z of a coasting beam (without that given at the start) as a function of δ, the amplitudes and the parameters. factorise
+# takes this dependence out of a, and returns it in the last phase (for canonise = 0 only the part linear in δ, as a
+# number). What is left in a is that at the start, which has no meaning in the a of a ring, and what the row has more
 function _coasting_z(j, twi)
   orbit(t) = TI.par(t, zeros(Int, nvars(twi)))
   z, z1 = orbit(twi.a0[j].v[5]), orbit(twi.a0[1].v[5])
   slip = twi.phi3_or_slip[j]
-  slip = TI.is_tps(slip) isa TI.IsTPS ? orbit(slip) : slip*TI.mono(_tpsa(z), 6)
-  return z - (z1 - scalar(z1)) + slip + twi.z_start
+  TI.is_tps(slip) isa TI.IsTPS || (slip = slip*TI.mono(_tpsa(z), 6))
+  return z - (z1 - TI.scalar(z1)) + slip
 end
 
 @inline _x( j, twi, cache, ::Val{as_tps}) where {as_tps}  = _orbit(j, twi, cache, Val{as_tps}(), 1)
@@ -708,7 +708,7 @@ end
     if k == 3 && iscoasting(twi) && TI.is_tps(phi) isa TI.IsTPS
       return TI.geti(phi, 6)
     else
-      return scalar(phi)
+      return TI.scalar(phi)
     end
   end
 end
@@ -741,7 +741,7 @@ end
   if as_tps
     return dampdec
   else
-    return scalar(dampdec)
+    return TI.scalar(dampdec)
   end
 end
 
@@ -779,7 +779,7 @@ function _z_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   elseif haskey(cache.map, :B3) # Parameter dependence
     B3 = cache.map[:B3]
     z_slip = TI.cutdiff(TI.divdiff(B3.v[5], 6)*sin(2*pi*_phi(j, twi, cache, Val{true}(), 3)), 6)
-    return as_tps ? z_slip : scalar(z_slip)
+    return as_tps ? z_slip : TI.scalar(z_slip)
   else
     throwunreachable()
   end
@@ -803,7 +803,7 @@ function _slip_rel_p(j, twi, cache, phi3)
   else
     throwunreachable()
   end
-  return 1 + (iscoasting(twi) ? scalar(pz) : pz)
+  return 1 + (iscoasting(twi) ? TI.scalar(pz) : pz)
 end
 
 # The change of z in a turn is from the path length and from the velocity: -L(δ) + L0*β(δ)/β0.
@@ -822,8 +822,22 @@ function _velocity_slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   end
 end
 
-# The slip: the derivative in δ of Δz/β, with Δz the change of z from the start and β the velocity
+# The slip Δz/β, with Δz the change of z from the start and β the velocity: a function of δ, the amplitudes and the
+# parameters, as the phases
 function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
+  if !iscoasting(twi)
+    error("Cannot compute slip: with synchrotron motion z oscillates (`dslip` is an approximation of its derivative in δ)")
+  end
+  dz = _coasting_z(j, twi) - TI.scalar(twi.a0[1].v[5])
+  tilde_m = 1/twi.beta_gamma_ref[j]
+  rel_p = _slip_rel_p(j, twi, cache, dz)
+  beta = rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)
+  slip = _cut_slip(dz / beta)
+  return as_tps ? slip : TI.scalar(slip)
+end
+
+# Its derivative in δ
+function _dslip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   # convert z (bmad) to tau (mad)
   # Need to include parameter/delta dependence in Lorentz beta...
   beta_gamma_ref = twi.beta_gamma_ref[j]
@@ -835,10 +849,10 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   beta = rel_p/sqrt(rel_p*rel_p + tilde_m*tilde_m)
 
   if iscoasting(twi)
-    z0 = scalar(twi.a0[j].v[5]) - scalar(twi.a0[1].v[5]) # Δz of the orbit, which phi3 does not contain
     if TI.is_tps(phi3) isa TI.IsTPS
-      return TI.deriv(_cut_slip((z0 + phi3) / beta), 6)
+      return TI.deriv(_slip(j, twi, cache, Val{true}()), 6)
     else # phi3 is the derivative of Δz, and that of 1/β is -tilde_m^2*beta/rel_p^3
+      z0 = TI.scalar(twi.a0[j].v[5]) - TI.scalar(twi.a0[1].v[5])
       return phi3 / beta - z0*tilde_m*tilde_m*beta/rel_p^3
     end
   end 
@@ -853,7 +867,7 @@ function _slip(j, twi, cache, ::Val{as_tps}) where {as_tps}
   elseif haskey(cache.map, :B3) # Parameter dependence
     B3 = cache.map[:B3]
     slip = TI.cutdiff(TI.divdiff(B3.v[5], 6)*sin(2*pi*_phi(j, twi, cache, Val{true}(), 3)) / beta, 6)
-    return as_tps ? slip : scalar(slip)
+    return as_tps ? slip : TI.scalar(slip)
   else
     throwunreachable()
   end
@@ -879,7 +893,7 @@ function _linear_dispersion(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if haskey(cache.matrix, :H3) # Then no parameter dependence + not coasting
     return cache.matrix[:H3][k,6]
   elseif haskey(cache.tps, sym) # Potential parameter dependence and/or coasting
-    return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+    return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   end
 
   if iscoasting(twi)
@@ -889,7 +903,7 @@ function _linear_dispersion(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     # Get the delta-dependent part:
     dk = TI.deriv(cache.tps[osym], 6)
     cache.tps[sym] = dk
-    return as_tps ? dk : scalar(dk)
+    return as_tps ? dk : TI.scalar(dk)
   end
   
   # Approximation described by Etienne
@@ -902,7 +916,7 @@ function _linear_dispersion(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     H3 = cache.map[:H3]
     dk = TI.divdiff(H3.v[k], 6)
     cache.tps[sym] = dk
-    return as_tps ? dk : scalar(dk)
+    return as_tps ? dk : TI.scalar(dk)
   else
     throwunreachable()
   end
@@ -933,7 +947,7 @@ function _zeta(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   if haskey(cache.matrix, :H3) # no parameter dependence
     return cache.matrix[:H3][k,5]
   elseif haskey(cache.tps, sym)
-    return as_tps ? cache.tps[sym] : scalar(cache.tps[sym])
+    return as_tps ? cache.tps[sym] : TI.scalar(cache.tps[sym])
   end
 
   # Approximation described by Etienne
@@ -946,7 +960,7 @@ function _zeta(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
     H3 = cache.map[:H3]
     zk = TI.divdiff(H3.v[k], 5)
     cache.tps[sym] = zk
-    return as_tps ? zk : scalar(zk)
+    return as_tps ? zk : TI.scalar(zk)
   else
     throwunreachable()
   end
@@ -981,13 +995,13 @@ end
 
 function _nk(j, twi, cache, ::Val{as_tps}, k) where {as_tps}
   n = _turned_axis(_spin_frame(j, twi, cache), 2, k)
-  return as_tps ? n : scalar(n)
+  return as_tps ? n : TI.scalar(n)
 end
 
 # l0, n0, m0: on the closed orbit (a function of δ and the parameters)
 function _frame0(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
   u = _turned_axis(_spin_frame(j, twi, cache), axis, k)
-  return as_tps ? _linear_coefficient(u, 0, nvars(twi)) : scalar(u)
+  return as_tps ? _linear_coefficient(u, 0, nvars(twi)) : TI.scalar(u)
 end
 _n0k(j, twi, cache, vas_tps, k) = _frame0(j, twi, cache, vas_tps, 2, k)
 
@@ -1004,7 +1018,7 @@ function _lm(j, twi, cache, ::Val{as_tps}, axis, k) where {as_tps}
   end
   c, s = as_tps ? (cache.tps[:cos_spin], cache.tps[:sin_spin]) :
                   reverse(sincospi(2*_phispin(j, twi, cache, Val{false}())))
-  l, m = as_tps ? (l, m) : (scalar(l), scalar(m))
+  l, m = as_tps ? (l, m) : (TI.scalar(l), TI.scalar(m))
   return axis == 1 ? c*l - s*m : s*l + c*m
 end
 
@@ -1027,7 +1041,7 @@ function _phispin(j, twi, cache, ::Val{as_tps}) where {as_tps}
                                       "has no spin tune: use l0 and m0")
   tune = twi.r_and_tunes[2][end]
   C, s = twi.s[end] - twi.s[1], twi.s[j] - twi.s[1]
-  fraction = scalar(C) == 0 ? zero(C) : s/C # (a line without length: l0 and m0)
+  fraction = TI.scalar(C) == 0 ? zero(C) : s/C # (a line without length: l0 and m0)
   if isnothing(twi.spin_phase)
     psi = tune*fraction
   else
@@ -1035,7 +1049,7 @@ function _phispin(j, twi, cache, ::Val{as_tps}) where {as_tps}
     l0, n0, m0 = ntuple(axis -> SVector(ntuple(k -> _frame0(j, twi, cache, Val{true}(), axis, k), 3)), 3)
     psi = twi.spin_phase((; s, C, qspin, l0, n0, m0)) + (tune - qspin)*fraction
   end
-  return as_tps ? psi : scalar(psi)
+  return as_tps ? psi : TI.scalar(psi)
 end
 
 # l and m are periodic if ψ changes by the spin tune from the start to the end, up to whole turns: every term of it, up
@@ -1044,7 +1058,7 @@ function _check_spin_phase(twi)
   psi1, psi2 = [_phispin(j, twi, (; tps=Dict{Symbol,Any}()), Val{true}()) for j in (1, length(twi.s))]
   tune = twi.r_and_tunes[2][end]
   d = psi2 - psi1 - tune
-  d -= round(scalar(d))
+  d -= round(TI.scalar(d))
   TI.foreach_term(d) do mono, v
     scale = maximum(t -> abs(TI.getm(t, mono)), (psi1, psi2, tune))
     abs(v) <= 1e-8*max(scale, all(iszero, mono) ? 1 : 0) || error(LazyString("`spin_phase` must change by the spin tune ",
